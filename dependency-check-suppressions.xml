@@ -27,6 +27,30 @@
     </suppress>
 
     <!--
+      FALSE POSITIVE (verified 2026-12-08): CVE-2024-7776 is a path-traversal
+      flaw in the PYTHON `onnx` package (onnx<=1.16.1). The OWASP CPE heuristic
+      matched our pure-Java `cortexj-runtime-onnx-genai` module by name alone.
+      Review 2027-03-08.
+    -->
+    <suppress until="2027-03-08Z">
+        <notes>False positive: Python onnx CLI CVE matched our JVM onnx-genai runtime by CPE name</notes>
+        <packageUrl regex="true">^pkg:maven/io\.cortexj/cortexj-runtime-onnx-genai@.*$</packageUrl>
+        <cve>CVE-2024-7776</cve>
+    </suppress>
+
+    <!--
+      FALSE POSITIVE (verified 2026-12-08): CVE-2023-30859 applies to
+      triton_project:triton (unrelated C++ server). The OWASP CPE heuristic
+      matched our pure-Java HTTP client module `cortexj-runtime-triton` by name
+      alone. Review 2027-03-08.
+    -->
+    <suppress until="2027-03-08Z">
+        <notes>False positive: triton_project:triton CVE matched our JVM KServe V2 HTTP client by CPE name</notes>
+        <packageUrl regex="true">^pkg:maven/io\.cortexj/cortexj-runtime-triton@.*$</packageUrl>
+        <cve>CVE-2023-30859</cve>
+    </suppress>
+
+    <!--
       ACCEPTED RISK (reviewed 2026-10-25): CVE-2026-0994 (protobuf-java
       3.25.6, CVSS 7.5) arrives through tribuo-core 4.3.2 (the latest
       release), which is the last generator of the protobuf 3.x line; upstream

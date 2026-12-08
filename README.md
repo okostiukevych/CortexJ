@@ -209,8 +209,15 @@ Layering rules (enforced by module boundaries):
 | `cortexj-repository-local` | Local filesystem repository (`cortexj-model.json` manifests) |
 | `cortexj-repository-huggingface` | Hugging Face resolver (immutable revisions, offline mode) |
 | `cortexj-repository-http` | Plain HTTP(S) URL references (ETag revisions, trust notes) |
-| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, llama-server, gateways) |
+| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, SGLang, LM Studio, mistral.rs, NVIDIA NIM, gateways) |
+| `cortexj-runtime-ollama` | Native Ollama REST provider (`/api/tags`, `/api/chat` NDJSON streaming, `/api/embed`, loopback auto-probe) |
+| `cortexj-runtime-triton` | Open Inference Protocol v2 provider (KServe V2 / NVIDIA Triton / TensorRT-LLM / Seldon / Ray Serve) |
+| `cortexj-runtime-mlx` | Apple MLX provider for Apple Silicon unified memory (managed `mlx_lm.server` + `MlxServerLauncher` SPI) |
+| `cortexj-runtime-openvino` | Intel OpenVINO GenAI / OVMS provider (CPU, Arc GPU, AI PC NPU; `/v3/chat/completions`, `/v3/embeddings`) |
 | `cortexj-runtime-onnx` | ONNX Runtime provider (probe, session load, Hf tokenizer, embeddings) |
+| `cortexj-runtime-onnx-genai` | Microsoft ONNX Runtime GenAI LLM provider (reflective `ai.onnxruntime.genai.*` bridge + `OnnxGenAiBackend` SPI) |
+| `cortexj-runtime-litert` | Google LiteRT / LiteRT-LM edge provider (`.litertlm`, `.tflite`, `.task`; `LiteRtRunner` SPI) |
+| `cortexj-runtime-executorch` | Meta ExecuTorch edge provider (`.pte` programs; `ExecuTorchRunner` SPI) |
 | `cortexj-runtime-llamacpp` | llama.cpp provider: probe, **managed llama-server process bridge** (blocking + SSE execution), honest diagnostics |
 | `cortexj-runtime-djl` | DJL provider (honest engine probe, ONNX embeddings when engine artifacts are added) |
 | `cortexj-runtime-isolated` | Isolated native worker mode: child-JVM runtime host for crash isolation, opt-in per runtime |

@@ -103,7 +103,14 @@
     <module>repositories/huggingface</module>
     <module>repositories/http</module>
     <module>runtimes/remote-openai</module>
+    <module>runtimes/ollama</module>
+    <module>runtimes/triton</module>
+    <module>runtimes/mlx</module>
+    <module>runtimes/openvino</module>
     <module>runtimes/onnx</module>
+    <module>runtimes/onnx-genai</module>
+    <module>runtimes/litert</module>
+    <module>runtimes/executorch</module>
     <module>runtimes/llamacpp</module>
     <module>runtimes/djl</module>
     <module>runtimes/isolated</module>

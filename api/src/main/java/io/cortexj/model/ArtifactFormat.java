@@ -4,6 +4,9 @@ public enum ArtifactFormat {
     GGUF(".gguf"),
     ONNX(".onnx"),
     SAFETENSORS(".safetensors"),
+    LITERT(".litertlm"),
+    EXECUTORCH(".pte"),
+    OPENVINO_IR(".xml"),
     TOKENIZER(".tokenizer.json"),
     PROCESSOR(".processor.json"),
     CONFIG(".json"),
@@ -35,6 +38,15 @@ public enum ArtifactFormat {
         if (lower.endsWith(".safetensors")) {
             return SAFETENSORS;
         }
+        if (lower.endsWith(".litertlm") || lower.endsWith(".tflite") || lower.endsWith(".task")) {
+            return LITERT;
+        }
+        if (lower.endsWith(".pte")) {
+            return EXECUTORCH;
+        }
+        if (lower.endsWith("openvino_model.xml") || lower.endsWith(".openvino.xml") || lower.endsWith(".ov.xml")) {
+            return OPENVINO_IR;
+        }
         if (lower.endsWith("tokenizer.json") || lower.endsWith("tokenizer_config.json") || lower.endsWith(".model") || lower.endsWith(".vocab")) {
             return TOKENIZER;
         }
@@ -48,6 +60,7 @@ public enum ArtifactFormat {
     }
 
     public boolean isExecutableWeights() {
-        return this == GGUF || this == ONNX || this == SAFETENSORS || this == REMOTE;
+        return this == GGUF || this == ONNX || this == SAFETENSORS || this == REMOTE
+                || this == LITERT || this == EXECUTORCH || this == OPENVINO_IR;
     }
 }
