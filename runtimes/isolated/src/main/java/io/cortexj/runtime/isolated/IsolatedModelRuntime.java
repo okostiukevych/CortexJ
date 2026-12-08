@@ -35,6 +35,10 @@ final class IsolatedModelRuntime implements ModelRuntime {
             Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
+    WorkerChannel channel() {
+        return channel;
+    }
+
     IsolatedModelRuntime(IsolatedRuntimeProvider provider, WorkerChannel channel, ExecutorService executor) {
         this.provider = provider;
         this.channel = channel;

@@ -179,7 +179,7 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
         // and cancel()/close() disconnect the in-flight connection so the
         // SSE worker is released instead of reading a dropped completion
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
-        private volatile HttpURLConnection activeConnection;
+        private volatile java.net.Socket activeSocket;
 
         LlamaServerTokenStream(GenerationRequest request) {
             this.request = request;
@@ -227,14 +227,18 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
 
         private void abort() {
             cancelled.set(true);
-            HttpURLConnection connection = activeConnection;
-            if (connection != null) {
-                connection.disconnect();
+            java.net.Socket socket = activeSocket;
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                    // best-effort unblock of an in-flight read
+                }
             }
         }
 
         private void runSse(TokenConsumer consumer) {
-            HttpURLConnection connection = null;
+            java.net.Socket socket = null;
             try {
                 // model close sets `closed` first and then aborts each stream
                 // (which also sets `cancelled`), so `closed` must win the check
@@ -249,44 +253,91 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                     return;
                 }
                 URL url = new URL(endpoint.baseUrl() + "/v1/chat/completions");
-                connection = (HttpURLConnection) url.openConnection();
-                activeConnection = connection;
+                socket = openSseSocket(url);
+                activeSocket = socket;
                 if (closed.get()) {
-                    connection.disconnect();
+                    closeQuietly(socket);
                     consumer.onError(closedDuringStream());
                     return;
                 }
                 if (cancelled.get()) {
-                    connection.disconnect();
+                    closeQuietly(socket);
                     return;
                 }
-                connection.setConnectTimeout(CONNECT_TIMEOUT);
-                // poll-style read timeout: a blocked socket read cannot be
-                // interrupted by cancel()/close() (fd close does not wake a
-                // blocked reader), so the loop wakes at short intervals and
-                // re-checks the cancel/close flags - the ceiling below still
-                // bounds a silent-but-open stream. SO_TIMEOUT is captured by
-                // the socket at connect time, so the short poll value must be
-                // set here - setting it after getResponseCode is a no-op on
-                // the live socket (audit #95 regression fix).
-                connection.setReadTimeout(SSE_POLL_MILLIS);
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-                connection.setRequestProperty("Accept", "text/event-stream");
+                // Poll-style SO_TIMEOUT lets the loop wake every 2s to observe
+                // cancel()/close() while allowing prefill (waiting for the HTTP
+                // status line) and token streaming to wait up to SSE_IDLE_CEILING_MILLIS
+                // without aborting on a slow prefill (audit H-18 + audit #95).
+                socket.setSoTimeout(SSE_POLL_MILLIS);
                 byte[] body = mapper.writeValueAsBytes(chatPayload(request, true));
-                try (OutputStream output = connection.getOutputStream()) {
-                    output.write(body);
+                String hostHeader = url.getPort() > 0
+                        ? url.getHost() + ":" + url.getPort()
+                        : url.getHost();
+                String path = url.getFile() == null || url.getFile().isEmpty()
+                        ? "/v1/chat/completions"
+                        : url.getFile();
+                StringBuilder headers = new StringBuilder(256);
+                headers.append("POST ").append(path).append(" HTTP/1.1\r\n");
+                headers.append("Host: ").append(hostHeader).append("\r\n");
+                headers.append("Content-Type: application/json\r\n");
+                headers.append("Accept: text/event-stream\r\n");
+                headers.append("Connection: close\r\n");
+                headers.append("Content-Length: ").append(body.length).append("\r\n\r\n");
+                OutputStream output = socket.getOutputStream();
+                output.write(headers.toString().getBytes(StandardCharsets.ISO_8859_1));
+                output.write(body);
+                output.flush();
+
+                java.io.InputStream rawIn = socket.getInputStream();
+                long lastActivity = System.currentTimeMillis();
+                String statusLine = readHttpLine(rawIn, lastActivity, cancelled, closed);
+                if (closed.get()) {
+                    consumer.onError(closedDuringStream());
+                    return;
                 }
-                if (connection.getResponseCode() != 200) {
-                    throw new IOException("HTTP " + connection.getResponseCode()
+                if (cancelled.get()) {
+                    return;
+                }
+                if (statusLine == null) {
+                    throw new IOException("llama-server closed connection before HTTP status line");
+                }
+                int statusCode = parseHttpStatus(statusLine);
+                boolean chunked = false;
+                while (true) {
+                    String headerLine = readHttpLine(rawIn, lastActivity, cancelled, closed);
+                    if (closed.get()) {
+                        consumer.onError(closedDuringStream());
+                        return;
+                    }
+                    if (cancelled.get()) {
+                        return;
+                    }
+                    if (headerLine == null || headerLine.isEmpty()) {
+                        break;
+                    }
+                    lastActivity = System.currentTimeMillis();
+                    int colon = headerLine.indexOf(':');
+                    if (colon > 0) {
+                        String headerName = headerLine.substring(0, colon).trim();
+                        String headerValue = headerLine.substring(colon + 1).trim();
+                        if ("Transfer-Encoding".equalsIgnoreCase(headerName)
+                                && headerValue.toLowerCase(java.util.Locale.ROOT).contains("chunked")) {
+                            chunked = true;
+                        }
+                    }
+                }
+                if (statusCode != 200) {
+                    throw new IOException("HTTP " + statusCode
                             + " from llama-server streaming endpoint");
                 }
                 TokenUsage usage = TokenUsage.unknown();
                 FinishReason finishReason = FinishReason.STOP;
+                java.io.InputStream bodyStream = chunked
+                        ? new ChunkedInputStream(rawIn, cancelled, closed)
+                        : rawIn;
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        connection.getInputStream(), StandardCharsets.UTF_8))) {
-                    long lastActivity = System.currentTimeMillis();
+                        bodyStream, StandardCharsets.UTF_8))) {
+                    lastActivity = System.currentTimeMillis();
                     while (!cancelled.get() && !closed.get()) {
                         String line;
                         try {
@@ -376,10 +427,8 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                 consumer.onError(failure);
             } finally {
                 liveStreams.remove(LlamaServerTokenStream.this);
-                activeConnection = null;
-                if (connection != null) {
-                    connection.disconnect();
-                }
+                activeSocket = null;
+                closeQuietly(socket);
             }
         }
 
@@ -529,6 +578,153 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                     Thread.currentThread().interrupt();
                 }
             }
+        }
+    }
+
+    private static java.net.Socket openSseSocket(URL url) throws IOException {
+        boolean https = "https".equalsIgnoreCase(url.getProtocol());
+        int port = url.getPort() > 0 ? url.getPort() : (https ? 443 : 80);
+        java.net.Socket plain = new java.net.Socket();
+        try {
+            plain.connect(new java.net.InetSocketAddress(url.getHost(), port), CONNECT_TIMEOUT);
+            if (!https) {
+                return plain;
+            }
+            javax.net.ssl.SSLSocketFactory factory =
+                    (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
+            return factory.createSocket(plain, url.getHost(), port, true);
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(plain);
+            throw e;
+        }
+    }
+
+    private static void closeQuietly(java.net.Socket socket) {
+        if (socket != null) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+                // ignore close errors
+            }
+        }
+    }
+
+    private static String readHttpLine(java.io.InputStream in, long lastActivity,
+                                       AtomicBoolean cancelled, AtomicBoolean closed) throws IOException {
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream(128);
+        while (!cancelled.get() && !closed.get()) {
+            int b;
+            try {
+                b = in.read();
+            } catch (java.net.SocketTimeoutException idle) {
+                if (System.currentTimeMillis() - lastActivity >= SSE_IDLE_CEILING_MILLIS) {
+                    throw new IOException("llama-server produced no HTTP response for "
+                            + SSE_IDLE_CEILING_MILLIS + " ms");
+                }
+                continue;
+            }
+            if (b < 0) {
+                return buf.size() == 0 ? null : new String(buf.toByteArray(), StandardCharsets.ISO_8859_1);
+            }
+            if (b == '\n') {
+                byte[] bytes = buf.toByteArray();
+                int len = bytes.length;
+                if (len > 0 && bytes[len - 1] == '\r') {
+                    len--;
+                }
+                return new String(bytes, 0, len, StandardCharsets.ISO_8859_1);
+            }
+            if (buf.size() >= 65_536) {
+                throw new IOException("HTTP header line exceeded 64 KiB limit");
+            }
+            buf.write(b);
+        }
+        return null;
+    }
+
+    private static int parseHttpStatus(String statusLine) throws IOException {
+        int firstSpace = statusLine.indexOf(' ');
+        if (firstSpace < 0) {
+            throw new IOException("malformed HTTP status line: " + statusLine);
+        }
+        int start = firstSpace + 1;
+        while (start < statusLine.length() && statusLine.charAt(start) == ' ') {
+            start++;
+        }
+        int end = statusLine.indexOf(' ', start);
+        String codeText = end < 0 ? statusLine.substring(start) : statusLine.substring(start, end);
+        try {
+            return Integer.parseInt(codeText);
+        } catch (NumberFormatException e) {
+            throw new IOException("malformed HTTP status code: " + statusLine, e);
+        }
+    }
+
+    private static final class ChunkedInputStream extends java.io.InputStream {
+        private final java.io.InputStream delegate;
+        private final AtomicBoolean cancelled;
+        private final AtomicBoolean closed;
+        private int remaining;
+        private boolean eof;
+
+        ChunkedInputStream(java.io.InputStream delegate, AtomicBoolean cancelled, AtomicBoolean closed) {
+            this.delegate = delegate;
+            this.cancelled = cancelled;
+            this.closed = closed;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] single = new byte[1];
+            int n = read(single, 0, 1);
+            return n < 0 ? -1 : (single[0] & 0xFF);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (eof) {
+                return -1;
+            }
+            if (len == 0) {
+                return 0;
+            }
+            if (remaining == 0) {
+                String sizeLine = readHttpLine(delegate, System.currentTimeMillis(), cancelled, closed);
+                if (sizeLine == null) {
+                    eof = true;
+                    return -1;
+                }
+                int semi = sizeLine.indexOf(';');
+                String hex = (semi < 0 ? sizeLine : sizeLine.substring(0, semi)).trim();
+                int chunkSize;
+                try {
+                    chunkSize = Integer.parseInt(hex, 16);
+                } catch (NumberFormatException e) {
+                    throw new IOException("malformed HTTP chunk size: " + sizeLine, e);
+                }
+                if (chunkSize == 0) {
+                    // consume trailing empty line / trailers
+                    String trailer;
+                    do {
+                        trailer = readHttpLine(delegate, System.currentTimeMillis(), cancelled, closed);
+                    } while (trailer != null && !trailer.isEmpty());
+                    eof = true;
+                    return -1;
+                }
+                remaining = chunkSize;
+            }
+            int toRead = Math.min(len, remaining);
+            int n = delegate.read(b, off, toRead);
+            if (n < 0) {
+                eof = true;
+                return -1;
+            }
+            remaining -= n;
+            if (remaining == 0) {
+                // consume trailing CRLF after chunk payload
+                readHttpLine(delegate, System.currentTimeMillis(), cancelled, closed);
+            }
+            return n;
         }
     }
 }

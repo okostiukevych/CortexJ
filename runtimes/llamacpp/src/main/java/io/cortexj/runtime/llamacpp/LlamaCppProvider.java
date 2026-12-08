@@ -143,7 +143,7 @@ public final class LlamaCppProvider implements RuntimeProvider {
         }
         String extension = context.environment() != null
                 && context.environment().operatingSystem() != null
-                && context.environment().operatingSystem().toLowerCase().contains("mac")
+                && context.environment().operatingSystem().toLowerCase(java.util.Locale.ROOT).contains("mac")
                 ? "dylib" : "so";
         String libraryPath = System.getProperty("java.library.path", "");
         for (String dir : libraryPath.split(File.pathSeparator)) {

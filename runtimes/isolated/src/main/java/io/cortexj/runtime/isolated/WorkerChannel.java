@@ -421,6 +421,7 @@ final class WorkerChannel {
             } catch (RuntimeException alreadyDead) {
                 LOG.fine("worker shutdown op could not be delivered: " + alreadyDead);
             }
+            failAllInFlight(deathSummary);
             try {
                 // let the child exit cleanly on the shutdown op first
                 if (!process.waitFor(5, TimeUnit.SECONDS)) {
@@ -438,17 +439,21 @@ final class WorkerChannel {
         if (dead.compareAndSet(false, true)) {
             deathSummary = summary;
             LOG.warning("isolated worker for runtime '" + targetRuntimeId + "' is dead: " + summary);
-            InferenceException failure = childDeadFailure(summary);
-            for (CompletableFuture<JsonNode> future : pending.values()) {
-                future.completeExceptionally(failure);
-            }
-            pending.clear();
-            for (Map.Entry<Long, StreamEvents> entry : activeStreams.entrySet()) {
-                entry.getValue().onError(childDeadFailure(summary));
-            }
-            activeStreams.clear();
+            failAllInFlight(summary);
             teardownAfterDeath();
         }
+    }
+
+    private void failAllInFlight(String summary) {
+        InferenceException failure = childDeadFailure(summary);
+        for (CompletableFuture<JsonNode> future : pending.values()) {
+            future.completeExceptionally(failure);
+        }
+        pending.clear();
+        for (Map.Entry<Long, StreamEvents> entry : activeStreams.entrySet()) {
+            entry.getValue().onError(childDeadFailure(summary));
+        }
+        activeStreams.clear();
     }
 
     private final java.util.concurrent.atomic.AtomicBoolean tornDown =

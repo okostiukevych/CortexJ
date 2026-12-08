@@ -723,7 +723,7 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
 
         private Map<String, Object> messagePayload(io.cortexj.model.ChatMessage message) {
             Map<String, Object> payload = new LinkedHashMap<String, Object>();
-            String role = message.role().name().toLowerCase();
+            String role = message.role().name().toLowerCase(java.util.Locale.ROOT);
             payload.put("role", role);
             payload.put("content", message.content());
             if (message.role() == io.cortexj.model.ChatRole.TOOL && !message.toolCallId().isEmpty()) {

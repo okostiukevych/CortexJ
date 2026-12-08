@@ -156,9 +156,8 @@ public class OnnxRuntimeProvider implements RuntimeProvider {
             // created from the file path: no full heap copy of the model
             // (audit M-14 - a 1 GB ONNX model no longer doubles peak heap during load)
             OrtSession session = null;
-            try {
-                session = env.createSession(modelPath.toString(),
-                        new OrtSession.SessionOptions());
+            try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+                session = env.createSession(modelPath.toString(), options);
                 io.cortexj.model.token.HfTokenizer.TokenEncoder tokenizer = loadTokenizer(modelPath);
                 return new OnnxModel(session, tokenizer, firstInputName(session), executor);
             } catch (io.cortexj.error.CortexJException e) {

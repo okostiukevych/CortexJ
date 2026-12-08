@@ -106,9 +106,11 @@ public final class CortexJServer {
     // ceiling - a stuck multi-minute generate must time out to the client
     // instead of pinning a request thread forever
     private volatile ThreadPoolExecutor generateExecutor;
+    private volatile java.util.concurrent.ScheduledExecutorService bodyTimeoutScheduler;
     private volatile Semaphore admission;
     private volatile Semaphore streamAdmission;
     private final long generateTimeoutMillis;
+    private final long bodyReadTimeoutMillis;
 
     public CortexJServer(CortexJ platform, String modelReference) {
         this(platform, modelReference, 0L);
@@ -135,6 +137,8 @@ public final class CortexJServer {
         this.streamAwaitMillis = resolveStreamAwaitMillis(streamAwaitMillis);
         this.generateTimeoutMillis = positiveLongProperty(
                 "cortexj.server.generateTimeoutMillis", DEFAULT_STREAM_AWAIT_MILLIS);
+        this.bodyReadTimeoutMillis = positiveLongProperty(
+                "cortexj.server.bodyReadTimeoutMillis", 30_000L);
         this.maxBodyBytes = positiveLongProperty("cortexj.server.maxBodyBytes", DEFAULT_MAX_BODY_BYTES);
         this.authToken = authToken == null || authToken.trim().isEmpty() ? null : authToken.trim();
     }
@@ -209,7 +213,19 @@ public final class CortexJServer {
                 60L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<Runnable>(queued),
                 io.cortexj.spi.platform.PlatformModule.daemonThreadFactory("cortexj-server"),
-                new ThreadPoolExecutor.AbortPolicy());
+                new java.util.concurrent.RejectedExecutionHandler() {
+                    @Override
+                    public void rejectedExecution(Runnable task, ThreadPoolExecutor executor) {
+                        // Never throw RejectedExecutionException into HttpServer.Dispatcher:
+                        // an uncaught RuntimeException in the dispatcher loop can terminate
+                        // connection acceptance. Log saturation at FINE level and drop cleanly.
+                        LOG.log(java.util.logging.Level.FINE,
+                                "requestExecutor saturated (active=" + executor.getActiveCount()
+                                        + ", queued=" + executor.getQueue().size() + "); dropping task");
+                    }
+                });
+        bodyTimeoutScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                io.cortexj.spi.platform.PlatformModule.daemonThreadFactory("cortexj-server-body-timeout"));
         httpServer.setExecutor(requestExecutor);
         admission = new Semaphore(workers);
         int streamWorkers = Math.max(4, (int) positiveLongProperty("cortexj.server.streamWorkers",
@@ -274,6 +290,11 @@ public final class CortexJServer {
         streamExecutor = null;
         shutdownGracefully(generateExecutor, "cortexj-server-generate");
         generateExecutor = null;
+        java.util.concurrent.ScheduledExecutorService scheduler = bodyTimeoutScheduler;
+        bodyTimeoutScheduler = null;
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
 
     private static void shutdownGracefully(ThreadPoolExecutor executor, String name) {
@@ -340,13 +361,20 @@ public final class CortexJServer {
         if (authToken == null) {
             // audit (GitHub #82): with no auth token the loopback bind is the only
             // guard, so a Host header pointing elsewhere (CSRF/DNS rebinding) must
-            // be rejected
-            if (!isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"))) {
+            // be rejected unless insecureBind was explicitly opted into
+            if (!insecureBindAllowed() && !isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"))) {
                 respondError(exchange, headersSent, 403, "CORTEXJ-SERVER-4030",
                         "forbidden: unauthenticated access is restricted to loopback hosts");
                 return false;
             }
             return true;
+        }
+        String clientIp = clientIp(exchange);
+        if (isAuthBlocked(clientIp)) {
+            exchange.getResponseHeaders().add("Retry-After", "60");
+            respondJson(exchange, headersSent, 429, errorPayload("CORTEXJ-SERVER-4290",
+                    "too many failed authentication attempts, retry later"));
+            return false;
         }
         String header = exchange.getRequestHeaders().getFirst("Authorization");
         if (header != null && header.startsWith("Bearer ")
@@ -356,7 +384,6 @@ public final class CortexJServer {
         // audit 2026-10-07 (#144): per-IP failed-auth throttle - 5 failures in
         // 60 s block the IP for 60 s (429), so a weak token cannot be brute
         // forced at line rate
-        String clientIp = clientIp(exchange);
         if (noteAuthFailure(clientIp)) {
             exchange.getResponseHeaders().add("Retry-After", "60");
             respondJson(exchange, headersSent, 429, errorPayload("CORTEXJ-SERVER-4290",
@@ -367,6 +394,19 @@ public final class CortexJServer {
         respondJson(exchange, headersSent, 401, errorPayload("CORTEXJ-SERVER-4010",
                 "unauthorized: a valid bearer token is required"));
         return false;
+    }
+
+    private static final int MAX_AUTH_FAILURE_ENTRIES = 10_000;
+
+    private boolean isAuthBlocked(String clientIp) {
+        AuthAttempts attempts = authFailures.get(clientIp);
+        if (attempts == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        synchronized (attempts) {
+            return now < attempts.blockedUntilMillis;
+        }
     }
 
     private static String clientIp(com.sun.net.httpserver.HttpExchange exchange) {
@@ -388,19 +428,31 @@ public final class CortexJServer {
      */
     private boolean noteAuthFailure(String clientIp) {
         long now = System.currentTimeMillis();
+        if (authFailures.size() >= MAX_AUTH_FAILURE_ENTRIES) {
+            reapAuthFailures(now);
+            if (authFailures.size() >= MAX_AUTH_FAILURE_ENTRIES) {
+                java.util.Iterator<String> it = authFailures.keySet().iterator();
+                int evicted = 0;
+                while (it.hasNext() && evicted < 256) {
+                    it.next();
+                    it.remove();
+                    evicted++;
+                }
+            }
+        }
         AuthAttempts attempts = authFailures.get(clientIp);
         if (attempts == null) {
             AuthAttempts fresh = new AuthAttempts();
             fresh.failures = 1;
             fresh.windowStartMillis = now;
             AuthAttempts raced = authFailures.putIfAbsent(clientIp, fresh);
-            // SpotBugs DLS: no dead store - either we won (fresh counts) or we
-            // lost (recurse onto the winner's counter)
             if (raced != null) {
                 return noteAuthFailure(clientIp);
             }
             return false;
         }
+        boolean shouldReap = false;
+        boolean blocked;
         synchronized (attempts) {
             if (now < attempts.blockedUntilMillis) {
                 return true;
@@ -409,16 +461,22 @@ public final class CortexJServer {
                 attempts.failures = 1;
                 attempts.windowStartMillis = now;
                 attempts.blockedUntilMillis = 0L;
-                reapAuthFailures(now);
-                return false;
+                shouldReap = true;
+                blocked = false;
+            } else {
+                attempts.failures++;
+                if (attempts.failures >= AUTH_MAX_FAILURES) {
+                    attempts.blockedUntilMillis = now + AUTH_BLOCK_MILLIS;
+                    blocked = true;
+                } else {
+                    blocked = false;
+                }
             }
-            attempts.failures++;
-            if (attempts.failures >= AUTH_MAX_FAILURES) {
-                attempts.blockedUntilMillis = now + AUTH_BLOCK_MILLIS;
-                return true;
-            }
-            return false;
         }
+        if (shouldReap) {
+            reapAuthFailures(now);
+        }
+        return blocked;
     }
 
     private void reapAuthFailures(long now) {
@@ -583,14 +641,22 @@ public final class CortexJServer {
             // SSE capacity separately (503 instead of silent pile-up).
             // Locals are read once: stop() may null the pools concurrently,
             // which degrades to 503 here instead of an NPE + leaked permit.
+            final GenerationRequest streamRequest;
+            try {
+                streamRequest = request.build();
+            } catch (IllegalArgumentException invalid) {
+                respondError(exchange, headersSent, 400, "CORTEXJ-SERVER-4004",
+                        invalid.getMessage() == null ? "invalid chat request" : invalid.getMessage());
+                return;
+            }
             final Semaphore streamPermits = streamAdmission;
             final ThreadPoolExecutor streams = streamExecutor;
             if (streamPermits == null || streams == null || !streamPermits.tryAcquire()) {
                 respondServiceUnavailable(exchange);
                 return;
             }
-            final GenerationRequest streamRequest = request.build();
             final AtomicBoolean streamHeadersSent = headersSent;
+            boolean handedOff = false;
             try {
                 streams.execute(new Runnable() {
                     @Override
@@ -610,13 +676,24 @@ public final class CortexJServer {
                         }
                     }
                 });
+                handedOff = true;
             } catch (java.util.concurrent.RejectedExecutionException saturated) {
-                streamPermits.release();
                 respondServiceUnavailable(exchange);
+            } finally {
+                if (!handedOff) {
+                    streamPermits.release();
+                }
             }
             return;
         }
-        GenerationRequest generation = request.build();
+        GenerationRequest generation;
+        try {
+            generation = request.build();
+        } catch (IllegalArgumentException invalid) {
+            respondError(exchange, headersSent, 400, "CORTEXJ-SERVER-4004",
+                    invalid.getMessage() == null ? "invalid chat request" : invalid.getMessage());
+            return;
+        }
         GenerationResponse response;
         try {
             response = generateWithTimeout(generator, generation);
@@ -634,7 +711,7 @@ public final class CortexJServer {
             if (cause instanceof CortexJException) {
                 throw (CortexJException) cause;
             }
-            throw new CortexJException("CORTEXJ-SERVER-5000", GENERIC_ERROR_MESSAGE);
+            throw new CortexJException("CORTEXJ-SERVER-5000", GENERIC_ERROR_MESSAGE, cause);
         }
         ObjectNode payload = mapper.createObjectNode();
         payload.put("id", "chatcmpl-" + UUID.randomUUID().toString().substring(0, 8));
@@ -872,7 +949,44 @@ public final class CortexJServer {
             inputs.add(inputNode.asText(""));
         }
         embeddings = model.capability(EmbeddingCapability.class);
-        EmbeddingResponse response = embeddings.embed(EmbeddingRequest.texts(inputs));
+        final EmbeddingCapability cap = embeddings;
+        final EmbeddingRequest embedRequest = EmbeddingRequest.texts(inputs);
+        EmbeddingResponse response;
+        try {
+            ThreadPoolExecutor genPool = generateExecutor;
+            if (genPool == null) {
+                respondServiceUnavailable(exchange);
+                return;
+            }
+            java.util.concurrent.Future<EmbeddingResponse> future = genPool.submit(
+                    new java.util.concurrent.Callable<EmbeddingResponse>() {
+                        @Override
+                        public EmbeddingResponse call() {
+                            return cap.embed(embedRequest);
+                        }
+                    });
+            try {
+                response = future.get(generateTimeoutMillis, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.TimeoutException timedOut) {
+                future.cancel(true);
+                respondError(exchange, headersSent, 504, "CORTEXJ-SERVER-5040",
+                        "embedding timed out after " + generateTimeoutMillis + " ms");
+                return;
+            } catch (InterruptedException interrupted) {
+                future.cancel(true);
+                Thread.currentThread().interrupt();
+                throw new CortexJException("CORTEXJ-SERVER-5000", GENERIC_ERROR_MESSAGE, interrupted);
+            } catch (java.util.concurrent.ExecutionException failed) {
+                Throwable cause = failed.getCause() == null ? failed : failed.getCause();
+                if (cause instanceof CortexJException) {
+                    throw (CortexJException) cause;
+                }
+                throw new CortexJException("CORTEXJ-SERVER-5000", GENERIC_ERROR_MESSAGE, cause);
+            }
+        } catch (java.util.concurrent.RejectedExecutionException saturated) {
+            respondServiceUnavailable(exchange);
+            return;
+        }
         ObjectNode payload = mapper.createObjectNode();
         payload.put("object", "list");
         payload.put("model", model.descriptor().canonicalId());
@@ -961,12 +1075,30 @@ public final class CortexJServer {
                 // fall through to the streaming cap
             }
         }
+        final AtomicBoolean timedOut = new AtomicBoolean(false);
+        java.util.concurrent.ScheduledExecutorService scheduler = bodyTimeoutScheduler;
+        java.util.concurrent.ScheduledFuture<?> watchdog = scheduler == null
+                ? null
+                : scheduler.schedule(new Runnable() {
+                    @Override
+                    public void run() {
+                        timedOut.set(true);
+                        try {
+                            exchange.close();
+                        } catch (RuntimeException ignored) {
+                            // exchange already closed
+                        }
+                    }
+                }, bodyReadTimeoutMillis, TimeUnit.MILLISECONDS);
         try (InputStream input = exchange.getRequestBody()) {
             java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
             byte[] chunk = new byte[4096];
             long total = 0;
             int read;
             while ((read = input.read(chunk)) >= 0) {
+                if (timedOut.get()) {
+                    return null;
+                }
                 total += read;
                 if (total > maxBodyBytes) {
                     rejectTooLarge(exchange, headersSent);
@@ -980,6 +1112,17 @@ public final class CortexJServer {
             respondError(exchange, headersSent, 400, "CORTEXJ-SERVER-4000",
                     "malformed JSON request body");
             return null;
+        } catch (IOException readFailure) {
+            if (timedOut.get()) {
+                respondError(exchange, headersSent, 408, "CORTEXJ-SERVER-4080",
+                        "request body read timed out after " + bodyReadTimeoutMillis + " ms");
+                return null;
+            }
+            throw readFailure;
+        } finally {
+            if (watchdog != null) {
+                watchdog.cancel(false);
+            }
         }
     }
 

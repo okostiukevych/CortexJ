@@ -80,7 +80,7 @@ public final class IsolatedRuntimeProvider implements RuntimeProvider, AutoClose
             throw new IllegalArgumentException("target runtime id must not be empty");
         }
         this.targetRuntimeId = targetRuntimeId.trim();
-        this.id = RuntimeId.of(ID_PREFIX + this.targetRuntimeId.toLowerCase());
+        this.id = RuntimeId.of(ID_PREFIX + this.targetRuntimeId.toLowerCase(java.util.Locale.ROOT));
     }
 
     /** The child runtime id this provider hosts ("onnx" for a worker-onnx provider). */
@@ -420,11 +420,16 @@ public final class IsolatedRuntimeProvider implements RuntimeProvider, AutoClose
     boolean sessionClosed(IsolatedModelRuntime session) {
         synchronized (sessionLock) {
             openSessions.remove(session);
-            if (openSessions.isEmpty()) {
-                openedSessionChannel = null;
-                return true;
+            if (session.channel() != openedSessionChannel) {
+                return false;
             }
-            return false;
+            for (IsolatedModelRuntime remaining : openSessions) {
+                if (remaining.channel() == openedSessionChannel) {
+                    return false;
+                }
+            }
+            openedSessionChannel = null;
+            return true;
         }
     }
 

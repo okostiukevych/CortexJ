@@ -171,12 +171,8 @@ final class HttpJsonClient {
                         ? connection.getInputStream()
                         : connection.getErrorStream();
                 return new Response(status, readAll(stream));
-            } catch (IOException requestFailure) {
+            } finally {
                 connection.disconnect();
-                throw requestFailure;
-            } catch (RuntimeException requestFailure) {
-                connection.disconnect();
-                throw requestFailure;
             }
         }
         throw new IOException("Too many redirects from remote runtime");

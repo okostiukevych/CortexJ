@@ -261,7 +261,7 @@ public final class WorkerCodec {
 
     private static ChatRole chatRole(String name) {
         try {
-            return ChatRole.valueOf(name.trim().toUpperCase());
+            return ChatRole.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return ChatRole.USER;
         }
@@ -298,7 +298,7 @@ public final class WorkerCodec {
 
     public static FinishReason finishReason(String name) {
         try {
-            return FinishReason.valueOf(name.trim().toUpperCase());
+            return FinishReason.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return FinishReason.OTHER;
         }
@@ -601,7 +601,7 @@ public final class WorkerCodec {
             return null;
         }
         try {
-            return ArtifactFormat.valueOf(name.trim().toUpperCase());
+            return ArtifactFormat.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
@@ -612,7 +612,7 @@ public final class WorkerCodec {
             return null;
         }
         try {
-            return DeviceType.valueOf(name.trim().toUpperCase());
+            return DeviceType.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
@@ -623,7 +623,7 @@ public final class WorkerCodec {
             return null;
         }
         try {
-            return TaskCapability.valueOf(name.trim().toUpperCase());
+            return TaskCapability.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
@@ -634,7 +634,7 @@ public final class WorkerCodec {
             return null;
         }
         try {
-            return ThreadSafety.valueOf(name.trim().toUpperCase());
+            return ThreadSafety.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
@@ -645,7 +645,7 @@ public final class WorkerCodec {
             return RuntimeDescriptor.Maturity.EXPERIMENTAL;
         }
         try {
-            return RuntimeDescriptor.Maturity.valueOf(name.trim().toUpperCase());
+            return RuntimeDescriptor.Maturity.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return RuntimeDescriptor.Maturity.EXPERIMENTAL;
         }
@@ -656,7 +656,7 @@ public final class WorkerCodec {
             return io.cortexj.runtime.RuntimeHealth.UNAVAILABLE;
         }
         try {
-            return io.cortexj.runtime.RuntimeHealth.valueOf(name.trim().toUpperCase());
+            return io.cortexj.runtime.RuntimeHealth.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException unknown) {
             return io.cortexj.runtime.RuntimeHealth.UNAVAILABLE;
         }

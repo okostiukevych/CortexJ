@@ -92,7 +92,7 @@ public class DjlProvider implements RuntimeProvider {
                     "DJL engine discovery failed on this machine", failure);
         }
         for (String engine : engines) {
-            if (engine.toLowerCase().startsWith(ENGINE_NAME.toLowerCase())) {
+            if (engine.toLowerCase(java.util.Locale.ROOT).startsWith(ENGINE_NAME.toLowerCase(java.util.Locale.ROOT))) {
                 return RuntimeProbeResult.available("DJL engines present: " + engines);
             }
         }
