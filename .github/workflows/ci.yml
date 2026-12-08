@@ -243,8 +243,7 @@ jobs:
   # remaining 524s instead of aborting. nvdValidForHours=168 keeps this weekly
   # lane off the API entirely while the cached database is still fresh.
   cve-scan:
-    name: Dependency CVE sweep (OWASP, weekly)
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    name: Dependency CVE sweep (OWASP)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
