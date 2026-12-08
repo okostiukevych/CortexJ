@@ -29,22 +29,44 @@ env:
 
 jobs:
   build:
-    name: JDK ${{ matrix.java }} on ${{ matrix.os }}
+    name: JDK ${{ matrix.java }} on ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        java: ['8', '11', '17', '21', '25']
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Cache Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+      - name: Build and test (shared core + JDK-profile modules)
+        run: mvn -B clean install
+
+  macos:
+    name: JDK ${{ matrix.java }} on macos-latest
+    strategy:
+      fail-fast: false
+      # Hosted macOS arm64 runners have tight concurrency caps; limiting to 2
+      # prevents 15-minute "job was not acquired by Runner" queue timeouts.
+      max-parallel: 2
+      matrix:
         include:
-          - { os: ubuntu-latest, java: '8' }
-          - { os: ubuntu-latest, java: '11' }
-          - { os: ubuntu-latest, java: '17' }
-          - { os: ubuntu-latest, java: '21' }
-          - { os: ubuntu-latest, java: '25' }
-          - { os: macos-latest, java: '8', distribution: zulu }
-          - { os: macos-latest, java: '11' }
-          - { os: macos-latest, java: '17' }
-          - { os: macos-latest, java: '21' }
-          - { os: macos-latest, java: '25' }
-    runs-on: ${{ matrix.os }}
+          - { java: '8', distribution: zulu }
+          - { java: '11' }
+          - { java: '17' }
+          - { java: '21' }
+          - { java: '25' }
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK ${{ matrix.java }}
@@ -149,7 +171,7 @@ jobs:
   # skip compatibility assertions - provider probes report honestly on any lane.
   cpu-verification:
     name: CPU-only runtime verification
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK 25
