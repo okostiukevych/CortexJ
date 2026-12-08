@@ -97,10 +97,11 @@ public final class DefaultExecutionPlanner implements Planner {
                 attachRuntimeHealth(impossible, outcome);
                 throw impossible;
             }
+            String safeModelRef = io.cortexj.spi.support.HttpGuards.redactUrlsInText(request.model().value());
             PlanningException noCandidate = new PlanningException(ErrorCode.PLAN_NO_CANDIDATE,
-                    "No viable execution path for model " + request.model().value(),
+                    "No viable execution path for model " + safeModelRef,
                     mostUsefulRemediation(outcome));
-            noCandidate.detail("model", request.model().value());
+            noCandidate.detail("model", safeModelRef);
             for (SupportReport.RejectedCandidate rejected : outcome.rejected) {
                 noCandidate.detail("rejected:" + rejected.candidate().stableKey(), rejected.reason().message());
             }
@@ -109,14 +110,15 @@ public final class DefaultExecutionPlanner implements Planner {
         }
 
         if (inputs.eventListener != null) {
+            String safeModelRef = io.cortexj.spi.support.HttpGuards.redactUrlsInText(request.model().value());
             java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-            attributes.put("model", request.model().value());
+            attributes.put("model", safeModelRef);
             attributes.put("durationMillis",
                     String.valueOf(System.currentTimeMillis() - planningStartedMillis));
             inputs.eventListener.onEvent(new io.cortexj.observability.PlatformEvent(
                     io.cortexj.observability.PlatformEvent.Type.PLAN_CREATED,
                     io.cortexj.observability.PlatformEvent.Level.INFO,
-                    "plan created for " + request.model().value(),
+                    "plan created for " + safeModelRef,
                     attributes, System.currentTimeMillis()));
         }
 
@@ -300,7 +302,7 @@ public final class DefaultExecutionPlanner implements Planner {
             RuntimeProbeResult probe = probeCached(provider);
             probes.put(descriptor.id().value(), probe);
             outcome.runtimeById.put(descriptor.id().value(), descriptor);
-            outcome.runtimeHealthLines.add(descriptor.id().value() + ": " + probe.health().name().toLowerCase()
+            outcome.runtimeHealthLines.add(descriptor.id().value() + ": " + probe.health().name().toLowerCase(java.util.Locale.ROOT)
                     + (probe.message().isEmpty() ? "" : " (" + probe.message() + ")"));
         }
 
@@ -326,12 +328,15 @@ public final class DefaultExecutionPlanner implements Planner {
             }
         }
 
-        if (outcome.candidates.isEmpty()) {
-            generateConversionCandidates(outcome, request, resolved, providers, probes);
-        }
-
         applyConstraints(outcome, request, resolved, probes);
         applyPolicies(outcome, request);
+        if (outcome.candidates.isEmpty()) {
+            generateConversionCandidates(outcome, request, resolved, providers, probes);
+            if (!outcome.candidates.isEmpty()) {
+                applyConstraints(outcome, request, resolved, probes);
+                applyPolicies(outcome, request);
+            }
+        }
         scoreAndSort(outcome, request);
         warnOnTrustBlock(outcome);
         warnOnDegradedWinner(outcome);
@@ -360,7 +365,20 @@ public final class DefaultExecutionPlanner implements Planner {
         boolean checksummed = false;
         if (!outcome.viable.isEmpty() && outcome.viable.get(0).artifact() != null
                 && outcome.viable.get(0).artifact().format() != ArtifactFormat.REMOTE) {
-            checksummed = hasStrongChecksum(outcome.viable.get(0).artifact().checksum());
+            ExecutionCandidate winner = outcome.viable.get(0);
+            checksummed = hasStrongChecksum(winner.artifact().checksum());
+            if (!checksummed && winner.conversion() != null
+                    && outcome.resolved.artifacts() != null) {
+                String sourceId = winner.conversion().sourceArtifactId();
+                for (ResolvedArtifact art : outcome.resolved.artifacts()) {
+                    if (art != null && art.artifact() != null
+                            && sourceId.equals(art.artifact().id())
+                            && hasStrongChecksum(art.artifact().checksum())) {
+                        checksummed = true;
+                        break;
+                    }
+                }
+            }
         } else if (outcome.resolved.artifacts() != null) {
             for (ResolvedArtifact artifact : outcome.resolved.artifacts()) {
                 if (artifact != null && artifact.artifact() != null
@@ -485,7 +503,7 @@ public final class DefaultExecutionPlanner implements Planner {
         final Map<String, String> metadata = new LinkedHashMap<String, String>(source.metadata());
         metadata.put("convertedFrom", source.id());
         ModelArtifact converted = new ModelArtifact.Abstract(
-                source.id() + "." + targetFormat.name().toLowerCase(),
+                source.id() + "." + targetFormat.name().toLowerCase(java.util.Locale.ROOT),
                 targetFormat, source.sizeBytes(), null, metadata) {
         };
 
@@ -834,7 +852,7 @@ public final class DefaultExecutionPlanner implements Planner {
             ExecutionCandidate built = holder.builder.build();
             HardConstraint.ConstraintContext context = new HardConstraint.ConstraintContext(
                     holder.descriptor, holder.probe, inputs.environment, inputs.hardware, request,
-                    resolved.descriptor(), inputs.offline, inputs.remoteAllowed);
+                    resolved.descriptor(), inputs.offline, inputs.remoteAllowed, inputs.defaultMemoryLimitBytes);
             PlanReason violation = null;
             for (HardConstraint constraint : constraints) {
                 violation = constraint.check(built, context);
@@ -1053,7 +1071,9 @@ public final class DefaultExecutionPlanner implements Planner {
         }
         return PlanDownload.singleton(new PlanDownload(
                 artifact.artifact().id(),
-                artifact.location() == null ? resolved.repository().value() : artifact.location().toString(),
+                artifact.location() == null
+                        ? resolved.repository().value()
+                        : io.cortexj.spi.support.HttpGuards.redactUrlForLogging(artifact.location().toString()),
                 artifact.artifact().sizeBytes()));
     }
 
@@ -1171,7 +1191,7 @@ public final class DefaultExecutionPlanner implements Planner {
             canonical.append(entry.getKey()).append(':').append(entry.getValue().version()).append(';');
         }
         canonical.append('|');
-        for (ResolvedArtifact artifact : outcome.resolved.artifacts()) {
+        for (ResolvedArtifact artifact : sortedArtifacts(outcome.resolved)) {
             canonical.append(artifact.artifact().id()).append(':')
                     .append(artifact.artifact().format()).append(':')
                     .append(artifact.artifact().sizeBytes()).append(':')
@@ -1186,10 +1206,19 @@ public final class DefaultExecutionPlanner implements Planner {
         canonical.append('|');
         canonical.append(request.requiredRuntime()).append(':')
                 .append(request.preferredRuntime()).append(':')
+                .append(request.forbiddenRuntimes()).append(':')
                 .append(request.requiredDevice()).append(':')
+                .append(request.preferredDevice()).append(':')
+                .append(request.preferredQuantization()).append(':')
                 .append(request.memoryLimitBytes()).append(':')
+                .append(inputs.defaultMemoryLimitBytes).append(':')
                 .append(request.qualityProfile()).append(':')
-                .append(request.requiredFormat());
+                .append(request.requiredFormat()).append(':')
+                .append(request.allowedLicenses()).append(':')
+                .append(request.isDownloadAllowed()).append(':')
+                .append(inputs.offline).append(':')
+                .append(inputs.remoteAllowed).append(':')
+                .append(inputs.trustPolicy);
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(canonical.toString().getBytes(StandardCharsets.UTF_8));

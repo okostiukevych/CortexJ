@@ -76,15 +76,45 @@ public final class EnvironmentProbe {
     }
 
     private static long availablePhysicalMemoryBytes() {
-        Long committed = osBeanValue("getCommittedVirtualMemorySize");
-        Long total = osBeanValue("getTotalPhysicalMemorySize");
-        Long free = osBeanValue("getFreePhysicalMemorySize");
-        if (total != null && free != null) {
-            long estimate = total.longValue() - free.longValue();
-            if (committed != null && committed.longValue() > estimate) {
-                estimate = committed.longValue();
+        // On Linux, MemAvailable from /proc/meminfo reflects reclaimable page cache.
+        long procAvailable = linuxMemAvailableBytes();
+        if (procAvailable > 0L) {
+            return procAvailable;
+        }
+        // On macOS, OperatingSystemMXBean.getFreeMemorySize() reports only
+        // unallocated pages (excluding inactive/purgeable file cache), which is
+        // routinely <256 MiB even on idle 16-64 GiB hosts. Return 0 so callers
+        // fall back to totalPhysicalMemoryBytes() instead of false OOM rejects.
+        String osName = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (osName.contains("mac")) {
+            return 0L;
+        }
+        Long free = osBeanValue("getFreeMemorySize");
+        if (free == null) {
+            free = osBeanValue("getFreePhysicalMemorySize");
+        }
+        return free == null ? 0L : Math.max(0L, free.longValue());
+    }
+
+    private static long linuxMemAvailableBytes() {
+        java.nio.file.Path meminfo = java.nio.file.Paths.get("/proc/meminfo");
+        if (!java.nio.file.Files.isReadable(meminfo)) {
+            return 0L;
+        }
+        try (java.io.BufferedReader reader = java.nio.file.Files.newBufferedReader(
+                meminfo, java.nio.charset.StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("MemAvailable:")) {
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 2) {
+                        return Long.parseLong(parts[1]) * 1024L;
+                    }
+                    break;
+                }
             }
-            return Math.max(0L, total.longValue() - estimate);
+        } catch (java.io.IOException | NumberFormatException ignored) {
+            // fall back to MXBean
         }
         return 0L;
     }
@@ -105,7 +135,7 @@ public final class EnvironmentProbe {
     }
 
     private static boolean detectNativeLikelihood(String os, int featureVersion) {
-        String lower = os.toLowerCase();
+        String lower = os.toLowerCase(java.util.Locale.ROOT);
         return lower.contains("linux") || lower.contains("mac") || lower.contains("darwin") || lower.contains("windows");
     }
 }

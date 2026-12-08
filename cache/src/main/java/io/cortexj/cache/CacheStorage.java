@@ -172,19 +172,33 @@ public final class CacheStorage {
     public void verifyIntegrity(String repositoryId, String revision, String artifactId,
                                 Checksum expectedChecksum) {
         Path path = artifactPath(repositoryId, revision, artifactId);
-        if (!Files.isRegularFile(path)) {
-            throw new ArtifactIntegrityException(ErrorCode.ARTIFACT_CHECKSUM_MISMATCH,
-                    "Cached artifact does not exist: " + artifactId,
-                    "Download the artifact before verifying it.");
+        synchronized (keyLock(path)) {
+            if (!Files.isRegularFile(path)) {
+                throw new ArtifactIntegrityException(ErrorCode.ARTIFACT_CHECKSUM_MISMATCH,
+                        "Cached artifact does not exist: " + artifactId,
+                        "Download the artifact before verifying it.");
+            }
+            verifyFullyAndRecord(path, repositoryId, revision, artifactId, expectedChecksum);
         }
-        verifyFullyAndRecord(path, repositoryId, revision, artifactId, expectedChecksum);
     }
 
     private void verifyFullyAndRecord(Path path, String repositoryId, String revision,
                                      String artifactId, Checksum expectedChecksum) {
         try {
             if (!Checksums.verify(path, expectedChecksum.algorithm(), expectedChecksum.value())) {
+                long removedSize = 0L;
+                try {
+                    removedSize = Files.size(path);
+                } catch (IOException ignored) {
+                }
                 Files.deleteIfExists(path);
+                deleteSilently(path.resolveSibling(fileNameOf(path) + ".manifest"));
+                if (trackedInitialized && removedSize > 0L) {
+                    long next = trackedBytes.addAndGet(-removedSize);
+                    if (next < 0L) {
+                        trackedBytes.compareAndSet(next, 0L);
+                    }
+                }
                 ArtifactIntegrityException failure = new ArtifactIntegrityException(ErrorCode.ARTIFACT_CHECKSUM_MISMATCH,
                         "Cached artifact failed checksum validation and was removed: " + artifactId,
                         "The cache entry was corrupted; retry the download.");
@@ -286,12 +300,15 @@ public final class CacheStorage {
                 evictToFit(bytesCopied);
             }
             if (bytesCopied > LARGE_WRITE_USABLE_SPACE_THRESHOLD_BYTES) {
+                long requiredSpace = isSameFileStore(sourceFile, target)
+                        ? LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES
+                        : bytesCopied + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES;
                 long usableSpace = usableSpaceProbe.getAsLong();
-                if (usableSpace < bytesCopied + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES) {
+                if (usableSpace < requiredSpace) {
                     throw new ArtifactResolutionException(ErrorCode.ARTIFACT_TOO_LARGE,
                             "Not enough usable disk space to store artifact " + artifactId
                                     + ": " + usableSpace + " bytes free, need "
-                                    + (bytesCopied + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES) + " bytes.",
+                                    + requiredSpace + " bytes.",
                             "Free disk space or raise the cache cap.")
                             .detail("artifact", artifactId)
                             .detail("artifactBytes", String.valueOf(bytesCopied))
@@ -299,7 +316,14 @@ public final class CacheStorage {
                 }
             }
             synchronized (evictionLock) {
+                long priorSize = 0L;
                 synchronized (keyLock(target)) {
+                    if (Files.isRegularFile(target)) {
+                        try {
+                            priorSize = Files.size(target);
+                        } catch (IOException ignored) {
+                        }
+                    }
                     boolean moved = false;
                     try {
                         Files.move(sourceFile, target, StandardCopyOption.ATOMIC_MOVE,
@@ -335,7 +359,11 @@ public final class CacheStorage {
                     }
                     writeManifest(target, repositoryId, revision, artifactId, expectedChecksum, bytesCopied);
                 }
-                trackedBytes.addAndGet(bytesCopied);
+                long delta = bytesCopied - priorSize;
+                long updated = trackedBytes.addAndGet(delta);
+                if (updated < 0L) {
+                    trackedBytes.compareAndSet(updated, 0L);
+                }
             }
             eventListener.onEvent(new PlatformEvent(PlatformEvent.Type.DOWNLOAD_COMPLETED,
                         PlatformEvent.Level.INFO,
@@ -346,6 +374,16 @@ public final class CacheStorage {
             // the source partial stays for resume unless it failed checksum
             // (deleted above); never strand it on eviction/move failures
             throw failure;
+        }
+    }
+
+    private static boolean isSameFileStore(Path source, Path target) {
+        try {
+            Path parent = target.getParent();
+            Path targetDir = parent != null ? parent : target;
+            return Files.getFileStore(source).equals(Files.getFileStore(targetDir));
+        } catch (IOException ignored) {
+            return false;
         }
     }
 
@@ -398,15 +436,15 @@ public final class CacheStorage {
                 evictToFit(bytesCopied);
             }
             if (bytesCopied > LARGE_WRITE_USABLE_SPACE_THRESHOLD_BYTES) {
-                // audit GitHub #72: free-space pre-check before committing a
-                // large artifact - eviction above already reclaimed what it
-                // could, so this measures the real headroom left for the move
+                // audit GitHub #72: temp is already a sibling of target on the
+                // same filesystem, so the final rename only needs headroom margin
+                // (not a second full copy of bytesCopied)
                 long usableSpace = usableSpaceProbe.getAsLong();
-                if (usableSpace < bytesCopied + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES) {
+                if (usableSpace < LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES) {
                     throw new ArtifactResolutionException(ErrorCode.ARTIFACT_TOO_LARGE,
                             "Not enough usable disk space to store artifact " + artifactId
                                     + ": " + usableSpace + " bytes free, need "
-                                    + (bytesCopied + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES) + " bytes.",
+                                    + LARGE_WRITE_USABLE_SPACE_MARGIN_BYTES + " bytes.",
                             "Free disk space or raise the cache cap; the temp copy was discarded.")
                             .detail("artifact", artifactId)
                             .detail("artifactBytes", String.valueOf(bytesCopied))
@@ -424,7 +462,14 @@ public final class CacheStorage {
             // itself takes, and get() (keyLock only) still never deadlocks.
             boolean moved = false;
             synchronized (evictionLock) {
+                long priorSize = 0L;
                 synchronized (keyLock(target)) {
+                    if (Files.isRegularFile(target)) {
+                        try {
+                            priorSize = Files.size(target);
+                        } catch (IOException ignored) {
+                        }
+                    }
                     try {
                         Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                         moved = true;
@@ -467,7 +512,11 @@ public final class CacheStorage {
                 }
                 // audit GitHub #71: the size credit lands under the eviction lock
                 // so a concurrent clear()/purge() can never lose it via set(0)
-                trackedBytes.addAndGet(bytesCopied);
+                long delta = bytesCopied - priorSize;
+                long updated = trackedBytes.addAndGet(delta);
+                if (updated < 0L) {
+                    trackedBytes.compareAndSet(updated, 0L);
+                }
             }
             eventListener.onEvent(new PlatformEvent(PlatformEvent.Type.DOWNLOAD_COMPLETED,
                         PlatformEvent.Level.INFO,
@@ -598,7 +647,12 @@ public final class CacheStorage {
                     freed += entry.sizeBytes();
                 }
             }
-            trackedBytes.addAndGet(-freed);
+            if (trackedInitialized && freed > 0L) {
+                long updated = trackedBytes.addAndGet(-freed);
+                if (updated < 0L) {
+                    trackedBytes.compareAndSet(updated, 0L);
+                }
+            }
             return freed;
         }
     }
@@ -660,7 +714,12 @@ public final class CacheStorage {
                     freed += entry.sizeBytes();
                 }
             }
-            trackedBytes.addAndGet(-freed);
+            if (trackedInitialized && freed > 0L) {
+                long updated = trackedBytes.addAndGet(-freed);
+                if (updated < 0L) {
+                    trackedBytes.compareAndSet(updated, 0L);
+                }
+            }
             return freed;
         }
     }

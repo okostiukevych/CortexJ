@@ -178,8 +178,10 @@ public final class HttpGuards {
         if (schemeEnd < 0) {
             return text;
         }
-        int query = text.indexOf('?', schemeEnd + 3);
-        String withoutQuery = query >= 0 ? text.substring(0, query) + "?<redacted>" : text;
+        int fragment = text.indexOf('#', schemeEnd + 3);
+        String withoutFragment = fragment >= 0 ? text.substring(0, fragment) : text;
+        int query = withoutFragment.indexOf('?', schemeEnd + 3);
+        String withoutQuery = query >= 0 ? withoutFragment.substring(0, query) + "?<redacted>" : withoutFragment;
         int authorityEnd = withoutQuery.indexOf('/', schemeEnd + 3);
         if (authorityEnd < 0) {
             authorityEnd = withoutQuery.length();
@@ -218,7 +220,7 @@ public final class HttpGuards {
             userinfo.appendReplacement(step1, "$1<userinfo>@");
         }
         userinfo.appendTail(step1);
-        // query: scheme://host/path?junk -> scheme://host/path?<redacted>
+        // query + fragment: scheme://host/path?junk#frag -> scheme://host/path?<redacted>
         java.util.regex.Matcher query = java.util.regex.Pattern.compile(
                 "(https?://[^\\s?#]*)\\?[^\\s]*").matcher(step1.toString());
         StringBuffer step2 = new StringBuffer();
@@ -226,6 +228,14 @@ public final class HttpGuards {
             query.appendReplacement(step2, "$1?<redacted>");
         }
         query.appendTail(step2);
-        return step2.toString();
+        // bare fragment without query: scheme://host/path#token -> scheme://host/path#<redacted>
+        java.util.regex.Matcher frag = java.util.regex.Pattern.compile(
+                "(https?://[^\\s#]*)#[^\\s]*").matcher(step2.toString());
+        StringBuffer step3 = new StringBuffer();
+        while (frag.find()) {
+            frag.appendReplacement(step3, "$1#<redacted>");
+        }
+        frag.appendTail(step3);
+        return step3.toString();
     }
 }

@@ -179,7 +179,7 @@ public final class PushTokenStream implements TokenStream {
     }
 
     private boolean completeLocked(FinishReason finishReason, io.cortexj.inference.TokenUsage usage) {
-        if (!completed.compareAndSet(false, true)) {
+        if (closed.get() || !completed.compareAndSet(false, true)) {
             return false;
         }
         failed.set(true);
@@ -198,7 +198,7 @@ public final class PushTokenStream implements TokenStream {
     }
 
     private boolean failLocked(CortexJException error) {
-        if (!failed.compareAndSet(false, true)) {
+        if (closed.get() || !failed.compareAndSet(false, true)) {
             return false;
         }
         completed.set(true);
@@ -322,6 +322,12 @@ public final class PushTokenStream implements TokenStream {
             StreamCompletion completion = null;
             CortexJException error = null;
             synchronized (lock) {
+                if (closed.get() && bufferedError == null) {
+                    pending.clear();
+                    pendingToolCalls.clear();
+                    bufferedCompletion = null;
+                    return;
+                }
                 if (!pending.isEmpty()) {
                     token = pending.poll();
                 } else if (!pendingToolCalls.isEmpty()) {
@@ -410,6 +416,11 @@ public final class PushTokenStream implements TokenStream {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
+            synchronized (lock) {
+                pending.clear();
+                pendingToolCalls.clear();
+                bufferedCompletion = null;
+            }
             runCancelActionOnce();
         }
     }

@@ -26,7 +26,7 @@ public enum TaskCapability {
         if (tag == null) {
             return null;
         }
-        String normalized = tag.trim().toLowerCase();
+        String normalized = tag.trim().toLowerCase(java.util.Locale.ROOT);
         if (normalized.equals("feature-extraction") || normalized.equals("sentence-similarity")) {
             return EMBEDDING;
         }

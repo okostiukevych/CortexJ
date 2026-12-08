@@ -96,8 +96,8 @@ public final class EnvironmentProfile {
     }
 
     public String osArchKey() {
-        String os = operatingSystem == null ? "unknown" : operatingSystem.toLowerCase();
-        String arch = architecture == null ? "unknown" : architecture.toLowerCase();
+        String os = operatingSystem == null ? "unknown" : operatingSystem.toLowerCase(java.util.Locale.ROOT);
+        String arch = architecture == null ? "unknown" : architecture.toLowerCase(java.util.Locale.ROOT);
         if (os.contains("mac") || os.contains("darwin")) {
             os = "macos";
         }

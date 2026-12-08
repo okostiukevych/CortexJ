@@ -25,7 +25,7 @@ public enum ArtifactFormat {
         if (fileName == null) {
             return UNKNOWN;
         }
-        String lower = fileName.toLowerCase();
+        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
         if (lower.endsWith(".gguf")) {
             return GGUF;
         }

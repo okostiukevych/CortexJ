@@ -55,24 +55,38 @@ final class BoundedVirtualThreadExecutor extends AbstractExecutorService {
             throw new RejectedExecutionException("Executor is shut down");
         }
         final boolean nested = Boolean.TRUE.equals(inWorker.get());
-        delegate.execute(() -> {
-            boolean acquired = false;
+        boolean acquiredOnCaller = false;
+        if (!nested) {
             try {
-                if (!nested) {
-                    permits.acquire();
-                    acquired = true;
-                }
-                inWorker.set(Boolean.TRUE);
-                command.run();
+                permits.acquire();
+                acquiredOnCaller = true;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-            } finally {
-                inWorker.remove();
-                if (acquired) {
-                    permits.release();
+                if (command instanceof java.util.concurrent.RunnableFuture<?> rf) {
+                    rf.cancel(false);
                 }
+                throw new RejectedExecutionException("Interrupted waiting for executor capacity", e);
             }
-        });
+        }
+        final boolean releaseInWorker = acquiredOnCaller;
+        try {
+            delegate.execute(() -> {
+                try {
+                    inWorker.set(Boolean.TRUE);
+                    command.run();
+                } finally {
+                    inWorker.remove();
+                    if (releaseInWorker) {
+                        permits.release();
+                    }
+                }
+            });
+        } catch (RuntimeException | Error submitFailure) {
+            if (releaseInWorker) {
+                permits.release();
+            }
+            throw submitFailure;
+        }
     }
 
     @Override

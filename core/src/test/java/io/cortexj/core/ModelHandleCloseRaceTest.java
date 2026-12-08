@@ -45,7 +45,7 @@ import org.junit.jupiter.api.Tag;
 @Tag("concurrency")
 class ModelHandleCloseRaceTest {
 
-    static final class CountingRuntimeModel implements RuntimeModel, TextGenerationCapability {
+    static class CountingRuntimeModel implements RuntimeModel, TextGenerationCapability {
 
         final AtomicInteger closeCount = new AtomicInteger();
 
@@ -205,6 +205,139 @@ class ModelHandleCloseRaceTest {
             assertEquals(ModelLifecycleState.CLOSED, handle.state());
             assertEquals(1, provider.models.get(0).closeCount.get());
             assertEquals(1, provider.runtimeCloseCount.get());
+        } finally {
+            platform.close();
+        }
+    }
+
+    @Test
+    void streamingForwardsToolCallsThroughModelHandle() {
+        final io.cortexj.model.ToolCall expected = new io.cortexj.model.ToolCall("call-1", "weather", "{\"city\":\"Kyiv\"}");
+        CountingRuntimeProvider provider = new CountingRuntimeProvider() {
+            @Override
+            public ModelRuntime open(RuntimeOpenRequest request) {
+                return new ModelRuntime() {
+                    @Override
+                    public RuntimeId runtimeId() {
+                        return id;
+                    }
+
+                    @Override
+                    public RuntimeModel load(RuntimeModelRequest loadRequest) {
+                        CountingRuntimeModel model = new CountingRuntimeModel() {
+                            @Override
+                            public TokenStream stream(GenerationRequest req) {
+                                return io.cortexj.stream.TokenStreams.single("ok", Collections.singletonList(expected));
+                            }
+                        };
+                        models.add(model);
+                        return model;
+                    }
+
+                    @Override
+                    public void close() {
+                        runtimeCloseCount.incrementAndGet();
+                    }
+                };
+            }
+        };
+        CortexJ platform = platform(provider);
+        try (ModelHandle handle = platform.models().load(ModelReference.of("e2e/test-model"))) {
+            final List<io.cortexj.model.ToolCall> received = new ArrayList<io.cortexj.model.ToolCall>();
+            TokenStream stream = handle.capability(TextGenerationCapability.class)
+                    .stream(GenerationRequest.prompt("check weather"));
+            stream.subscribe(new io.cortexj.stream.TokenConsumer() {
+                @Override
+                public void onToken(io.cortexj.stream.Token token) {
+                }
+
+                @Override
+                public void onToolCalls(List<io.cortexj.model.ToolCall> toolCalls) {
+                    received.addAll(toolCalls);
+                }
+
+                @Override
+                public void onComplete(io.cortexj.stream.StreamCompletion completion) {
+                }
+
+                @Override
+                public void onError(io.cortexj.error.CortexJException error) {
+                    throw error;
+                }
+            });
+            assertEquals(1, received.size(), "FirstTokenTimingStream must forward onToolCalls");
+            assertEquals("weather", received.get(0).name());
+        } finally {
+            platform.close();
+        }
+    }
+
+    @Test
+    void closeDrainsConcurrentExecuteAsyncBeforeModelClose() throws Exception {
+        final CompletableFuture<InferenceResponse> gate = new CompletableFuture<InferenceResponse>();
+        final CountDownLatch closeStarted = new CountDownLatch(1);
+        final CountDownLatch closeFinished = new CountDownLatch(1);
+        CountingRuntimeProvider provider = new CountingRuntimeProvider() {
+            @Override
+            public RuntimeDescriptor descriptor() {
+                return RuntimeDescriptor.builder(id)
+                        .version("1.0")
+                        .format(ArtifactFormat.GGUF)
+                        .device(DeviceType.CPU)
+                        .task(TaskCapability.TEXT_GENERATION)
+                        .threadSafety(io.cortexj.runtime.ThreadSafety.STATELESS)
+                        .maturity(RuntimeDescriptor.Maturity.STABLE)
+                        .build();
+            }
+
+            @Override
+            public ModelRuntime open(RuntimeOpenRequest request) {
+                return new ModelRuntime() {
+                    @Override
+                    public RuntimeId runtimeId() {
+                        return id;
+                    }
+
+                    @Override
+                    public RuntimeModel load(RuntimeModelRequest loadRequest) {
+                        CountingRuntimeModel model = new CountingRuntimeModel() {
+                            @Override
+                            public CompletionStage<InferenceResponse> executeAsync(InferenceRequest req) {
+                                return gate;
+                            }
+                        };
+                        models.add(model);
+                        return model;
+                    }
+
+                    @Override
+                    public void close() {
+                        runtimeCloseCount.incrementAndGet();
+                    }
+                };
+            }
+        };
+        CortexJ platform = platform(provider);
+        try {
+            final DefaultModelHandle handle = (DefaultModelHandle) platform.models()
+                    .load(ModelReference.of("e2e/test-model"));
+            handle.executeAsync(InferenceRequest.builder().input("hello").build());
+            Thread closer = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    closeStarted.countDown();
+                    handle.close();
+                    closeFinished.countDown();
+                }
+            });
+            closer.start();
+            assertTrue(closeStarted.await(5, TimeUnit.SECONDS));
+            Thread.sleep(100);
+            assertEquals(0, provider.models.get(0).closeCount.get(),
+                    "model.close() must wait for in-flight CONCURRENT executeAsync to complete");
+            gate.complete(InferenceResponse.single("done"));
+            assertTrue(closeFinished.await(5, TimeUnit.SECONDS));
+            assertEquals(1, provider.models.get(0).closeCount.get());
         } finally {
             platform.close();
         }

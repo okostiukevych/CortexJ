@@ -291,6 +291,10 @@ public final class JsonReader {
                     default:
                         throw new Json.JsonParseException("invalid JSON escape \\" + (char) escape);
                 }
+                if (out.length() > limits.maxStringLength()) {
+                    throw new Json.JsonParseException(
+                            "JSON string length exceeds " + limits.maxStringLength());
+                }
                 continue;
             }
             if (c < 0x20) {
@@ -383,7 +387,10 @@ public final class JsonReader {
         byte[] buffer = new byte[chunkSize];
         long total = 0L;
         int read;
-        while ((read = in.read(buffer)) > 0) {
+        while ((read = in.read(buffer)) >= 0) {
+            if (read == 0) {
+                continue;
+            }
             total += read;
             if (total > maxBytes) {
                 throw new Json.JsonParseException(

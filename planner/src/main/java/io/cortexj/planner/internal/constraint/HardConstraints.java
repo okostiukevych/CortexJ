@@ -187,7 +187,8 @@ public final class HardConstraints {
 
         @Override
         public PlanReason check(ExecutionCandidate candidate, HardConstraint.ConstraintContext context) {
-            Long hardLimit = context.request.memoryLimitBytes();
+            Long hardLimit = effectiveMemoryLimit(
+                    context.request.memoryLimitBytes(), context.defaultMemoryLimitBytes);
             if (hardLimit == null || hardLimit <= 0) {
                 return null;
             }
@@ -208,6 +209,15 @@ public final class HardConstraints {
                                 + " exceeds the configured limit of " + mebiBytes(hardLimit) + " MiB");
             }
             return null;
+        }
+
+        private static Long effectiveMemoryLimit(Long requestLimit, Long platformLimit) {
+            boolean hasReq = requestLimit != null && requestLimit.longValue() > 0L;
+            boolean hasPlat = platformLimit != null && platformLimit.longValue() > 0L;
+            if (hasReq && hasPlat) {
+                return Long.valueOf(Math.min(requestLimit.longValue(), platformLimit.longValue()));
+            }
+            return hasReq ? requestLimit : (hasPlat ? platformLimit : null);
         }
     }
 

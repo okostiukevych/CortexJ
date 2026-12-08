@@ -38,6 +38,11 @@ public final class DefaultModelHandle implements ModelHandle {
     private final boolean serializeAccess;
     private volatile java.util.function.Consumer<DefaultModelHandle> closeCallback;
     private final Object lifecycleMonitor = new Object();
+    private final Object inFlightMonitor = new Object();
+    private final java.util.concurrent.atomic.AtomicInteger inFlightAsync =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.Set<FirstTokenTimingStream> activeStreams =
+            new java.util.concurrent.CopyOnWriteArraySet<FirstTokenTimingStream>();
 
     private final java.util.concurrent.atomic.AtomicReference<ModelLifecycleState> state =
             new java.util.concurrent.atomic.AtomicReference<ModelLifecycleState>(ModelLifecycleState.DISCOVERED);
@@ -56,7 +61,9 @@ public final class DefaultModelHandle implements ModelHandle {
         this.runtime = runtime;
         this.platform = platform;
         this.candidate = candidate;
-        this.serializeAccess = runtimeSupportDescriptor() == io.cortexj.runtime.ThreadSafety.SESSION_SCOPED;
+        io.cortexj.runtime.ThreadSafety safety = runtimeSupportDescriptor();
+        this.serializeAccess = safety == io.cortexj.runtime.ThreadSafety.SESSION_SCOPED
+                || safety == io.cortexj.runtime.ThreadSafety.SINGLE_THREADED;
     }
 
     void lifecycleTo(ModelLifecycleState next) {
@@ -159,6 +166,32 @@ public final class DefaultModelHandle implements ModelHandle {
                     (io.cortexj.inference.EmbeddingCapability) model));
         }
         if (capabilityType.isInstance(model)) {
+            if (capabilityType.isInterface()) {
+                return capabilityType.cast(java.lang.reflect.Proxy.newProxyInstance(
+                        capabilityType.getClassLoader(),
+                        new Class<?>[] { capabilityType },
+                        new java.lang.reflect.InvocationHandler() {
+                            @Override
+                            public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args)
+                                    throws Throwable {
+                                if (method.getDeclaringClass() == Object.class) {
+                                    return method.invoke(model, args);
+                                }
+                                requireActive(method.getName());
+                                Lock lock = callLock();
+                                lock.lock();
+                                try {
+                                    awaitAsyncDrainIfSerialized();
+                                    requireActive(method.getName());
+                                    return method.invoke(model, args);
+                                } catch (java.lang.reflect.InvocationTargetException wrapped) {
+                                    throw wrapped.getTargetException();
+                                } finally {
+                                    lock.unlock();
+                                }
+                            }
+                        }));
+            }
             return capabilityType.cast(model);
         }
         return null;
@@ -200,6 +233,7 @@ public final class DefaultModelHandle implements ModelHandle {
             Lock lock = callLock();
             lock.lock();
             try {
+                awaitAsyncDrainIfSerialized();
                 requireActive("generate");
                 return generateAndInstrument(request);
             } finally {
@@ -223,6 +257,7 @@ public final class DefaultModelHandle implements ModelHandle {
             Lock lock = callLock();
             lock.lock();
             try {
+                awaitAsyncDrainIfSerialized();
                 requireActive("stream");
                 return streamAndInstrument(request);
             } finally {
@@ -233,8 +268,22 @@ public final class DefaultModelHandle implements ModelHandle {
         private io.cortexj.stream.TokenStream streamAndInstrument(
                 io.cortexj.inference.GenerationRequest request) {
             long startedNanos = System.nanoTime();
-            io.cortexj.stream.TokenStream upstream = delegate.stream(request);
-            return new FirstTokenTimingStream(upstream, startedNanos);
+            Runnable lease = acquireAsyncLease("stream");
+            try {
+                io.cortexj.stream.TokenStream upstream = delegate.stream(request);
+                FirstTokenTimingStream wrapped = new FirstTokenTimingStream(upstream, startedNanos, lease);
+                activeStreams.add(wrapped);
+                return wrapped;
+            } catch (Throwable failure) {
+                lease.run();
+                if (failure instanceof RuntimeException) {
+                    throw (RuntimeException) failure;
+                }
+                if (failure instanceof Error) {
+                    throw (Error) failure;
+                }
+                throw new RuntimeException(failure);
+            }
         }
     }
 
@@ -242,64 +291,115 @@ public final class DefaultModelHandle implements ModelHandle {
 
         private final io.cortexj.stream.TokenStream upstream;
         private final long startedNanos;
+        private final Runnable lease;
         private final java.util.concurrent.atomic.AtomicLong tokensSeen =
                 new java.util.concurrent.atomic.AtomicLong();
         private volatile Long firstTokenMillis;
 
-        FirstTokenTimingStream(io.cortexj.stream.TokenStream upstream, long startedNanos) {
+        FirstTokenTimingStream(io.cortexj.stream.TokenStream upstream, long startedNanos, Runnable lease) {
             this.upstream = upstream;
             this.startedNanos = startedNanos;
+            this.lease = lease;
+        }
+
+        private void releaseLease() {
+            activeStreams.remove(this);
+            lease.run();
         }
 
         @Override
-        public io.cortexj.stream.StreamSubscription subscribe(io.cortexj.stream.TokenConsumer consumer) {
-            return upstream.subscribe(new io.cortexj.stream.TokenConsumer() {
-                @Override
-                public void onToken(io.cortexj.stream.Token token) {
-                    long count = tokensSeen.incrementAndGet();
-                    if (count == 1) {
-                        firstTokenMillis = Long.valueOf(
-                                (System.nanoTime() - startedNanos) / 1_000_000L);
-                        publishFirstToken(firstTokenMillis.longValue());
+        public io.cortexj.stream.StreamSubscription subscribe(final io.cortexj.stream.TokenConsumer consumer) {
+            final io.cortexj.stream.StreamSubscription subscription;
+            try {
+                subscription = upstream.subscribe(new io.cortexj.stream.TokenConsumer() {
+                    @Override
+                    public void onToken(io.cortexj.stream.Token token) {
+                        long count = tokensSeen.incrementAndGet();
+                        if (count == 1) {
+                            firstTokenMillis = Long.valueOf(
+                                    (System.nanoTime() - startedNanos) / 1_000_000L);
+                            publishFirstToken(firstTokenMillis.longValue());
+                        }
+                        consumer.onToken(token);
                     }
-                    consumer.onToken(token);
+
+                    @Override
+                    public void onToolCalls(java.util.List<io.cortexj.model.ToolCall> toolCalls) {
+                        consumer.onToolCalls(toolCalls);
+                    }
+
+                    @Override
+                    public void onComplete(io.cortexj.stream.StreamCompletion completion) {
+                        try {
+                            long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
+                            long outputTokens = tokensSeen.get();
+                            java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
+                            attributes.put("runtime", candidate.runtimeId());
+                            attributes.put("model", descriptor.canonicalId());
+                            attributes.put("durationMillis", String.valueOf(durationMillis));
+                            attributes.put("outputTokens", String.valueOf(outputTokens));
+                            // audit 2026-10-08: never publish the string "null" - an
+                            // empty stream has no first token, and the listener must
+                            // not choke the whole INFERENCE_COMPLETED event on it
+                            if (firstTokenMillis != null) {
+                                attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
+                            }
+                            if (durationMillis > 0 && outputTokens > 0) {
+                                attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
+                                        "%.1f", outputTokens * 1000.0 / durationMillis));
+                            }
+                            platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
+                                    io.cortexj.observability.PlatformEvent.Level.INFO,
+                                    "stream completed via " + candidate.runtimeId(), attributes);
+                            consumer.onComplete(completion);
+                        } finally {
+                            releaseLease();
+                        }
+                    }
+
+                    @Override
+                    public void onError(io.cortexj.error.CortexJException error) {
+                        try {
+                            consumer.onError(error);
+                        } finally {
+                            releaseLease();
+                        }
+                    }
+                });
+            } catch (Throwable failure) {
+                releaseLease();
+                if (failure instanceof RuntimeException) {
+                    throw (RuntimeException) failure;
+                }
+                if (failure instanceof Error) {
+                    throw (Error) failure;
+                }
+                throw new RuntimeException(failure);
+            }
+            return new io.cortexj.stream.StreamSubscription() {
+                @Override
+                public void cancel() {
+                    try {
+                        subscription.cancel();
+                    } finally {
+                        releaseLease();
+                    }
                 }
 
                 @Override
-                public void onComplete(io.cortexj.stream.StreamCompletion completion) {
-                    long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
-                    long outputTokens = tokensSeen.get();
-                    java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-                    attributes.put("runtime", candidate.runtimeId());
-                    attributes.put("model", descriptor.canonicalId());
-                    attributes.put("durationMillis", String.valueOf(durationMillis));
-                    attributes.put("outputTokens", String.valueOf(outputTokens));
-                    // audit 2026-10-08: never publish the string "null" - an
-                    // empty stream has no first token, and the listener must
-                    // not choke the whole INFERENCE_COMPLETED event on it
-                    if (firstTokenMillis != null) {
-                        attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
-                    }
-                    if (durationMillis > 0 && outputTokens > 0) {
-                        attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
-                                "%.1f", outputTokens * 1000.0 / durationMillis));
-                    }
-                    platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
-                            io.cortexj.observability.PlatformEvent.Level.INFO,
-                            "stream completed via " + candidate.runtimeId(), attributes);
-                    consumer.onComplete(completion);
+                public boolean isCancelled() {
+                    return subscription.isCancelled();
                 }
-
-                @Override
-                public void onError(io.cortexj.error.CortexJException error) {
-                    consumer.onError(error);
-                }
-            });
+            };
         }
 
         @Override
         public void close() {
-            upstream.close();
+            try {
+                upstream.close();
+            } finally {
+                releaseLease();
+            }
         }
 
         private void publishFirstToken(long millis) {
@@ -327,6 +427,7 @@ public final class DefaultModelHandle implements ModelHandle {
             Lock lock = callLock();
             lock.lock();
             try {
+                awaitAsyncDrainIfSerialized();
                 requireActive("embed");
                 return embedAndInstrument(request);
             } finally {
@@ -405,6 +506,7 @@ public final class DefaultModelHandle implements ModelHandle {
         lock.lock();
         long queueWaitMillis = serializeAccess ? (System.nanoTime() - waitStartedNanos) / 1_000_000L : 0L;
         try {
+            awaitAsyncDrainIfSerialized();
             if (queueWaitMillis > 0) {
                 publishQueueWait(queueWaitMillis);
             }
@@ -448,9 +550,77 @@ public final class DefaultModelHandle implements ModelHandle {
         lock.lock();
         try {
             requireActive("executeAsync");
-            return model.executeAsync(request);
+            final Runnable lease = acquireAsyncLease("executeAsync");
+            try {
+                CompletionStage<InferenceResponse> stage = model.executeAsync(request);
+                if (stage == null) {
+                    lease.run();
+                    return null;
+                }
+                stage.whenComplete(new java.util.function.BiConsumer<InferenceResponse, Throwable>() {
+                    @Override
+                    public void accept(InferenceResponse response, Throwable error) {
+                        lease.run();
+                    }
+                });
+                return stage;
+            } catch (Throwable failure) {
+                lease.run();
+                if (failure instanceof RuntimeException) {
+                    throw (RuntimeException) failure;
+                }
+                if (failure instanceof Error) {
+                    throw (Error) failure;
+                }
+                throw new RuntimeException(failure);
+            }
         } finally {
             lock.unlock();
+        }
+    }
+
+    private Runnable acquireAsyncLease(String operation) {
+        synchronized (inFlightMonitor) {
+            requireActive(operation);
+            inFlightAsync.incrementAndGet();
+        }
+        final java.util.concurrent.atomic.AtomicBoolean released =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        return new Runnable() {
+            @Override
+            public void run() {
+                if (!released.compareAndSet(false, true)) {
+                    return;
+                }
+                synchronized (inFlightMonitor) {
+                    if (inFlightAsync.decrementAndGet() <= 0) {
+                        inFlightMonitor.notifyAll();
+                    }
+                }
+            }
+        };
+    }
+
+    private void awaitAsyncDrainIfSerialized() {
+        if (!serializeAccess) {
+            return;
+        }
+        awaitAsyncDrain();
+    }
+
+    private void awaitAsyncDrain() {
+        boolean interrupted = false;
+        synchronized (inFlightMonitor) {
+            while (inFlightAsync.get() > 0) {
+                try {
+                    inFlightMonitor.wait(50L);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -520,6 +690,17 @@ public final class DefaultModelHandle implements ModelHandle {
         if (!beginClose()) {
             return;
         }
+        // Cancel any active streams so they stop promptly and release their
+        // in-flight leases before draining and tearing down native resources.
+        for (FirstTokenTimingStream stream : activeStreams) {
+            try {
+                stream.close();
+            } catch (Throwable failure) {
+                LOG.log(java.util.logging.Level.FINE,
+                        "active stream close failed for " + descriptor.canonicalId() + "; continuing", failure);
+            }
+        }
+        awaitAsyncDrain();
         // Hold the write lock while closing resources so both SESSION_SCOPED
         // (write lock) and CONCURRENT (read lock) in-flight calls drain first
         // before tearing down the underlying model/runtime.

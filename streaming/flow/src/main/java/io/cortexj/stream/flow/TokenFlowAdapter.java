@@ -259,16 +259,23 @@ public final class TokenFlowAdapter implements Flow.Publisher<Token> {
                 Throwable reqErrorToDeliver = null;
                 io.cortexj.error.CortexJException errorToDeliver = null;
                 synchronized (lock) {
-                    if (requestError != null && !errorDelivered) {
+                    if (errorDelivered || completionDelivered) {
+                        buffered.clear();
+                        return;
+                    }
+                    if (requestError != null) {
                         errorDelivered = true;
+                        buffered.clear();
                         reqErrorToDeliver = requestError;
                     } else if (cancelled.get()) {
+                        buffered.clear();
                         return;
                     } else if (demand.get() > 0 && !buffered.isEmpty()) {
                         token = buffered.poll();
                         demand.decrementAndGet();
-                    } else if (overflowed.get() && !errorDelivered) {
+                    } else if (overflowed.get()) {
                         errorDelivered = true;
+                        buffered.clear();
                         errorToDeliver = new io.cortexj.error.InferenceException(
                                 io.cortexj.ErrorCode.INFERENCE_STREAM_FAILED,
                                 "token stream buffer overflow: the subscriber lagged more than "
@@ -276,10 +283,11 @@ public final class TokenFlowAdapter implements Flow.Publisher<Token> {
                                         + "the generation was cancelled",
                                 "Request demand proactively or consume tokens faster; the "
                                         + "adapter never buffers without bound.");
-                    } else if (upstreamError != null && !errorDelivered) {
+                    } else if (upstreamError != null) {
                         errorDelivered = true;
+                        buffered.clear();
                         errorToDeliver = upstreamError;
-                    } else if (completed.get() && buffered.isEmpty() && !completionDelivered) {
+                    } else if (completed.get() && buffered.isEmpty()) {
                         completionDelivered = true;
                         complete = true;
                     } else {

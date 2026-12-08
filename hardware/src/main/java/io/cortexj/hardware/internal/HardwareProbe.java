@@ -67,7 +67,7 @@ public final class HardwareProbe {
 
     private static boolean detectMetal(EnvironmentProfile environment, List<String> notes) {
         String os = environment.operatingSystem();
-        if (os != null && (os.toLowerCase().contains("mac") || os.toLowerCase().contains("darwin"))) {
+        if (os != null && (os.toLowerCase(java.util.Locale.ROOT).contains("mac") || os.toLowerCase(java.util.Locale.ROOT).contains("darwin"))) {
             File framework = new File("/System/Library/Frameworks/Metal.framework");
             notes.add("Metal assumed available on macOS");
             return framework.exists() || framework.isDirectory();
@@ -77,6 +77,6 @@ public final class HardwareProbe {
 
     private static boolean detectDirectml(EnvironmentProfile environment, List<String> notes) {
         String os = environment.operatingSystem();
-        return os != null && os.toLowerCase().contains("windows");
+        return os != null && os.toLowerCase(java.util.Locale.ROOT).contains("windows");
     }
 }

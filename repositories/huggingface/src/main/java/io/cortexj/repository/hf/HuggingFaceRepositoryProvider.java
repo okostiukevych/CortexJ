@@ -402,12 +402,15 @@ public final class HuggingFaceRepositoryProvider implements ModelRepositoryProvi
             headers.put("Authorization", "Bearer " + token);
         }
         URI current = location;
+        java.net.Proxy proxy = configuredProxy();
         // audit #78: auto-redirects are disabled and hops are followed manually -
         // a redirect of the API base must not leak the bearer token cross-origin
         for (int hop = 0; hop < MAX_REDIRECTS; hop++) {
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) current.toURL().openConnection();
+                connection = (HttpURLConnection) (proxy != null
+                        ? current.toURL().openConnection(proxy)
+                        : current.toURL().openConnection());
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(10_000);
                 connection.setReadTimeout(30_000);
@@ -625,6 +628,33 @@ public final class HuggingFaceRepositoryProvider implements ModelRepositoryProvi
             list.add(artifact.artifact());
         }
         return list;
+    }
+
+    private static java.net.Proxy configuredProxy() {
+        String host = System.getProperty("cortexj.proxy.host");
+        if (host == null || host.trim().isEmpty()) {
+            host = System.getenv("CORTEXJ_PROXY_HOST");
+        }
+        if (host == null || host.trim().isEmpty()) {
+            return null;
+        }
+        String portRaw = System.getProperty("cortexj.proxy.port");
+        if (portRaw == null || portRaw.trim().isEmpty()) {
+            portRaw = System.getenv("CORTEXJ_PROXY_PORT");
+        }
+        int port = 8080;
+        if (portRaw != null && !portRaw.trim().isEmpty()) {
+            try {
+                int parsed = Integer.parseInt(portRaw.trim());
+                if (parsed >= 1 && parsed <= 65535) {
+                    port = parsed;
+                }
+            } catch (NumberFormatException ignored) {
+                // fall back to default 8080
+            }
+        }
+        return new java.net.Proxy(java.net.Proxy.Type.HTTP,
+                new java.net.InetSocketAddress(host.trim(), port));
     }
 
     static final class HfArtifact extends ModelArtifact.Abstract {

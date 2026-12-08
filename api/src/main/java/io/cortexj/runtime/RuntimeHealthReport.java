@@ -26,7 +26,7 @@ public final class RuntimeHealthReport {
 
     @Override
     public String toString() {
-        return runtimeId + ": " + health.name().toLowerCase()
+        return runtimeId + ": " + health.name().toLowerCase(java.util.Locale.ROOT)
                 + (message.isEmpty() ? "" : " (" + message + ")");
     }
 }

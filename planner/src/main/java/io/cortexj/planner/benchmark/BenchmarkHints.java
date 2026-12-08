@@ -59,7 +59,7 @@ public final class BenchmarkHints {
     public static BenchmarkHints fromProperties(Properties properties) {
         List<Entry> entries = new ArrayList<Entry>();
         List<String> warnings = new ArrayList<String>();
-        for (String name : properties.stringPropertyNames()) {
+        for (String name : new java.util.TreeSet<String>(properties.stringPropertyNames())) {
             if (name == null || !name.startsWith(PREFIX)) {
                 continue;
             }
@@ -82,8 +82,8 @@ public final class BenchmarkHints {
                 warnings.add("non-numeric benchmark value in entry " + name);
                 continue;
             }
-            if (value <= 0.0d) {
-                warnings.add("benchmark value must be positive in entry " + name);
+            if (!Double.isFinite(value) || value <= 0.0d) {
+                warnings.add("benchmark value must be positive and finite in entry " + name);
                 continue;
             }
             entries.add(new Entry(lower(parts[0]), lower(parts[1]), lower(parts[2]),

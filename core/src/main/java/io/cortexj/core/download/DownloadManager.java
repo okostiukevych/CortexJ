@@ -180,8 +180,16 @@ public final class DownloadManager {
                     java.nio.file.StandardOpenOption.CREATE,
                     java.nio.file.StandardOpenOption.WRITE);
             partialLock = partialLockChannel.tryLock();
-        } catch (java.io.IOException lockUnavailable) {
+        } catch (java.io.IOException | java.nio.channels.OverlappingFileLockException lockUnavailable) {
             // fall through to the process-unique partial below
+        }
+        if (partialLock == null && partialLockChannel != null) {
+            try {
+                partialLockChannel.close();
+            } catch (java.io.IOException ignored) {
+                // best-effort cleanup when lock was not acquired
+            }
+            partialLockChannel = null;
         }
         java.nio.file.Path effectivePartial = resumeFile;
         if (partialLock == null) {
@@ -734,7 +742,8 @@ public final class DownloadManager {
                 if (status >= 300 && status < 400) {
                     String target = probe.getHeaderField("Location");
                     if (target == null) {
-                        throw new IOException("Redirect without Location header from " + current);
+                        throw new IOException("Redirect without Location header from "
+                                + io.cortexj.spi.support.HttpGuards.redactUrlForLogging(current.toString()));
                     }
                     URI next = current.resolve(target);
                     String nextScheme = next.getScheme() == null ? "" : next.getScheme();
@@ -786,7 +795,8 @@ public final class DownloadManager {
                 }
             }
         }
-        throw new IOException("Too many redirects while downloading " + location);
+        throw new IOException("Too many redirects while downloading "
+                + io.cortexj.spi.support.HttpGuards.redactUrlForLogging(location.toString()));
     }
 
     private static class DownloadStatusException extends java.io.IOException {

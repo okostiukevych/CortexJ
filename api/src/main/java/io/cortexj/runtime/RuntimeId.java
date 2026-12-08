@@ -12,7 +12,7 @@ public final class RuntimeId {
         if (value == null || value.trim().isEmpty()) {
             throw new IllegalArgumentException("Runtime id must not be empty");
         }
-        return new RuntimeId(value.trim().toLowerCase());
+        return new RuntimeId(value.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     public String value() {

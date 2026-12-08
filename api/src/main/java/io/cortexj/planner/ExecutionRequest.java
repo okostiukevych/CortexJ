@@ -56,14 +56,14 @@ public final class ExecutionRequest {
     }
 
     private static String normalize(String value) {
-        return value == null ? null : value.trim().toLowerCase();
+        return value == null ? null : value.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private static List<String> normalizeAll(Iterable<String> values) {
         List<String> result = new ArrayList<String>();
         for (String value : values) {
             if (value != null && !value.trim().isEmpty()) {
-                result.add(value.trim().toLowerCase());
+                result.add(value.trim().toLowerCase(java.util.Locale.ROOT));
             }
         }
         return result;
@@ -107,7 +107,7 @@ public final class ExecutionRequest {
 
     public boolean isRepositoryAllowed(String repositoryId) {
         return allowedRepositories.isEmpty()
-                || allowedRepositories.contains(repositoryId == null ? "" : repositoryId.trim().toLowerCase());
+                || allowedRepositories.contains(repositoryId == null ? "" : repositoryId.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     public DevicePreference requiredDevice() {

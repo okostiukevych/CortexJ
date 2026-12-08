@@ -103,17 +103,18 @@ public final class DefaultModels implements io.cortexj.Models {
         if (!cache.contains(repositoryId, revision, artifactId)) {
             return;
         }
-        try {
-            cache.pin(repositoryId, revision, artifactId);
-        } catch (java.io.IOException pinFailure) {
-            LOG.log(java.util.logging.Level.FINE,
-                    "artifact pinning skipped for " + artifactId, pinFailure);
-            return;
-        }
         ArtifactPin pin = new ArtifactPin(repositoryId, revision, artifactId);
         // audit #94: the whole acquire (marker + registry + count) is serialized
-        // per identity so release can never remove a counter a live handle re-created
+        // per identity so release can never remove a counter or delete .pinned
+        // while a concurrent handle is acquiring it
         synchronized (pinLockFor(pin.identity())) {
+            try {
+                cache.pin(repositoryId, revision, artifactId);
+            } catch (java.io.IOException pinFailure) {
+                LOG.log(java.util.logging.Level.FINE,
+                        "artifact pinning skipped for " + artifactId, pinFailure);
+                return;
+            }
             pinsByHandle.put(handle, pin);
             java.util.concurrent.atomic.AtomicInteger count = pinCounts.computeIfAbsent(
                     pin.identity(), new java.util.function.Function<String, java.util.concurrent.atomic.AtomicInteger>() {
@@ -451,6 +452,14 @@ public final class DefaultModels implements io.cortexj.Models {
         if (candidate.memoryEstimate().confidence() == io.cortexj.planner.MemoryConfidence.LOW) {
             estimated = estimated + estimated / 2;
         }
+        Long configuredLimit = platform.config().memoryLimitBytes;
+        if (configuredLimit != null && configuredLimit.longValue() > 0L
+                && estimated > configuredLimit.longValue()) {
+            throw new InsufficientMemoryException(ErrorCode.MEM_INSUFFICIENT,
+                    "Model " + plan.modelId() + " exceeds configured memoryLimitBytes: needs ~" + estimated
+                            + " bytes vs limit " + configuredLimit.longValue() + " bytes.",
+                    "Increase memoryLimitBytes or pick a smaller quantization.");
+        }
         if (estimated > available) {
             throw new InsufficientMemoryException(ErrorCode.MEM_INSUFFICIENT,
                     "Model " + plan.modelId() + " no longer fits: needs ~" + estimated
@@ -528,6 +537,9 @@ public final class DefaultModels implements io.cortexj.Models {
             enforceTrustPolicy(plan, resolved, candidate);
 
             Path artifactPath = ensureArtifact(plan, resolved, candidate, handle, cancelFlag);
+            // Pin immediately after ensuring the cached artifact so LRU/age
+            // eviction cannot delete it during a long native runtime.load().
+            acquirePin(handle, resolved, candidate);
 
             // audit 2026-10-08 (#153): plan/load TOCTOU - re-check memory
             // right before the native open with fresh host numbers; LOW
@@ -587,8 +599,6 @@ public final class DefaultModels implements io.cortexj.Models {
                         "load cancelled during " + candidate.runtimeId() + " load");
             }
             handle.attach(model, runtime);
-
-            acquirePin(handle, resolved, candidate);
 
             platform.events().publish(PlatformEvent.Type.MODEL_LOADED,
                     PlatformEvent.Level.INFO,

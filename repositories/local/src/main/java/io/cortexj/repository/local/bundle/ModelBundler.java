@@ -240,7 +240,11 @@ public final class ModelBundler {
         int verified = 0;
         int unverified = 0;
 
-        if (!Files.isRegularFile(manifestPath)) {
+        if (Files.isSymbolicLink(manifestPath)) {
+            issues.add("bundle " + MANIFEST_FILE + " must not be a symbolic link");
+            return new BundleReport(null, null, 0, 0, issues);
+        }
+        if (!Files.isRegularFile(manifestPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             issues.add("bundle has no " + MANIFEST_FILE);
             return new BundleReport(null, null, 0, 0, issues);
         }
@@ -286,16 +290,21 @@ public final class ModelBundler {
                 if (declaredSize >= 0 && declaredSize != actualSize) {
                     issues.add("artifact " + file + " size mismatch: declared " + declaredSize
                             + ", actual " + actualSize);
+                    continue;
                 }
+                boolean markedUnverified = "unverified".equalsIgnoreCase(entry.path("integrity").asText(""));
                 String declaredSha = entry.path("sha256").asText(null);
-                if (declaredSha != null && !declaredSha.isEmpty()) {
+                if (declaredSha != null && !declaredSha.trim().isEmpty()) {
                     String actualSha = Checksums.sha256Hex(artifactPath);
-                    if (!declaredSha.toLowerCase(Locale.ROOT).equals(actualSha)) {
+                    if (!declaredSha.trim().toLowerCase(Locale.ROOT).equals(actualSha)) {
                         issues.add("artifact " + file + " checksum mismatch: bundle is corrupted or tampered with");
                         continue;
                     }
+                } else if (!markedUnverified) {
+                    issues.add("artifact " + file + " is missing sha256 checksum");
+                    continue;
                 }
-                if ("unverified".equalsIgnoreCase(entry.path("integrity").asText(""))) {
+                if (markedUnverified) {
                     // audit #76: unverified entries are reported honestly, not counted as verified
                     unverified++;
                 } else {
@@ -742,14 +751,14 @@ public final class ModelBundler {
         // audit #76: the bytes must match the checksum declared by the
         // repository BEFORE the manifest records them as verified, or a
         // tampered download is laundered into a "verified" bundle
-        String actual;
+        boolean matches;
         try {
-            actual = Checksums.sha256Hex(target);
+            matches = Checksums.verify(target, declared.algorithm(), declared.value());
         } catch (IOException e) {
             throw new ArtifactResolutionException(ErrorCode.ARTIFACT_RESOLUTION_FAILED,
                     "Cannot hash bundled artifact " + fileName + ": " + e.getMessage(), e);
         }
-        if (!declared.value().equals(actual)) {
+        if (!matches) {
             try {
                 Files.deleteIfExists(target);
             } catch (IOException ignored) {

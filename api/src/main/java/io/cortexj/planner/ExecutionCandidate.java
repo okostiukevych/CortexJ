@@ -91,7 +91,7 @@ public final class ExecutionCandidate {
             // audit 2026-10-10: degradation markers used to render as
             // positive reasons ("partialSupport", "degradedRuntime") -
             // a penalty presented as an endorsement
-            boolean negative = (code == ReasonCode.LOWER_STARTUP_COST && "tight".equals(entry.getValue()))
+            boolean negative = ("headroom".equals(entry.getKey()) && "tight".equals(entry.getValue()))
                     || "degradedRuntime".equals(entry.getKey())
                     || "partialSupport".equals(entry.getKey());
             reasons.add(negative

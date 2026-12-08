@@ -164,7 +164,10 @@ public final class OtelEventListener implements PlatformEventListener {
             return;
         }
         try {
-            histogram.record(Double.parseDouble(raw), attributes);
+            double value = Double.parseDouble(raw);
+            if (Double.isFinite(value) && value >= 0.0d) {
+                histogram.record(value, attributes);
+            }
         } catch (NumberFormatException ignored) {
             // malformed values never fail the event pipeline
         }
@@ -177,7 +180,10 @@ public final class OtelEventListener implements PlatformEventListener {
                 // audit 2026-10-10: the byte count is the measurement, not
                 // an attribute - keying series by exact size (plus model and
                 // artifact, see attributes()) explodes metric cardinality
-                bytesDownloadedCounter.add(Long.parseLong(bytes), runtimeAttributes(event));
+                long parsed = Long.parseLong(bytes);
+                if (parsed > 0L) {
+                    bytesDownloadedCounter.add(parsed, runtimeAttributes(event));
+                }
             } catch (NumberFormatException ignored) {
                 return;
             }

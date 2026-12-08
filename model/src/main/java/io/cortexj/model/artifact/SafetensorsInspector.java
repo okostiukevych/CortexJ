@@ -132,7 +132,7 @@ public final class SafetensorsInspector implements ArtifactInspector {
                 throw new MalformedArtifactException(
                         "Safetensors tensor '" + name + "' has unreasonable dimensions (overflow)");
             }
-            if (dtype != null && quantization == null && name.toLowerCase().contains("weight")) {
+            if (dtype != null && quantization == null && name.toLowerCase(java.util.Locale.ROOT).contains("weight")) {
                 quantization = dtype.asText();
             }
         }

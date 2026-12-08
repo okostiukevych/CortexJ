@@ -33,12 +33,12 @@ public final class OnnxLightInspector implements ArtifactInspector {
 
         try {
             while (true) {
-                int tag = readVarint(limited);
-                if (tag < 0) {
+                long rawTag = readVarintLongOrEof(limited);
+                if (rawTag < 0L) {
                     break;
                 }
-                int fieldNumber = tag >>> 3;
-                int wireType = tag & 0x7;
+                int fieldNumber = (int) (rawTag >>> 3);
+                int wireType = (int) (rawTag & 0x7L);
                 if (fieldNumber == 0) {
                     break;
                 }
@@ -55,25 +55,30 @@ public final class OnnxLightInspector implements ArtifactInspector {
                     }
                     case 2: {
                         long length = readVarintLong(limited);
-                        if (length < 0 || length > PROBE_LIMIT_BYTES) {
-                            throw new IOException("Unreasonable ONNX field length: " + length);
+                        if (length < 0L) {
+                            throw new IOException("Negative ONNX field length: " + length);
                         }
-                        byte[] payload = new byte[(int) length];
-                        readFully(limited, payload);
-                        if (fieldNumber == 2) {
-                            builder.metadata("producer", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-                        }
-                        if (fieldNumber == 3) {
-                            builder.metadata("producerVersion", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-                        }
-                        if (fieldNumber == 4) {
-                            builder.metadata("domain", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-                        }
-                        if (fieldNumber == 6) {
-                            builder.metadata("doc", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-                        }
-                        if (fieldNumber == 7) {
-                            builder.metadata("graphPresent", "true");
+                        if (fieldNumber == 2 || fieldNumber == 3 || fieldNumber == 4 || fieldNumber == 6) {
+                            if (length > PROBE_LIMIT_BYTES) {
+                                throw new IOException("Unreasonable ONNX metadata field length: " + length);
+                            }
+                            byte[] payload = new byte[(int) length];
+                            readFully(limited, payload);
+                            String text = new String(payload, java.nio.charset.StandardCharsets.UTF_8);
+                            if (fieldNumber == 2) {
+                                builder.metadata("producer", text);
+                            } else if (fieldNumber == 3) {
+                                builder.metadata("producerVersion", text);
+                            } else if (fieldNumber == 4) {
+                                builder.metadata("domain", text);
+                            } else {
+                                builder.metadata("doc", text);
+                            }
+                        } else {
+                            if (fieldNumber == 7) {
+                                builder.metadata("graphPresent", "true");
+                            }
+                            skip(limited, length);
                         }
                         break;
                     }
@@ -107,8 +112,28 @@ public final class OnnxLightInspector implements ArtifactInspector {
         return builder.build();
     }
 
-    private static int readVarint(InputStream input) throws IOException {
-        return (int) readVarintLong(input);
+    private static long readVarintLongOrEof(InputStream input) throws IOException {
+        int first = input.read();
+        if (first < 0) {
+            return -1L;
+        }
+        long result = first & 0x7FL;
+        if ((first & 0x80) == 0) {
+            return result;
+        }
+        int shift = 7;
+        while (shift < 64) {
+            int read = input.read();
+            if (read < 0) {
+                throw new TruncatedProbeException();
+            }
+            result |= ((long) (read & 0x7F)) << shift;
+            if ((read & 0x80) == 0) {
+                return result;
+            }
+            shift += 7;
+        }
+        throw new IOException("Malformed varint");
     }
 
     private static long readVarintLong(InputStream input) throws IOException {

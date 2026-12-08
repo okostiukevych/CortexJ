@@ -104,7 +104,8 @@ public final class HttpRepositoryProvider implements ModelRepositoryProvider {
         ModelArtifact artifact = new ModelArtifact.Abstract(
                 fileName, format, head.contentLength, null, metadata) {
         };
-        ModelDescriptor descriptor = ModelDescriptor.builder(reference.value())
+        ModelDescriptor descriptor = ModelDescriptor.builder(
+                        io.cortexj.spi.support.HttpGuards.redactUrlForLogging(reference.value()))
                 .revision(head.revision)
                 .artifact(artifact)
                 .task(TaskCapability.TEXT_GENERATION)

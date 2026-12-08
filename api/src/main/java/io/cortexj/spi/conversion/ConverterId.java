@@ -12,7 +12,7 @@ public final class ConverterId {
         if (value == null || value.trim().isEmpty()) {
             throw new IllegalArgumentException("Converter id must not be empty");
         }
-        return new ConverterId(value.trim().toLowerCase());
+        return new ConverterId(value.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     public String value() {

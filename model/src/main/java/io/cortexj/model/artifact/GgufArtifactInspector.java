@@ -79,36 +79,51 @@ public final class GgufArtifactInspector implements ArtifactInspector {
         String architecture = null;
         String name = null;
         String quantization = null;
+        String quantizationVersion = null;
         long contextLength = 0;
         String sizeLabel = null;
 
         for (long i = 0; i < metadataCount; i++) {
             String key = reader.readString();
             int valueType = reader.readInt();
+            boolean wanted = key.equals("general.architecture")
+                    || key.equals("general.name")
+                    || key.equals("general.file_type")
+                    || key.equals("general.quantization_version")
+                    || key.endsWith(".context_length")
+                    || key.equals("general.size_label");
+            if (!wanted) {
+                reader.skipValue(valueType, 0);
+                continue;
+            }
             Object value = reader.readValue(valueType);
             if (value == null) {
                 continue;
             }
-            String text = String.valueOf(value);
             if (key.equals("general.architecture")) {
-                architecture = text;
+                architecture = String.valueOf(value);
             } else if (key.equals("general.name")) {
-                name = text;
-            } else if (key.equals("general.file_type") || key.equals("general.quantization_version")) {
+                name = String.valueOf(value);
+            } else if (key.equals("general.file_type")) {
                 Number number = asNumber(value);
                 if (number != null) {
                     quantization = ggufFileType(number.intValue());
                 } else {
-                    quantization = text;
+                    quantization = String.valueOf(value);
                 }
+            } else if (key.equals("general.quantization_version")) {
+                quantizationVersion = String.valueOf(value);
             } else if (key.endsWith(".context_length")) {
                 Number number = asNumber(value);
                 if (number != null) {
                     contextLength = number.longValue();
                 }
             } else if (key.equals("general.size_label")) {
-                sizeLabel = text;
+                sizeLabel = String.valueOf(value);
             }
+        }
+        if (quantizationVersion != null) {
+            builder.metadata("quantizationVersion", quantizationVersion);
         }
         if (architecture != null) {
             builder.architecture(architecture);
@@ -242,7 +257,11 @@ public final class GgufArtifactInspector implements ArtifactInspector {
                     if (length < 0 || length > MAX_ARRAY_ELEMENTS) {
                         throw new MalformedArtifactException("Unreasonable array length: " + length);
                     }
-                    accountBytes(length);
+                    long elemBytes = elementWireBytes(elementType);
+                    if (length > 0 && elemBytes > Long.MAX_VALUE / length) {
+                        throw new MalformedArtifactException("Array byte size overflows: " + length);
+                    }
+                    accountBytes(length * elemBytes);
                     List<Object> values = new ArrayList<Object>((int) Math.min(length, 1024L));
                     for (long i = 0; i < length; i++) {
                         values.add(readValue(elementType, depth + 1));
@@ -254,6 +273,108 @@ public final class GgufArtifactInspector implements ArtifactInspector {
                 case T_FLOAT64: return Double.valueOf(Double.longBitsToDouble(readLong()));
                 default:
                     throw new EOFException("Unsupported GGUF metadata value type: " + valueType);
+            }
+        }
+
+        void skipValue(int valueType, int depth) throws IOException {
+            switch (valueType) {
+                case T_UINT8:
+                case T_INT8:
+                case T_BOOL:
+                    readUnsignedByte();
+                    return;
+                case T_UINT16:
+                case T_INT16:
+                    skipExact(2L);
+                    return;
+                case T_UINT32:
+                case T_INT32:
+                case T_FLOAT32:
+                    skipExact(4L);
+                    return;
+                case T_UINT64:
+                case T_INT64:
+                case T_FLOAT64:
+                    skipExact(8L);
+                    return;
+                case T_STRING: {
+                    long len = readLong();
+                    if (len < 0 || len > MAX_STRING_LENGTH) {
+                        throw new MalformedArtifactException("Unreasonable GGUF string length: " + len);
+                    }
+                    accountBytes(len);
+                    skipExact(len);
+                    return;
+                }
+                case T_ARRAY: {
+                    if (depth >= MAX_METADATA_DEPTH) {
+                        throw new MalformedArtifactException(
+                                "GGUF metadata nested deeper than " + MAX_METADATA_DEPTH + " levels");
+                    }
+                    int elementType = readerArrayType();
+                    if (!isScalarElementType(elementType)) {
+                        throw new MalformedArtifactException(
+                                "GGUF metadata arrays must contain scalar elements, got element type " + elementType);
+                    }
+                    long length = readLong();
+                    if (length < 0 || length > MAX_ARRAY_ELEMENTS) {
+                        throw new MalformedArtifactException("Unreasonable array length: " + length);
+                    }
+                    long elemBytes = elementWireBytes(elementType);
+                    if (length > 0 && elemBytes > Long.MAX_VALUE / length) {
+                        throw new MalformedArtifactException("Array byte size overflows: " + length);
+                    }
+                    accountBytes(length * elemBytes);
+                    if (elementType == T_STRING) {
+                        for (long i = 0; i < length; i++) {
+                            skipValue(T_STRING, depth + 1);
+                        }
+                    } else {
+                        skipExact(length * elemBytes);
+                    }
+                    return;
+                }
+                default:
+                    throw new EOFException("Unsupported GGUF metadata value type: " + valueType);
+            }
+        }
+
+        private static long elementWireBytes(int elementType) {
+            switch (elementType) {
+                case T_UINT8:
+                case T_INT8:
+                case T_BOOL:
+                    return 1L;
+                case T_UINT16:
+                case T_INT16:
+                    return 2L;
+                case T_UINT32:
+                case T_INT32:
+                case T_FLOAT32:
+                    return 4L;
+                case T_UINT64:
+                case T_INT64:
+                case T_FLOAT64:
+                    return 8L;
+                case T_STRING:
+                    return 8L; // length prefix minimum
+                default:
+                    return 1L;
+            }
+        }
+
+        private void skipExact(long count) throws IOException {
+            long remaining = count;
+            while (remaining > 0L) {
+                long skipped = input.skip(remaining);
+                if (skipped > 0L) {
+                    remaining -= skipped;
+                } else {
+                    if (input.read() < 0) {
+                        throw new EOFException("Unexpected end of GGUF metadata");
+                    }
+                    remaining--;
+                }
             }
         }
 

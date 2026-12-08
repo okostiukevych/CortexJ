@@ -113,12 +113,14 @@ public final class EnterpriseRuntimePolicy implements ExecutionPolicy {
             return PolicyDecision.reject(ReasonCode.POLICY_APPLIED,
                     "runtime '" + runtimeId + "' is forbidden by the enterprise runtime policy");
         }
-        if (!allowRemote && remoteRuntimes.contains(lower(runtimeId))) {
+        if (!allowRemote && (candidate.device() == io.cortexj.runtime.DeviceType.REMOTE
+                || candidate.format() == io.cortexj.model.ArtifactFormat.REMOTE
+                || remoteRuntimes.contains(lower(runtimeId)))) {
             return PolicyDecision.reject(ReasonCode.POLICY_APPLIED,
                     "remote execution is forbidden by the enterprise runtime policy "
                             + "(runtime '" + runtimeId + "')");
         }
-        if (!allowGpu && candidate.device() != io.cortexj.runtime.DeviceType.CPU) {
+        if (!allowGpu && candidate.device() == io.cortexj.runtime.DeviceType.GPU) {
             return PolicyDecision.reject(ReasonCode.POLICY_APPLIED,
                     "GPU execution is forbidden by the enterprise runtime policy "
                             + "(candidate device " + candidate.device() + ")");
@@ -139,7 +141,8 @@ public final class EnterpriseRuntimePolicy implements ExecutionPolicy {
             String license = lower(candidate.license());
             if (license == null || license.isEmpty()) {
                 return PolicyDecision.reject(ReasonCode.POLICY_APPLIED,
-                        "artifact '" + candidate.artifact().id()
+                        "artifact '" + (candidate.artifact() == null
+                                ? "<none>" : candidate.artifact().id())
                                 + "' declares no license; the enterprise runtime policy only "
                                 + "approves " + approvedLicenses);
             }

@@ -89,12 +89,16 @@ public final class DefaultCortexJ implements CortexJ {
                     }, configuration.converters());
 
             Configuration resolved = Configuration.from(configuration, snapshot);
+            long cacheCap = io.cortexj.cache.CacheStorage.DEFAULT_MAX_SIZE_BYTES;
+            if (resolved.memoryLimitBytes != null && resolved.memoryLimitBytes > 0L) {
+                long capCeiling = io.cortexj.cache.CacheStorage.DEFAULT_MAX_SIZE_BYTES * 4L;
+                long scaled = resolved.memoryLimitBytes > capCeiling / 4L
+                        ? capCeiling
+                        : resolved.memoryLimitBytes * 4L;
+                cacheCap = scaled;
+            }
             this.cache = new io.cortexj.cache.CacheStorage(
-                    resolved.workingDirectory.resolve("cache"),
-                    resolved.memoryLimitBytes == null || resolved.memoryLimitBytes <= 0
-                            ? io.cortexj.cache.CacheStorage.DEFAULT_MAX_SIZE_BYTES
-                            : Math.min(resolved.memoryLimitBytes * 4,
-                                    io.cortexj.cache.CacheStorage.DEFAULT_MAX_SIZE_BYTES * 4));
+                    resolved.workingDirectory.resolve("cache"), cacheCap);
             this.cache.setEventListener(events.asListener());
 
             if (configuration.executor() != null) {
@@ -328,6 +332,7 @@ public final class DefaultCortexJ implements CortexJ {
 
     @Override
     public java.util.List<io.cortexj.runtime.RuntimeHealthReport> runtimeHealth() {
+        planner.invalidateProbeCache();
         java.util.List<io.cortexj.runtime.RuntimeHealthReport> reports =
                 new ArrayList<io.cortexj.runtime.RuntimeHealthReport>();
         for (RuntimeProvider provider : runtimeProviders) {
@@ -341,7 +346,6 @@ public final class DefaultCortexJ implements CortexJ {
             reports.add(new io.cortexj.runtime.RuntimeHealthReport(
                     provider.id(), result.health(), result.message()));
         }
-        planner.invalidateProbeCache();
         return reports;
     }
 

@@ -53,7 +53,9 @@ public final class EventBus {
                                 } catch (InterruptedException e) {
                                     Thread.currentThread().interrupt();
                                     return;
-                                } catch (RuntimeException failure) {
+                                } catch (VirtualMachineError fatal) {
+                                    throw fatal;
+                                } catch (Throwable failure) {
                                     LOG.log(java.util.logging.Level.FINE,
                                             "async event dispatch failed; dispatcher continues", failure);
                                 }
@@ -131,7 +133,9 @@ public final class EventBus {
         for (PlatformEventListener listener : listeners) {
             try {
                 listener.onEvent(event);
-            } catch (RuntimeException failure) {
+            } catch (VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
                 LOG.log(java.util.logging.Level.FINE,
                         "event listener threw on " + event.type() + "; isolated", failure);
             }

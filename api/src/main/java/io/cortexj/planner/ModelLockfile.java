@@ -287,7 +287,7 @@ public final class ModelLockfile {
         }
 
         public Builder runtimeId(String value) {
-            this.runtimeId = value == null ? null : value.trim().toLowerCase();
+            this.runtimeId = value == null ? null : value.trim().toLowerCase(java.util.Locale.ROOT);
             return this;
         }
 

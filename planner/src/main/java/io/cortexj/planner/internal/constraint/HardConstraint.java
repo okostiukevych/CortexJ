@@ -21,6 +21,7 @@ public interface HardConstraint {
         public final io.cortexj.model.ModelDescriptor model;
         public final boolean offline;
         public final boolean remoteAllowed;
+        public final Long defaultMemoryLimitBytes;
 
         public ConstraintContext(RuntimeDescriptor runtime,
                                  io.cortexj.spi.runtime.RuntimeProbeResult probe,
@@ -30,6 +31,18 @@ public interface HardConstraint {
                                  io.cortexj.model.ModelDescriptor model,
                                  boolean offline,
                                  boolean remoteAllowed) {
+            this(runtime, probe, environment, hardware, request, model, offline, remoteAllowed, null);
+        }
+
+        public ConstraintContext(RuntimeDescriptor runtime,
+                                 io.cortexj.spi.runtime.RuntimeProbeResult probe,
+                                 EnvironmentProfile environment,
+                                 HardwareProfile hardware,
+                                 io.cortexj.planner.ExecutionRequest request,
+                                 io.cortexj.model.ModelDescriptor model,
+                                 boolean offline,
+                                 boolean remoteAllowed,
+                                 Long defaultMemoryLimitBytes) {
             this.runtime = runtime;
             this.probe = probe;
             this.environment = environment;
@@ -38,6 +51,7 @@ public interface HardConstraint {
             this.model = model;
             this.offline = offline;
             this.remoteAllowed = remoteAllowed;
+            this.defaultMemoryLimitBytes = defaultMemoryLimitBytes;
         }
     }
 
