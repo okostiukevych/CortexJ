@@ -13,6 +13,7 @@
   <properties>
     <!-- audit 2026-10-07 (#148): compat compares like with like -->
     <cortexj.compat.artifact>cortexj-model</cortexj.compat.artifact>
+    <cortexj.compat.module.skip>${cortexj.compat.skip}</cortexj.compat.module.skip>
   </properties>
   <dependencies>
     <dependency>

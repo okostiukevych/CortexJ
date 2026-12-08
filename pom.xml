@@ -55,6 +55,7 @@
                         -Dcortexj.api.baseline=<released-version> -->
         <cortexj.api.baseline>none</cortexj.api.baseline>
         <cortexj.compat.skip>true</cortexj.compat.skip>
+        <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
         <!-- audit 2026-10-07 (#148): compat scope covers api+spi+model+
              planner - default to each module's own artifactId so -Pcompat
              always compares like with like -->
@@ -300,7 +301,7 @@
                 <goal>copy</goal>
               </goals>
               <configuration>
-                <skip>${cortexj.compat.skip}</skip>
+                <skip>${cortexj.compat.module.skip}</skip>
                 <artifactItems>
                   <artifactItem>
                     <groupId>io.cortexj</groupId>
@@ -338,7 +339,7 @@
                 <exclude>io.cortexj.*.internal</exclude>
               </excludes>
             </parameter>
-            <skip>${cortexj.compat.skip}</skip>
+            <skip>${cortexj.compat.module.skip}</skip>
           </configuration>
           <executions>
             <execution>

@@ -13,4 +13,7 @@
   <artifactId>cortexj-api</artifactId>
   <name>CortexJ API</name>
   <description>Shared public API, Java 8 baseline. No framework or runtime engine dependencies (AP-001, AP-002).</description>
+  <properties>
+    <cortexj.compat.module.skip>${cortexj.compat.skip}</cortexj.compat.module.skip>
+  </properties>
 </project>
