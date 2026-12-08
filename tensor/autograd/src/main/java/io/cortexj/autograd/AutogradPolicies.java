@@ -21,26 +21,59 @@ public final class AutogradPolicies {
      * the same input variables — the body must close over them), the
      * recomputed subgraph's backward runs with the upstream gradient,
      * and the recomputed intermediates are released.
+     *
+     * <p>Use {@link #checkpoint(Autograd, List, Supplier)} whenever
+     * upstream non-leaf variables feed into {@code body}, so backprop
+     * traverses producers upstream of the checkpoint.</p>
      */
     public static Variable checkpoint(Autograd autograd, Supplier<Variable> body) {
+        return checkpoint(autograd, List.of(), body);
+    }
+
+    /**
+     * Gradient checkpointing with explicit boundary {@code inputs} so
+     * {@link Autograd#backward(Variable)} includes all upstream producers
+     * in topological order and propagates gradients through them.
+     */
+    public static Variable checkpoint(Autograd autograd, List<Variable> inputs, Supplier<Variable> body) {
+        if (!autograd.isRecording()) {
+            return autograd.noGrad(body);
+        }
+        List<Variable> boundaryInputs = inputs == null ? List.of() : new ArrayList<>(inputs);
         Variable output = autograd.noGrad(body);
-        Variable tracked = new Variable(output.data(), true);
-        autograd.record(tracked, List.of(), gradOutput -> {
+        boolean requiresGrad = boundaryInputs.isEmpty()
+                || boundaryInputs.stream().anyMatch(Variable::requiresGradient);
+        Variable tracked = new Variable(output.data(), requiresGrad);
+        if (!requiresGrad) {
+            return tracked;
+        }
+        autograd.record(tracked, boundaryInputs, gradOutput -> {
+            List<TapeNode> nodes = autograd.tapeNodes();
             int beforeRecompute = autograd.tapeSize();
-            Variable recomputed = body.get();
-            int afterRecompute = autograd.tapeSize();
-            if (afterRecompute > beforeRecompute) {
+            try {
+                Variable recomputed = body.get();
+                List<TapeNode> segment;
+                synchronized (nodes) {
+                    int afterRecompute = nodes.size();
+                    if (afterRecompute <= beforeRecompute) {
+                        return null;
+                    }
+                    segment = new ArrayList<>(nodes.subList(beforeRecompute, afterRecompute));
+                }
                 recomputed.seedGradient(gradOutput);
-                List<TapeNode> segment = new ArrayList<>(
-                        autograd.tapeNodes().subList(beforeRecompute, afterRecompute));
                 Collections.reverse(segment);
                 for (TapeNode node : segment) {
                     node.applyBackward(node.output().gradInternal());
                 }
-                // release the recomputed intermediates
-                autograd.tapeNodes().subList(beforeRecompute, afterRecompute).clear();
+            } finally {
+                // release the recomputed intermediates even on exception
+                synchronized (nodes) {
+                    if (nodes.size() > beforeRecompute) {
+                        nodes.subList(beforeRecompute, nodes.size()).clear();
+                    }
+                }
             }
-            return new double[0][0];
+            return null;
         });
         return tracked;
     }

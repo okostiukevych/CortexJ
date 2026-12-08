@@ -76,12 +76,15 @@ public final class Autograd {
     public Variable matmul(Variable left, Variable right) {
         Tensor result = backend.matmul(left.data(), right.data());
         Variable output = new Variable(result, needsGrad(left, right));
-        record(output, List.of(left, right), gradOutput -> new double[][]{
-                // dA = grad · B^T, dB = A^T · grad
-                backend.matmul(tensorOf(gradOutput, output.shape()),
-                        backend.transpose(right.data())).toArray(),
-                backend.matmul(backend.transpose(left.data()),
-                        tensorOf(gradOutput, output.shape())).toArray()
+        record(output, List.of(left, right), gradOutput -> {
+            // dA = grad · B^T, dB = A^T · grad
+            try (Tensor gradTensor = tensorOf(gradOutput, output.shape());
+                 Tensor rightT = backend.transpose(right.data());
+                 Tensor leftT = backend.transpose(left.data());
+                 Tensor dLeft = backend.matmul(gradTensor, rightT);
+                 Tensor dRight = backend.matmul(leftT, gradTensor)) {
+                return new double[][]{dLeft.toArray(), dRight.toArray()};
+            }
         });
         return output;
     }
@@ -141,7 +144,9 @@ public final class Autograd {
             double[] dataValues = input.data().toArray();
             double[] gradient = new double[gradOutput.length];
             for (int i = 0; i < gradient.length; i++) {
-                gradient[i] = dataValues[i] > 0 ? gradOutput[i] : 0;
+                gradient[i] = Double.isNaN(dataValues[i])
+                        ? Double.NaN
+                        : (dataValues[i] > 0 ? gradOutput[i] : 0);
             }
             return new double[][]{gradient};
         });
@@ -242,7 +247,7 @@ public final class Autograd {
         return tape;
     }
 
-    private boolean isRecording() {
+    boolean isRecording() {
         return Boolean.TRUE.equals(recording.get());
     }
 

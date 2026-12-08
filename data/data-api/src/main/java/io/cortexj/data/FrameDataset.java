@@ -57,7 +57,7 @@ public final class FrameDataset implements Dataset<List<String>> {
 
     @Override
     public Split<Dataset<List<String>>, Dataset<List<String>>> split(double trainFraction, long seed) {
-        if (trainFraction < 0 || trainFraction > 1) {
+        if (!Double.isFinite(trainFraction) || trainFraction < 0 || trainFraction > 1) {
             throw new IllegalArgumentException("train fraction must sit in [0, 1]");
         }
         List<List<String>> rows = new ArrayList<List<String>>(frame.rows());

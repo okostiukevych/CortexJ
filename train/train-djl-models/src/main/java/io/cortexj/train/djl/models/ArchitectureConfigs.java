@@ -72,14 +72,15 @@ public final class ArchitectureConfigs {
      */
     public static long paramCount(ArchitectureConfig config) {
         long hidden = config.hiddenSize();
+        long qDim = (long) config.numHeads() * config.headDim();
         long kvDim = config.kvDim();
-        long perLayer = hidden * hidden
+        long perLayer = hidden * qDim
                 + hidden * kvDim * 2
-                + hidden * hidden
+                + qDim * hidden
                 + hidden * config.intermediateSize() * 3
                 + hidden * 2;
         if (config.qkNorm()) {
-            perLayer += config.headDim() * 2;
+            perLayer += (long) config.headDim() + config.kvHeadDim();
         }
         long total = (long) config.vocabSize() * hidden
                 + (long) config.numLayers() * perLayer

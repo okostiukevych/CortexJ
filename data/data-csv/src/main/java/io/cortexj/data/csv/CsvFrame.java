@@ -47,7 +47,7 @@ public final class CsvFrame {
                 List<Long> values = new ArrayList<Long>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null ? null : Long.valueOf(cell));
+                    values.add(cell == null || cell.isEmpty() ? null : Long.valueOf(cell));
                 }
                 return new SimpleColumn<Long>(name, Long.class, values);
             }
@@ -55,7 +55,7 @@ public final class CsvFrame {
                 List<Double> values = new ArrayList<Double>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null ? null : Double.valueOf(cell));
+                    values.add(cell == null || cell.isEmpty() ? null : Double.valueOf(cell));
                 }
                 return new SimpleColumn<Double>(name, Double.class, values);
             }
@@ -63,7 +63,7 @@ public final class CsvFrame {
                 List<Boolean> values = new ArrayList<Boolean>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null ? null : Boolean.valueOf(cell));
+                    values.add(cell == null || cell.isEmpty() ? null : Boolean.valueOf(cell));
                 }
                 return new SimpleColumn<Boolean>(name, Boolean.class, values);
             }
@@ -99,10 +99,19 @@ public final class CsvFrame {
                 } catch (NumberFormatException notLong) {
                     integer = false;
                 }
-                try {
-                    Double.parseDouble(cell);
-                } catch (NumberFormatException notDouble) {
-                    decimal = false;
+                if (decimal) {
+                    char last = cell.charAt(cell.length() - 1);
+                    if (last == 'd' || last == 'D' || last == 'f' || last == 'F') {
+                        decimal = false;
+                    } else {
+                        try {
+                            if (!Double.isFinite(Double.parseDouble(cell))) {
+                                decimal = false;
+                            }
+                        } catch (NumberFormatException notDouble) {
+                            decimal = false;
+                        }
+                    }
                 }
             }
             if (!seen) {

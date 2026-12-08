@@ -94,7 +94,7 @@ public final class JdbcFrame {
             case BOOLEAN: {
                 List<Boolean> typed = new ArrayList<Boolean>(values.size());
                 for (Object value : values) {
-                    typed.add(value == null ? null : (Boolean) value);
+                    typed.add(value == null ? null : Boolean.valueOf(toBoolean(value)));
                 }
                 return new SimpleColumn<Boolean>(name, Boolean.class, typed);
             }
@@ -107,5 +107,23 @@ public final class JdbcFrame {
                 return new SimpleColumn<String>(name, String.class, typed);
             }
         }
+    }
+
+    private static boolean toBoolean(Object value) {
+        if (value instanceof Boolean) {
+            return ((Boolean) value).booleanValue();
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue() != 0L;
+        }
+        if (value instanceof byte[]) {
+            for (byte b : (byte[]) value) {
+                if (b != 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return Boolean.parseBoolean(String.valueOf(value));
     }
 }

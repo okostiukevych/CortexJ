@@ -75,10 +75,23 @@ public final class JsonLinesFrame {
             } catch (NumberFormatException notLong) {
                 integer = false;
             }
-            try {
-                Double.parseDouble(value);
-            } catch (NumberFormatException notDouble) {
-                decimal = false;
+            if (decimal) {
+                if (value.isEmpty()) {
+                    decimal = false;
+                } else {
+                    char last = value.charAt(value.length() - 1);
+                    if (last == 'd' || last == 'D' || last == 'f' || last == 'F') {
+                        decimal = false;
+                    } else {
+                        try {
+                            if (!Double.isFinite(Double.parseDouble(value))) {
+                                decimal = false;
+                            }
+                        } catch (NumberFormatException notDouble) {
+                            decimal = false;
+                        }
+                    }
+                }
             }
         }
         if (!seen) {
@@ -156,7 +169,9 @@ public final class JsonLinesFrame {
             expect(trimmed, i, ':', path, line);
             i = skipWhitespace(trimmed, i + 1);
             String value;
+            boolean quoted = false;
             if (i < end && trimmed.charAt(i) == '"') {
+                quoted = true;
                 StringBuilder text = new StringBuilder();
                 i = readString(trimmed, i, text);
                 value = text.toString();
@@ -167,11 +182,11 @@ public final class JsonLinesFrame {
                 }
                 value = trimmed.substring(start, i).trim();
             }
-            if (value.startsWith("{") || value.startsWith("[")) {
+            if (!quoted && (value.startsWith("{") || value.startsWith("["))) {
                 throw new IOException("nested values are not flat frames (" + path + "): "
                         + abbrev(line));
             }
-            if ("null".equals(value)) {
+            if (!quoted && "null".equals(value)) {
                 record.put(key.toString(), null);
             } else {
                 record.put(key.toString(), value);
@@ -197,28 +212,61 @@ public final class JsonLinesFrame {
         StringBuilder current = target;
         while (i < text.length()) {
             char ch = text.charAt(i);
-            if (ch == '\\' && i + 1 < text.length()) {
+            if (ch == '\\') {
+                if (i + 1 >= text.length()) {
+                    throw new IOException("unterminated escape sequence in string");
+                }
                 char next = text.charAt(i + 1);
                 switch (next) {
                     case '"':
                         current.append('"');
+                        i += 2;
                         break;
                     case '\\':
                         current.append('\\');
+                        i += 2;
+                        break;
+                    case '/':
+                        current.append('/');
+                        i += 2;
+                        break;
+                    case 'b':
+                        current.append('\b');
+                        i += 2;
+                        break;
+                    case 'f':
+                        current.append('\f');
+                        i += 2;
                         break;
                     case 'n':
                         current.append('\n');
+                        i += 2;
                         break;
                     case 'r':
                         current.append('\r');
+                        i += 2;
                         break;
                     case 't':
                         current.append('\t');
+                        i += 2;
+                        break;
+                    case 'u':
+                        if (i + 6 > text.length()) {
+                            throw new IOException("truncated unicode escape in string");
+                        }
+                        String hex = text.substring(i + 2, i + 6);
+                        try {
+                            current.append((char) Integer.parseInt(hex, 16));
+                        } catch (NumberFormatException badHex) {
+                            throw new IOException("invalid unicode escape \\u" + hex, badHex);
+                        }
+                        i += 6;
                         break;
                     default:
                         current.append(next);
+                        i += 2;
+                        break;
                 }
-                i += 2;
                 continue;
             }
             if (ch == '"') {

@@ -100,6 +100,7 @@ public final class MultiNodeDataParallel implements AutoCloseable {
             socket = context.createSocket(SocketType.REQ);
         }
         try {
+            socket.setLinger(0);
             socket.setReceiveTimeOut((int) Math.min(timeoutMillis, Integer.MAX_VALUE));
             socket.setSendTimeOut((int) Math.min(timeoutMillis, Integer.MAX_VALUE));
             socket.connect(endpoint);
@@ -150,7 +151,11 @@ public final class MultiNodeDataParallel implements AutoCloseable {
         }
         int open = text.indexOf('[', at);
         int close = text.indexOf(']', open);
-        String[] parts = text.substring(open + 1, close).split(",");
+        if (open < 0 || close < 0) {
+            throw new IOException("malformed worker reply: " + text);
+        }
+        String body = text.substring(open + 1, close).trim();
+        String[] parts = body.isEmpty() ? new String[0] : body.split(",");
         if (parts.length != parameters) {
             throw new IOException("worker gradient has " + parts.length
                     + " values, expected " + parameters);

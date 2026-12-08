@@ -127,7 +127,7 @@ public class VectorBackend implements TensorBackend {
         float[] data = toFloat(value.toArray());
         FloatVector accumulator = FloatVector.zero(SPECIES);
         int i = 0;
-        for (; i + SPECIES.length() <= data.length; i += SPECIES.length()) {
+        for (; i <= data.length - SPECIES.length(); i += SPECIES.length()) {
             accumulator = accumulator.add(FloatVector.fromArray(SPECIES, data, i));
         }
         float total = accumulator.reduceLanes(VectorOperators.ADD);

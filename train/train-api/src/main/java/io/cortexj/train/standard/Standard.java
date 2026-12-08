@@ -39,8 +39,6 @@ public final class Standard {
         return new Optimizer() {
             private final java.util.IdentityHashMap<double[], AdamState> states =
                     new java.util.IdentityHashMap<double[], AdamState>();
-            private final java.util.Map<Integer, AdamState> byLength =
-                    new java.util.HashMap<Integer, AdamState>();
 
             @Override
             public String id() {
@@ -52,13 +50,9 @@ public final class Standard {
                 if (gradients.length != parameters.length) {
                     throw new IllegalArgumentException("gradient shape mismatch");
                 }
-                AdamState state = states.get(parameters);
-                if (state == null) {
-                    state = byLength.get(Integer.valueOf(parameters.length));
-                }
+                AdamState state = states.remove(parameters);
                 if (state == null) {
                     state = new AdamState(parameters.length);
-                    byLength.put(Integer.valueOf(parameters.length), state);
                 }
                 state.step++;
                 double[] updated = new double[parameters.length];
@@ -73,7 +67,6 @@ public final class Standard {
                             - learningRate * correctedFirst / (Math.sqrt(correctedSecond) + epsilon)
                             - learningRate * weightDecay * parameters[i];
                 }
-                states.put(parameters, state);
                 states.put(updated, state);
                 return updated;
             }
@@ -101,8 +94,6 @@ public final class Standard {
         return new Optimizer() {
             private final java.util.IdentityHashMap<double[], double[]> velocities =
                     new java.util.IdentityHashMap<double[], double[]>();
-            private final java.util.Map<Integer, double[]> byLength =
-                    new java.util.HashMap<Integer, double[]>();
 
             @Override
             public String id() {
@@ -114,20 +105,15 @@ public final class Standard {
                 if (gradients.length != parameters.length) {
                     throw new IllegalArgumentException("gradient shape mismatch");
                 }
-                double[] velocity = velocities.get(parameters);
-                if (velocity == null) {
-                    velocity = byLength.get(Integer.valueOf(parameters.length));
-                }
+                double[] velocity = velocities.remove(parameters);
                 if (velocity == null) {
                     velocity = new double[parameters.length];
-                    byLength.put(Integer.valueOf(parameters.length), velocity);
                 }
                 double[] updated = new double[parameters.length];
                 for (int i = 0; i < parameters.length; i++) {
                     velocity[i] = momentum * velocity[i] - learningRate * gradients[i];
                     updated[i] = parameters[i] + velocity[i];
                 }
-                velocities.put(parameters, velocity);
                 velocities.put(updated, velocity);
                 return updated;
             }

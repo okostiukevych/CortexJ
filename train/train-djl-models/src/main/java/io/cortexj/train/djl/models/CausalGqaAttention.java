@@ -60,10 +60,11 @@ final class CausalGqaAttention {
     }
 
     void loadBiases(float[] q, float[] k, float[] v, NDManager manager) {
-        require(q, config.hiddenSize(), "q_proj.bias");
+        int qDim = config.numHeads() * config.headDim();
+        require(q, qDim, "q_proj.bias");
         require(k, config.kvDim(), "k_proj.bias");
         require(v, config.kvDim(), "v_proj.bias");
-        bq = manager.create(q, new Shape(config.hiddenSize()));
+        bq = manager.create(q, new Shape(qDim));
         bk = manager.create(k, new Shape(config.kvDim()));
         bv = manager.create(v, new Shape(config.kvDim()));
     }

@@ -195,8 +195,12 @@ public final class GenericDecoderBlock extends AbstractBlock {
         NDManager stepManager = ids.getManager() != null ? ids.getManager() : manager;
         NDArray x = stepManager.create(embedded, new Shape(n, t, hidden));
         int half = config.headDim() / 2;
-        NDArray cos = cosTable.get("0:" + t).reshape(1, 1, t, half);
-        NDArray sin = sinTable.get("0:" + t).reshape(1, 1, t, half);
+        NDArray cosSlice = cosTable.get("0:" + t);
+        cosSlice.attach(stepManager);
+        NDArray cos = cosSlice.reshape(1, 1, t, half);
+        NDArray sinSlice = sinTable.get("0:" + t);
+        sinSlice.attach(stepManager);
+        NDArray sin = sinSlice.reshape(1, 1, t, half);
         cos.attach(stepManager);
         sin.attach(stepManager);
         for (DecoderLayer layer : layers) {

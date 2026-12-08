@@ -81,6 +81,12 @@ final class LmTrainingLoop {
     Map<String, Double> run(List<LmBatcher.LmBatch> trainBatches,
                             List<LmBatcher.LmBatch> evalBatches,
                             int epochs, int accumulation) {
+        if (epochs < 0) {
+            throw new IllegalArgumentException("epochs must be >= 0, got " + epochs);
+        }
+        if (accumulation < 1) {
+            throw new IllegalArgumentException("accumulation must be >= 1, got " + accumulation);
+        }
         double firstLoss = Double.NaN;
         double lastLoss = Double.NaN;
         long steps = 0;

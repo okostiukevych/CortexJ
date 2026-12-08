@@ -137,11 +137,12 @@ public final class CheckpointShards {
                 throw new IOException("checkpoint shard is missing: " + file);
             }
             String expected = manifest.get("shard." + shard + ".checksum");
-            String actual = sha256Hex(Files.readAllBytes(file));
+            byte[] shardBytes = Files.readAllBytes(file);
+            String actual = sha256Hex(shardBytes);
             if (expected == null || !expected.equals(actual)) {
                 throw new IOException("checkpoint shard checksum mismatch: " + file);
             }
-            Map<String, String> entries = readProperties(file);
+            Map<String, String> entries = readProperties(shardBytes);
             for (Map.Entry<String, String> entry : entries.entrySet()) {
                 String[] parts = entry.getValue().split(",");
                 double[] values = new double[parts.length];
@@ -181,8 +182,13 @@ public final class CheckpointShards {
     }
 
     private static Map<String, String> readProperties(Path file) throws IOException {
+        return readProperties(Files.readAllBytes(file));
+    }
+
+    private static Map<String, String> readProperties(byte[] bytes) {
         Map<String, String> entries = new LinkedHashMap<>();
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        String content = new String(bytes, StandardCharsets.UTF_8);
+        for (String line : content.split("\\R")) {
             String trimmed = line.trim();
             if (trimmed.isEmpty() || trimmed.startsWith("#")) {
                 continue;

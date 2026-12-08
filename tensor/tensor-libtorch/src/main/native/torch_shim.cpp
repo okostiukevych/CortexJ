@@ -28,10 +28,15 @@ const char *spike_libtorch_version() {
 
 void *spike_tensor_create(const float *values, int64_t rows, int64_t cols) {
     try {
+        if (values == nullptr || rows <= 0 || cols <= 0
+                || rows > (INT64_MAX / cols)) {
+            return nullptr;
+        }
         torch::TensorOptions options = torch::TensorOptions().dtype(torch::kFloat32);
         torch::Tensor owned = torch::zeros({rows, cols}, options);
         float *data = owned.data_ptr<float>();
-        for (int64_t i = 0; i < rows * cols; i++) {
+        int64_t total = rows * cols;
+        for (int64_t i = 0; i < total; i++) {
             data[i] = values[i];
         }
         return new torch::Tensor(std::move(owned));
@@ -43,6 +48,9 @@ void *spike_tensor_create(const float *values, int64_t rows, int64_t cols) {
 static void *binaryOp(const void *left, const void *right,
                       torch::Tensor (*op)(const torch::Tensor &, const torch::Tensor &)) {
     try {
+        if (left == nullptr || right == nullptr) {
+            return nullptr;
+        }
         const torch::Tensor *a = static_cast<const torch::Tensor *>(left);
         const torch::Tensor *b = static_cast<const torch::Tensor *>(right);
         return new torch::Tensor(op(*a, *b));
@@ -79,6 +87,9 @@ void *spike_tensor_matmul(const void *left, const void *right) {
 
 void *spike_tensor_relu(const void *handle) {
     try {
+        if (handle == nullptr) {
+            return nullptr;
+        }
         const torch::Tensor *tensor = static_cast<const torch::Tensor *>(handle);
         return new torch::Tensor(torch::relu(*tensor));
     } catch (...) {
@@ -90,6 +101,9 @@ void *spike_tensor_relu(const void *handle) {
 // negative on error or truncation.
 int64_t spike_tensor_read(const void *handle, float *out, int64_t capacity) {
     try {
+        if (handle == nullptr || out == nullptr || capacity < 0) {
+            return -1;
+        }
         const torch::Tensor *tensor = static_cast<const torch::Tensor *>(handle);
         torch::Tensor flat = tensor->reshape(-1).to(torch::kCPU).contiguous();
         int64_t count = flat.numel();

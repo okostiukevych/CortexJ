@@ -31,6 +31,15 @@ public final class LmBatcher {
 
     public static List<LmBatch> batch(List<LmExample> examples, int batchSize,
                                       int maxSeqLen, long seed, boolean shuffle) {
+        if (examples == null) {
+            throw new IllegalArgumentException("examples must not be null");
+        }
+        if (batchSize < 1) {
+            throw new IllegalArgumentException("batchSize must be >= 1, got " + batchSize);
+        }
+        if (maxSeqLen < 1) {
+            throw new IllegalArgumentException("maxSeqLen must be >= 1, got " + maxSeqLen);
+        }
         List<LmExample> ordered = new ArrayList<LmExample>(examples);
         if (shuffle) {
             Collections.shuffle(ordered, new java.util.Random(seed));

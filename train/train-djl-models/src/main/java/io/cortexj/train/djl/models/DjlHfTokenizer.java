@@ -16,7 +16,7 @@ import java.nio.file.Path;
  * differs and would silently mis-tokenize (no fake compatibility).
  * Unavailable natives fail typed (0105).
  */
-public final class DjlHfTokenizer implements Tokenizer {
+public final class DjlHfTokenizer implements Tokenizer, AutoCloseable {
 
     private final HuggingFaceTokenizer delegate;
     private final int vocabSize;
@@ -65,6 +65,11 @@ public final class DjlHfTokenizer implements Tokenizer {
     @Override
     public int vocabSize() {
         return vocabSize;
+    }
+
+    @Override
+    public void close() {
+        delegate.close();
     }
 
     /** Decodes ids back to text (parity lane compares continuations as strings). */

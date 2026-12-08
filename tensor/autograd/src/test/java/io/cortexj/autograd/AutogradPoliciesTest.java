@@ -95,4 +95,18 @@ class AutogradPoliciesTest {
         Variable loss = autograd.sum(autograd.mul(w, x));
         assertThrows(IllegalStateException.class, () -> autograd.backward(loss));
     }
+
+    @Test
+    void checkpointPropagatesThroughUpstreamOps() {
+        Autograd autograd = new Autograd(BACKEND);
+        Variable w = autograd.variable(new double[]{3.0}, Shape.of(1));
+        Variable x = autograd.constant(new double[]{2.0}, Shape.of(1));
+        // Upstream op BEFORE checkpoint: h = w * x (= 6.0)
+        Variable h = autograd.mul(w, x);
+        // Checkpointed block: loss = sum(h * h) = 36.0 -> dloss/dh = 2*h = 12.0 -> dloss/dw = 12*2 = 24.0
+        Variable loss = AutogradPolicies.checkpoint(autograd, java.util.List.of(h),
+                () -> autograd.sum(autograd.mul(h, h)));
+        autograd.backward(loss);
+        assertEquals(24.0, w.grad()[0], 1e-9, "gradient must propagate through ops upstream of checkpoint");
+    }
 }

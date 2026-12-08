@@ -35,10 +35,15 @@ public abstract class TensorModule implements Module {
         return parameter;
     }
 
+    private final Map<String, Module> namedSubmodules = new LinkedHashMap<String, Module>();
+
     /**
      * Registers a submodule under a path-qualified name.
      */
     protected Module register(String name, Module submodule) {
+        if (name != null && !name.isEmpty()) {
+            namedSubmodules.put(name, submodule);
+        }
         submodules.add(submodule);
         return submodule;
     }
@@ -72,12 +77,11 @@ public abstract class TensorModule implements Module {
         for (Map.Entry<String, Variable> entry : namedParameters.entrySet()) {
             state.put(entry.getKey(), entry.getValue().data().toArray());
         }
-        for (Module submodule : submodules) {
-            if (submodule instanceof TensorModule tensorModule) {
+        for (Map.Entry<String, Module> sub : namedSubmodules.entrySet()) {
+            if (sub.getValue() instanceof TensorModule tensorModule) {
+                String prefix = sub.getKey() + ".";
                 for (Map.Entry<String, double[]> entry : tensorModule.stateDict().entrySet()) {
-                    // nested names are already path-qualified by the
-                    // submodule's own registration names
-                    state.put(entry.getKey(), entry.getValue());
+                    state.put(prefix + entry.getKey(), entry.getValue());
                 }
             }
         }
@@ -86,6 +90,7 @@ public abstract class TensorModule implements Module {
 
     @Override
     public void loadStateDict(Map<String, double[]> state) {
+        java.util.Set<String> consumed = new java.util.HashSet<String>();
         for (Map.Entry<String, Variable> entry : namedParameters.entrySet()) {
             double[] values = state.get(entry.getKey());
             if (values == null) {
@@ -97,6 +102,25 @@ public abstract class TensorModule implements Module {
                         + " has " + values.length + " values, expected " + parameter.shape().size());
             }
             parameter.loadValues(values);
+            consumed.add(entry.getKey());
+        }
+        for (Map.Entry<String, Module> sub : namedSubmodules.entrySet()) {
+            if (sub.getValue() instanceof TensorModule tensorModule) {
+                String prefix = sub.getKey() + ".";
+                Map<String, double[]> subState = new LinkedHashMap<String, double[]>();
+                for (Map.Entry<String, double[]> entry : state.entrySet()) {
+                    if (entry.getKey().startsWith(prefix)) {
+                        subState.put(entry.getKey().substring(prefix.length()), entry.getValue());
+                        consumed.add(entry.getKey());
+                    }
+                }
+                tensorModule.loadStateDict(subState);
+            }
+        }
+        for (String key : state.keySet()) {
+            if (!consumed.contains(key)) {
+                throw new IllegalArgumentException("state dict contains unknown parameter: " + key);
+            }
         }
     }
 

@@ -40,6 +40,12 @@ public class LibTorchBackend implements TensorBackend {
     /** Environment variable fallback for the shim library path. */
     public static final String ENV_SHIM_PATH = "CORTEXJ_LIBTORCH_SHIM";
 
+    /** Optional configuration key for expected SHA-256 hex digest of the shim library. */
+    public static final String CONFIG_SHIM_SHA256 = "libtorch.shimSha256";
+
+    /** Optional environment variable fallback for expected SHA-256 hex digest of the shim library. */
+    public static final String ENV_SHIM_SHA256 = "CORTEXJ_LIBTORCH_SHIM_SHA256";
+
     private static final Set<String> SUPPORTED_OPS;
 
     static {
@@ -67,7 +73,14 @@ public class LibTorchBackend implements TensorBackend {
                     "Set '" + CONFIG_SHIM_PATH + "' or " + ENV_SHIM_PATH
                             + " to the built torch_shim library.");
         }
-        this.bridge = NativeBridge.load(Path.of(path.trim()));
+        String expectedSha256 = null;
+        if (configuration != null) {
+            expectedSha256 = configuration.get(CONFIG_SHIM_SHA256);
+        }
+        if (expectedSha256 == null || expectedSha256.trim().isEmpty()) {
+            expectedSha256 = System.getenv(ENV_SHIM_SHA256);
+        }
+        this.bridge = NativeBridge.load(Path.of(path.trim()), expectedSha256);
     }
 
     public static Set<String> supportedOps() {
@@ -341,10 +354,31 @@ public class LibTorchBackend implements TensorBackend {
         }
 
         static NativeBridge load(Path shim) {
+            return load(shim, null);
+        }
+
+        static NativeBridge load(Path shim, String expectedSha256) {
+            Path resolvedShim;
+            try {
+                resolvedShim = shim.toRealPath();
+                if (!java.nio.file.Files.isRegularFile(resolvedShim)) {
+                    throw nativeError("libtorch shim is not a regular file: " + shim,
+                            "Point '" + CONFIG_SHIM_PATH + "' at the compiled torch_shim shared library.");
+                }
+            } catch (CortexJException e) {
+                throw e;
+            } catch (java.io.IOException e) {
+                throw nativeError("cannot access the libtorch shim: " + shim,
+                        "Build torch_shim.cpp per tensor/tensor-libtorch/src/main/native"
+                                + " and point '" + CONFIG_SHIM_PATH + "' at it.");
+            }
+            if (expectedSha256 != null && !expectedSha256.trim().isEmpty()) {
+                verifyShimSha256(resolvedShim, expectedSha256.trim());
+            }
             Linker linker = Linker.nativeLinker();
             SymbolLookup lookup;
             try {
-                lookup = SymbolLookup.libraryLookup(shim, Arena.global());
+                lookup = SymbolLookup.libraryLookup(resolvedShim, Arena.global());
             } catch (Throwable e) {
                 throw nativeError("cannot load the libtorch shim: " + shim,
                         "Build torch_shim.cpp per tensor/tensor-libtorch/src/main/native"
@@ -383,6 +417,44 @@ public class LibTorchBackend implements TensorBackend {
                 throw e;
             } catch (Throwable e) {
                 throw nativeError("cannot bind the libtorch shim: " + e, e);
+            }
+        }
+
+        private static void verifyShimSha256(Path shimFile, String expected) {
+            String normalized = expected.toLowerCase(java.util.Locale.ROOT);
+            if (normalized.startsWith("sha256:")) {
+                normalized = normalized.substring("sha256:".length());
+            }
+            try {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                try (java.io.InputStream in = java.nio.file.Files.newInputStream(shimFile)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) {
+                        if (read > 0) {
+                            digest.update(buffer, 0, read);
+                        }
+                    }
+                }
+                byte[] hash = digest.digest();
+                StringBuilder hex = new StringBuilder(hash.length * 2);
+                for (byte b : hash) {
+                    hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                    hex.append(Character.forDigit(b & 0xF, 16));
+                }
+                String actual = hex.toString();
+                if (!java.security.MessageDigest.isEqual(
+                        actual.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        normalized.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                    throw nativeError("libtorch shim SHA-256 mismatch for " + shimFile
+                                    + " (expected " + normalized + ", got " + actual + ")",
+                            "Verify the shim binary and update '" + CONFIG_SHIM_SHA256 + "'.");
+                }
+            } catch (CortexJException e) {
+                throw e;
+            } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+                throw nativeError("failed to hash libtorch shim " + shimFile + ": " + e.getMessage(),
+                        "Ensure the shim file is readable.");
             }
         }
 

@@ -62,6 +62,10 @@ public final class TablesawFrame {
             case LONG: {
                 List<Long> values = new ArrayList<Long>(source.size());
                 for (int r = 0; r < source.size(); r++) {
+                    if (source.isMissing(r)) {
+                        values.add(null);
+                        continue;
+                    }
                     Object value = source.get(r);
                     values.add(value == null ? null : ((Number) value).longValue());
                 }
@@ -70,6 +74,10 @@ public final class TablesawFrame {
             case DOUBLE: {
                 List<Double> values = new ArrayList<Double>(source.size());
                 for (int r = 0; r < source.size(); r++) {
+                    if (source.isMissing(r)) {
+                        values.add(null);
+                        continue;
+                    }
                     Object value = source.get(r);
                     values.add(value == null ? null : ((Number) value).doubleValue());
                 }
@@ -78,6 +86,10 @@ public final class TablesawFrame {
             case BOOLEAN: {
                 List<Boolean> values = new ArrayList<Boolean>(source.size());
                 for (int r = 0; r < source.size(); r++) {
+                    if (source.isMissing(r)) {
+                        values.add(null);
+                        continue;
+                    }
                     Object value = source.get(r);
                     values.add(value == null ? null : (Boolean) value);
                 }
@@ -87,6 +99,10 @@ public final class TablesawFrame {
             default: {
                 List<String> values = new ArrayList<String>(source.size());
                 for (int r = 0; r < source.size(); r++) {
+                    if (source.isMissing(r)) {
+                        values.add(null);
+                        continue;
+                    }
                     Object value = source.get(r);
                     values.add(value == null ? null : String.valueOf(value));
                 }

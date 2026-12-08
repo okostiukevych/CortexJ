@@ -105,6 +105,7 @@ public final class Collectives implements AutoCloseable {
             socket = context.createSocket(SocketType.REQ);
         }
         try {
+            socket.setLinger(0);
             socket.setReceiveTimeOut((int) Math.min(timeoutMillis, Integer.MAX_VALUE));
             socket.setSendTimeOut((int) Math.min(timeoutMillis, Integer.MAX_VALUE));
             socket.connect(endpoint);
@@ -148,7 +149,11 @@ public final class Collectives implements AutoCloseable {
         if (open < 0 || close < 0) {
             throw new IOException("malformed worker reply: " + text);
         }
-        String[] parts = text.substring(open + 1, close).split(",");
+        String body = text.substring(open + 1, close).trim();
+        if (body.isEmpty()) {
+            return new double[0];
+        }
+        String[] parts = body.split(",");
         double[] values = new double[parts.length];
         for (int i = 0; i < parts.length; i++) {
             values[i] = Double.parseDouble(parts[i].trim());

@@ -237,7 +237,7 @@ public class DjlTrainingBackend implements TrainingBackend {
                 // full-rank delta: A (rank x input) holds the delta rows,
                 // B (output x rank) is the identity scale
                 int rank = weightOutputs;
-                LoRAConfig config = new LoRAConfig(rank, rank * 2, 0.0,
+                LoRAConfig config = new LoRAConfig(rank, rank, 0.0,
                         Arrays.asList(firstWeightKey));
                 float[][] deltaA = new float[rank][weightInputs];
                 float[][] deltaB = new float[weightOutputs][rank];
@@ -368,14 +368,14 @@ public class DjlTrainingBackend implements TrainingBackend {
         // against config.json instead - no silent size mismatch either way.
         java.nio.file.Path tokenizerJson = dir.resolve("tokenizer.json");
         if (Files.isRegularFile(tokenizerJson)) {
-            Tokenizer tokenizer = DjlHfTokenizer.load(tokenizerJson);
+            int tokenizerVocab = DjlHfTokenizer.vocabCount(tokenizerJson);
             // one-sided gate: the tokenizer must not address ids past
             // the embedding matrix. Qwen-family tokenizers declare fewer
             // entries than config.json vocab (reserved rows stay empty);
             // the embedding-matrix check in loadWeights covers that side.
-            if (tokenizer.vocabSize() > config.vocabSize()) {
+            if (tokenizerVocab > config.vocabSize()) {
                 throw lmFailure("CORTEXJ-TRAIN-0106",
-                        "tokenizer vocab (" + tokenizer.vocabSize()
+                        "tokenizer vocab (" + tokenizerVocab
                                 + ") exceeds config.json vocab ("
                                 + config.vocabSize() + ")",
                         "The tokenizer, config.json and weights must agree.");

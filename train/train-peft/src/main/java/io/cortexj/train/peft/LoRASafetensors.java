@@ -89,11 +89,22 @@ public final class LoRASafetensors {
         long bOffset = offsetStart(header, TENSOR_B);
         long[] aShape = shape(header, TENSOR_A);
         long[] bShape = shape(header, TENSOR_B);
-        if (aShape == null || bShape == null || aOffset < 0 || bOffset < 0) {
-            throw new IOException("safetensors header does not declare the adapter tensors");
+        if (aShape == null || bShape == null || aShape.length != 2 || bShape.length != 2
+                || aOffset < 0 || bOffset < 0) {
+            throw new IOException("safetensors header does not declare 2D adapter tensors");
         }
-        float[][] a = readTensor(all, dataStart + aOffset, (int) aShape[0], (int) aShape[1]);
-        float[][] b = readTensor(all, dataStart + bOffset, (int) bShape[0], (int) bShape[1]);
+        requireF32Dtype(header, TENSOR_A);
+        requireF32Dtype(header, TENSOR_B);
+        long aStart;
+        long bStart;
+        try {
+            aStart = Math.addExact(dataStart, aOffset);
+            bStart = Math.addExact(dataStart, bOffset);
+        } catch (ArithmeticException overflow) {
+            throw new IOException("safetensors data offset overflow", overflow);
+        }
+        float[][] a = readTensor(all, aStart, aShape[0], aShape[1]);
+        float[][] b = readTensor(all, bStart, bShape[0], bShape[1]);
         String moduleName = metadataValue(header, "targetModules", "adapter");
         int rank = (int) aShape[0];
         int inputSize = (int) aShape[1];
@@ -102,6 +113,13 @@ public final class LoRASafetensors {
         LoRAConfig config = new LoRAConfig(rank, alpha, 0.0,
                 java.util.Collections.singletonList(moduleName));
         return new LoRAAdapter(moduleName, inputSize, outputSize, config, a, b);
+    }
+
+    private static void requireF32Dtype(String header, String tensor) throws IOException {
+        String section = tensorSection(header, tensor);
+        if (section == null || !section.contains("\"F32\"")) {
+            throw new IOException("safetensors adapter tensor " + tensor + " must have dtype F32");
+        }
     }
 
     private static void writeTensor(OutputStream output, float[][] matrix) throws IOException {
@@ -116,19 +134,32 @@ public final class LoRASafetensors {
         }
     }
 
-    private static float[][] readTensor(byte[] all, long offset, int rows, int columns) {
+    private static float[][] readTensor(byte[] all, long offset, long rowsLong, long colsLong) throws IOException {
+        if (rowsLong <= 0 || colsLong <= 0 || rowsLong > Integer.MAX_VALUE || colsLong > Integer.MAX_VALUE) {
+            throw new IOException("invalid safetensors tensor shape: [" + rowsLong + ", " + colsLong + "]");
+        }
+        long byteLen;
+        long end;
+        try {
+            long elems = Math.multiplyExact(rowsLong, colsLong);
+            byteLen = Math.multiplyExact(elems, 4L);
+            end = Math.addExact(offset, byteLen);
+        } catch (ArithmeticException overflow) {
+            throw new IOException("safetensors tensor byte size overflows", overflow);
+        }
+        if (offset < 0 || end > all.length) {
+            throw new IOException("safetensors data offsets exceed the file size");
+        }
+        int rows = (int) rowsLong;
+        int columns = (int) colsLong;
         float[][] matrix = new float[rows][columns];
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < columns; c++) {
-                long position = offset + ((long) r * columns + c) * 4;
-                if (position + 4 > all.length) {
-                    throw new UncheckedIOException(new IOException(
-                            "safetensors data offsets exceed the file size"));
-                }
-                int bits = (all[(int) position] & 0xFF)
-                        | ((all[(int) position + 1] & 0xFF) << 8)
-                        | ((all[(int) position + 2] & 0xFF) << 16)
-                        | ((all[(int) position + 3] & 0xFF) << 24);
+                int pos = (int) (offset + ((long) r * columns + c) * 4L);
+                int bits = (all[pos] & 0xFF)
+                        | ((all[pos + 1] & 0xFF) << 8)
+                        | ((all[pos + 2] & 0xFF) << 16)
+                        | ((all[pos + 3] & 0xFF) << 24);
                 matrix[r][c] = Float.intBitsToFloat(bits);
             }
         }

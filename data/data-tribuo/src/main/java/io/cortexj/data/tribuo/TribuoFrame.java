@@ -36,6 +36,9 @@ public final class TribuoFrame {
         if (dataset == null) {
             throw new IllegalArgumentException("dataset must not be null");
         }
+        if (outputColumn == null || outputColumn.isEmpty()) {
+            throw new IllegalArgumentException("outputColumn must not be null or empty");
+        }
         Map<String, Integer> featureIndex = new TreeMap<>();
         List<Example<T>> examples = new ArrayList<>(dataset.size());
         for (Example<T> example : dataset) {
@@ -43,6 +46,9 @@ public final class TribuoFrame {
             for (Feature feature : example) {
                 featureIndex.putIfAbsent(feature.getName(), featureIndex.size());
             }
+        }
+        if (featureIndex.containsKey(outputColumn)) {
+            throw new IllegalArgumentException("feature name collides with output column: " + outputColumn);
         }
         List<String> featureNames = new ArrayList<>(featureIndex.keySet());
         List<String> names = new ArrayList<>(featureNames);

@@ -45,7 +45,8 @@ public final class LocalExperimentStore implements ExperimentStore {
     @Override
     public Experiment start(String name, Long seed, String datasetFingerprint,
                             ModelIdentity model, String backend) {
-        String id = "run-" + System.nanoTime();
+        String id = "run-" + System.nanoTime() + "-"
+                + java.util.UUID.randomUUID().toString().substring(0, 8);
         Path runDirectory = runDirectory(id);
         try {
             Files.createDirectories(runDirectory.resolve("artifacts"));

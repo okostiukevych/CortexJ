@@ -30,6 +30,7 @@ public class CpuBackend implements TensorBackend {
 
     @Override
     public Tensor create(double[] values, Shape shape, DType dtype, Device device) {
+        requireSupported(dtype, device);
         if (values == null || values.length != shape.size()) {
             throw new IllegalArgumentException("value count " + (values == null ? 0 : values.length)
                     + " does not match shape size " + shape.size());
@@ -46,20 +47,15 @@ public class CpuBackend implements TensorBackend {
         if (aShape.length != 2 || bShape.length != 2 || aShape[1] != bShape[0]) {
             throw new IllegalArgumentException("matmul needs 2D tensors with matching inner dimension");
         }
-        int rows = (int) aShape[0];
-        int inner = (int) aShape[1];
-        int columns = (int) bShape[1];
-        if ((long) rows * columns > Integer.MAX_VALUE - 8) {
-            throw new IllegalArgumentException("matmul result is too large for the reference backend");
-        }
-        double[] result = new double[rows * columns];
+        int rows = checkedIntSize(aShape[0], "matmul");
+        int inner = checkedIntSize(aShape[1], "matmul");
+        int columns = checkedIntSize(bShape[1], "matmul");
+        int resultSize = checkedIntSize((long) rows * columns, "matmul");
+        double[] result = new double[resultSize];
         double[] bData = b.toArray();
         for (int r = 0; r < rows; r++) {
             for (int k = 0; k < inner; k++) {
                 double aValue = a.get(r, k);
-                if (aValue == 0.0) {
-                    continue;
-                }
                 for (int c = 0; c < columns; c++) {
                     result[r * columns + c] += aValue * bData[k * columns + c];
                 }
@@ -232,9 +228,9 @@ public class CpuBackend implements TensorBackend {
                         + " outside " + target[0]);
             }
         }
-        int columns = (int) shape[1];
+        int columns = checkedIntSize(shape[1], "scatter");
         double[] data = value.toArray();
-        double[] result = new double[(int) (target[0] * target[1])];
+        double[] result = new double[checkedIntSize(targetShape.size(), "scatter")];
         for (int i = 0; i < indices.length; i++) {
             int row = (int) indices[i];
             for (int c = 0; c < columns; c++) {
@@ -263,8 +259,8 @@ public class CpuBackend implements TensorBackend {
         double[] b = right.toArray();
         long[] outShape = broadcastShape(left.shape(), right.shape());
         Shape shape = Shape.of(outShape);
-        long totalSize = shape.size();
-        double[] result = new double[(int) totalSize];
+        int totalSize = checkedIntSize(shape.size(), "elementwise");
+        double[] result = new double[totalSize];
         long[] aDims = left.shape().dimensions();
         long[] bDims = right.shape().dimensions();
         long[] outStrides = stridesOf(outShape);
@@ -338,9 +334,9 @@ public class CpuBackend implements TensorBackend {
         if (shape.length != 2) {
             throw new IllegalArgumentException("transpose needs a 2D tensor");
         }
-        int rows = (int) shape[0];
-        int columns = (int) shape[1];
-        double[] result = new double[rows * columns];
+        int rows = checkedIntSize(shape[0], "transpose");
+        int columns = checkedIntSize(shape[1], "transpose");
+        double[] result = new double[checkedIntSize((long) rows * columns, "transpose")];
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < columns; c++) {
                 result[c * rows + r] = value.get(r, c);
@@ -351,19 +347,22 @@ public class CpuBackend implements TensorBackend {
 
     @Override
     public Tensor zeros(Shape shape, DType dtype, Device device) {
-        return new CpuTensor(shape, dtype, new double[(int) shape.size()], null);
+        requireSupported(dtype, device);
+        return new CpuTensor(shape, dtype, new double[checkedIntSize(shape.size(), "zeros")], null);
     }
 
     @Override
     public Tensor fill(Shape shape, double value, DType dtype, Device device) {
-        double[] data = new double[(int) shape.size()];
+        requireSupported(dtype, device);
+        double[] data = new double[checkedIntSize(shape.size(), "fill")];
         java.util.Arrays.fill(data, value);
         return new CpuTensor(shape, dtype, data, null);
     }
 
     @Override
     public Tensor random(Shape shape, DType dtype, Device device, long seed) {
-        double[] data = new double[(int) shape.size()];
+        requireSupported(dtype, device);
+        double[] data = new double[checkedIntSize(shape.size(), "random")];
         // audit 2026-10-10 (SpotBugs DMI_RANDOM): SplittableRandom is not a
         // java.util.Random, so the create-use-once heuristic does not fire;
         // seeded sequences stay deterministic for the conformance suite
@@ -384,20 +383,18 @@ public class CpuBackend implements TensorBackend {
                 || aShape[0] != bShape[0] || aShape[2] != bShape[1]) {
             throw new IllegalArgumentException("batchMatmul needs [batch, m, k] x [batch, k, n]");
         }
-        int batch = (int) aShape[0];
-        int rows = (int) aShape[1];
-        int inner = (int) aShape[2];
-        int columns = (int) bShape[2];
-        double[] result = new double[batch * rows * columns];
+        int batch = checkedIntSize(aShape[0], "batchMatmul");
+        int rows = checkedIntSize(aShape[1], "batchMatmul");
+        int inner = checkedIntSize(aShape[2], "batchMatmul");
+        int columns = checkedIntSize(bShape[2], "batchMatmul");
+        int resultSize = checkedIntSize(Math.multiplyExact((long) batch * rows, columns), "batchMatmul");
+        double[] result = new double[resultSize];
         double[] aData = a.toArray();
         double[] bData = b.toArray();
         for (int bb = 0; bb < batch; bb++) {
             for (int r = 0; r < rows; r++) {
                 for (int k = 0; k < inner; k++) {
                     double aValue = aData[(bb * rows + r) * inner + k];
-                    if (aValue == 0.0) {
-                        continue;
-                    }
                     for (int c = 0; c < columns; c++) {
                         result[(bb * rows + r) * columns + c] +=
                                 aValue * bData[(bb * inner + k) * columns + c];
@@ -453,6 +450,21 @@ public class CpuBackend implements TensorBackend {
     public Object unwrap(Tensor tensor) {
         // the reference escape hatch: the raw storage array
         return checked(tensor).toArray();
+    }
+
+    private void requireSupported(DType dtype, Device device) {
+        if (!supports(dtype, device)) {
+            throw new IllegalArgumentException("cpu backend does not support dtype="
+                    + dtype + ", device=" + device);
+        }
+    }
+
+    private static int checkedIntSize(long size, String op) {
+        if (size < 0 || size > Integer.MAX_VALUE - 8) {
+            throw new IllegalArgumentException(op + " size " + size
+                    + " exceeds the reference backend limit");
+        }
+        return (int) size;
     }
 
     private CpuTensor checked(Tensor tensor) {

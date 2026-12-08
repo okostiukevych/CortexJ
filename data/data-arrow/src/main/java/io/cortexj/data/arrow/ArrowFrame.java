@@ -171,23 +171,44 @@ public final class ArrowFrame {
 
     private static void readColumn(VectorSchemaRoot root, int index, ColType type,
                                    List<Object> values) {
+        org.apache.arrow.vector.FieldVector raw = root.getVector(index);
         switch (type) {
             case LONG: {
-                BigIntVector vector = (BigIntVector) root.getVector(index);
                 for (int r = 0; r < root.getRowCount(); r++) {
-                    values.add(vector.isNull(r) ? null : Long.valueOf(vector.get(r)));
+                    if (raw.isNull(r)) {
+                        values.add(null);
+                    } else if (raw instanceof BigIntVector v) {
+                        values.add(Long.valueOf(v.get(r)));
+                    } else if (raw instanceof org.apache.arrow.vector.IntVector v) {
+                        values.add(Long.valueOf(v.get(r)));
+                    } else if (raw instanceof org.apache.arrow.vector.SmallIntVector v) {
+                        values.add(Long.valueOf(v.get(r)));
+                    } else if (raw instanceof org.apache.arrow.vector.TinyIntVector v) {
+                        values.add(Long.valueOf(v.get(r)));
+                    } else {
+                        Object obj = raw.getObject(r);
+                        values.add(obj == null ? null : ((Number) obj).longValue());
+                    }
                 }
                 break;
             }
             case DOUBLE: {
-                Float8Vector vector = (Float8Vector) root.getVector(index);
                 for (int r = 0; r < root.getRowCount(); r++) {
-                    values.add(vector.isNull(r) ? null : Double.valueOf(vector.get(r)));
+                    if (raw.isNull(r)) {
+                        values.add(null);
+                    } else if (raw instanceof Float8Vector v) {
+                        values.add(Double.valueOf(v.get(r)));
+                    } else if (raw instanceof org.apache.arrow.vector.Float4Vector v) {
+                        values.add(Double.valueOf(v.get(r)));
+                    } else {
+                        Object obj = raw.getObject(r);
+                        values.add(obj == null ? null : ((Number) obj).doubleValue());
+                    }
                 }
                 break;
             }
             case BOOLEAN: {
-                BitVector vector = (BitVector) root.getVector(index);
+                BitVector vector = (BitVector) raw;
                 for (int r = 0; r < root.getRowCount(); r++) {
                     values.add(vector.isNull(r) ? null : Boolean.valueOf(vector.get(r) == 1));
                 }
@@ -195,7 +216,7 @@ public final class ArrowFrame {
             }
             case STRING:
             default: {
-                VarCharVector vector = (VarCharVector) root.getVector(index);
+                VarCharVector vector = (VarCharVector) raw;
                 for (int r = 0; r < root.getRowCount(); r++) {
                     values.add(vector.isNull(r) ? null
                             : new String(vector.get(r), StandardCharsets.UTF_8));

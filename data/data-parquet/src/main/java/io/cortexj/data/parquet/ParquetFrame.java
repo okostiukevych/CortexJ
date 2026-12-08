@@ -31,9 +31,12 @@ public final class ParquetFrame {
         MessageType schema = readSchema(hadoopPath);
         List<String> names = new ArrayList<String>();
         List<ColType> types = new ArrayList<ColType>();
+        List<PrimitiveType.PrimitiveTypeName> primitives =
+                new ArrayList<PrimitiveType.PrimitiveTypeName>();
         for (Type field : schema.getFields()) {
             names.add(field.getName());
             types.add(columnType(field));
+            primitives.add(field.asPrimitiveType().getPrimitiveTypeName());
         }
         List<List<Object>> columns = new ArrayList<List<Object>>();
         for (int i = 0; i < names.size(); i++) {
@@ -46,7 +49,7 @@ public final class ParquetFrame {
             Group group;
             while ((group = reader.read()) != null) {
                 for (int i = 0; i < names.size(); i++) {
-                    columns.get(i).add(cell(group, names.get(i), types.get(i)));
+                    columns.get(i).add(cell(group, names.get(i), primitives.get(i)));
                 }
             }
         } finally {
@@ -97,30 +100,28 @@ public final class ParquetFrame {
         }
     }
 
-    private static Object cell(Group group, String name, ColType type) throws IOException {
+    private static Object cell(Group group, String name, PrimitiveType.PrimitiveTypeName primitive)
+            throws IOException {
         if (group.getFieldRepetitionCount(name) == 0) {
             return null;
         }
-        switch (type) {
-            case LONG:
-                // INT32 and INT64 both map to LONG; Group accessors are
-                // type-strict, so fall back across the int widths
-                try {
-                    return Long.valueOf(group.getLong(name, 0));
-                } catch (RuntimeException int32) {
-                    return Long.valueOf(group.getInteger(name, 0));
-                }
+        switch (primitive) {
+            case INT32:
+                return Long.valueOf(group.getInteger(name, 0));
+            case INT64:
+                return Long.valueOf(group.getLong(name, 0));
+            case FLOAT:
+                return Double.valueOf(group.getFloat(name, 0));
             case DOUBLE:
-                try {
-                    return Double.valueOf(group.getDouble(name, 0));
-                } catch (RuntimeException float32) {
-                    return Double.valueOf(group.getFloat(name, 0));
-                }
+                return Double.valueOf(group.getDouble(name, 0));
             case BOOLEAN:
                 return Boolean.valueOf(group.getBoolean(name, 0));
-            case STRING:
-            default:
+            case BINARY:
+            case FIXED_LEN_BYTE_ARRAY:
+            case INT96:
                 return group.getString(name, 0);
+            default:
+                throw new IOException("unsupported Parquet type " + primitive + ": " + name);
         }
     }
 

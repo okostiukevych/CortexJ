@@ -44,16 +44,23 @@ public final class JupyterKernel implements AutoCloseable {
                          int heartbeatPort, int shellPort, int iopubPort, int stdinPort,
                          int controlPort) {
         this.session = session;
+        if (key == null || key.length == 0) {
+            throw new IllegalArgumentException("HMAC key must not be null or empty");
+        }
         // audit 2026-10-10 (SpotBugs EI_EXPOSE_REP2): own a private copy of
         // the HMAC key - the caller's array must not alias kernel state
-        this.key = key == null ? new byte[0]
-                : java.util.Arrays.copyOf(key, key.length);
+        this.key = java.util.Arrays.copyOf(key, key.length);
         this.context = new ZContext();
         this.heartbeat = context.createSocket(SocketType.REP);
         this.shell = context.createSocket(SocketType.ROUTER);
         this.iopub = context.createSocket(SocketType.PUB);
         this.stdin = context.createSocket(SocketType.ROUTER);
         this.control = context.createSocket(SocketType.ROUTER);
+        this.heartbeat.setLinger(0);
+        this.shell.setLinger(0);
+        this.iopub.setLinger(0);
+        this.stdin.setLinger(0);
+        this.control.setLinger(0);
         this.heartbeat.setReceiveTimeOut(200);
         this.shell.setReceiveTimeOut(200);
         this.control.setReceiveTimeOut(200);
@@ -127,6 +134,15 @@ public final class JupyterKernel implements AutoCloseable {
                 + "\"key\":" + WireMessage.quoteValue(new String(key, java.nio.charset.StandardCharsets.US_ASCII))
                 + "}";
         java.nio.file.Path file = directory.resolve("kernel.json");
+        try {
+            java.nio.file.attribute.FileAttribute<java.util.Set<java.nio.file.attribute.PosixFilePermission>> attrs =
+                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.createFile(file, attrs);
+        } catch (UnsupportedOperationException nonPosix) {
+            // Non-POSIX filesystem (e.g., Windows); fall through to direct write.
+        }
         java.nio.file.Files.writeString(file, json, java.nio.charset.StandardCharsets.UTF_8);
         return file;
     }
@@ -255,7 +271,7 @@ public final class JupyterKernel implements AutoCloseable {
                 new String(frames.get(delimiterAt + 4), java.nio.charset.StandardCharsets.UTF_8),
                 new String(frames.get(delimiterAt + 5), java.nio.charset.StandardCharsets.UTF_8),
                 List.of());
-        if (key.length > 0 && !WireMessage.verify(message, key, signature)) {
+        if (!WireMessage.verify(message, key, signature)) {
             return;
         }
         List<byte[]> routing = new ArrayList<>(frames.subList(0, delimiterAt));
@@ -276,7 +292,7 @@ public final class JupyterKernel implements AutoCloseable {
             default:
                 sendFrames(control, routing, WireMessage.reply(message, "error_reply",
                         "{\"status\":\"error\",\"ename\":\"NotImplemented\","
-                                + "\"evalue\":\"" + message.messageType() + "\"}"));
+                                + "\"evalue\":" + WireMessage.quoteValue(message.messageType()) + "}"));
         }
     }
 
@@ -334,6 +350,9 @@ public final class JupyterKernel implements AutoCloseable {
         }
     }
 
+    private static final int MAX_ROUTING_FRAMES = 16;
+    private static final int MAX_EXTRA_FRAMES = 16;
+
     private List<byte[]> receiveRouted(ZMQ.Socket socket) {
         List<byte[]> frames = new ArrayList<>();
         byte[] routing = socket.recv();
@@ -341,7 +360,11 @@ public final class JupyterKernel implements AutoCloseable {
             return null;
         }
         frames.add(routing);
-        while (true) {
+        while (socket.hasReceiveMore()) {
+            if (frames.size() > MAX_ROUTING_FRAMES) {
+                drainRemaining(socket);
+                return null;
+            }
             byte[] frame = socket.recv();
             if (frame == null) {
                 return null;
@@ -350,21 +373,35 @@ public final class JupyterKernel implements AutoCloseable {
                 frames.add(frame);
                 // signature + 4 JSON parts
                 for (int i = 0; i < 5; i++) {
+                    if (!socket.hasReceiveMore()) {
+                        return null;
+                    }
                     byte[] part = socket.recv();
                     if (part == null) {
                         return null;
                     }
                     frames.add(part);
                 }
+                int extraCount = 0;
                 while (socket.hasReceiveMore()) {
                     byte[] extra = socket.recv();
-                    if (extra != null) {
+                    if (extra != null && extraCount < MAX_EXTRA_FRAMES) {
                         frames.add(extra);
                     }
+                    extraCount++;
                 }
                 return frames;
             }
             frames.add(frame);
+        }
+        return null;
+    }
+
+    private static void drainRemaining(ZMQ.Socket socket) {
+        while (socket.hasReceiveMore()) {
+            if (socket.recv() == null) {
+                break;
+            }
         }
     }
 
@@ -389,7 +426,7 @@ public final class JupyterKernel implements AutoCloseable {
                 new String(frames.get(delimiterAt + 4), java.nio.charset.StandardCharsets.UTF_8),
                 new String(frames.get(delimiterAt + 5), java.nio.charset.StandardCharsets.UTF_8),
                 List.of());
-        if (key.length > 0 && !WireMessage.verify(message, key, signature)) {
+        if (!WireMessage.verify(message, key, signature)) {
             return;
         }
         List<byte[]> routing = new ArrayList<>(frames.subList(0, delimiterAt));
@@ -414,29 +451,43 @@ public final class JupyterKernel implements AutoCloseable {
             default:
                 send(routing, WireMessage.reply(message, "error_reply",
                         "{\"status\":\"error\",\"ename\":\"NotImplemented\","
-                                + "\"evalue\":\"" + message.messageType() + "\"}"));
+                                + "\"evalue\":" + WireMessage.quoteValue(message.messageType()) + "}"));
         }
     }
 
     private void executeAndPublish(List<byte[]> routing, WireMessage request) {
         String code = stringValue(request.content(), "code", "");
         publishStatus(request, "busy");
-        SnippetResult result = session.eval(code);
-        if (result.hasErrors()) {
+        try {
+            if (code == null || code.trim().isEmpty()) {
+                send(routing, WireMessage.reply(request, "execute_reply",
+                        "{\"status\":\"ok\",\"execution_count\":1}"));
+                return;
+            }
+            SnippetResult result = session.eval(code);
+            if (result.hasErrors()) {
+                send(routing, WireMessage.reply(request, "execute_reply",
+                        "{\"status\":\"error\",\"ename\":\"EvalError\",\"evalue\":"
+                                + WireMessage.quoteValue(first(result.errors())) + ",\"execution_count\":1}"));
+                return;
+            }
+            // execute_result on iopub
+            WireMessage resultMessage = WireMessage.reply(request, "execute_result",
+                    "{\"execution_count\":1,\"data\":{\"text/plain\":"
+                            + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}");
+            publish(routing, resultMessage);
             send(routing, WireMessage.reply(request, "execute_reply",
-                    "{\"status\":\"error\",\"ename\":\"EvalError\",\"evalue\":"
-                            + WireMessage.quoteValue(first(result.errors())) + ",\"execution_count\":1}"));
+                    "{\"status\":\"ok\",\"execution_count\":1}"));
+        } catch (RuntimeException failure) {
+            send(routing, WireMessage.reply(request, "execute_reply",
+                    "{\"status\":\"error\",\"ename\":"
+                            + WireMessage.quoteValue(failure.getClass().getSimpleName())
+                            + ",\"evalue\":"
+                            + WireMessage.quoteValue(failure.getMessage() == null ? "" : failure.getMessage())
+                            + ",\"execution_count\":1}"));
+        } finally {
             publishStatus(request, "idle");
-            return;
         }
-        // execute_result on iopub
-        WireMessage resultMessage = WireMessage.reply(request, "execute_result",
-                "{\"execution_count\":1,\"data\":{\"text/plain\":"
-                        + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}");
-        publish(routing, resultMessage);
-        send(routing, WireMessage.reply(request, "execute_reply",
-                "{\"status\":\"ok\",\"execution_count\":1}"));
-        publishStatus(request, "idle");
     }
 
     private void publishStatus(WireMessage request, String state) {
