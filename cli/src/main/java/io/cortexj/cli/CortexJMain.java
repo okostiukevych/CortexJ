@@ -68,6 +68,10 @@ public final class CortexJMain {
                 try {
                     TrainCommand.run(args);
                     return 0;
+                } catch (UnsupportedClassVersionError unsupportedJvm) {
+                    System.err.println("train failed: cortexj train requires Java 17 or newer (current JVM: "
+                            + System.getProperty("java.version") + ").");
+                    return 2;
                 } catch (IllegalArgumentException e) {
                     System.err.println("train failed: " + e.getMessage());
                     return 1;
@@ -458,7 +462,7 @@ public final class CortexJMain {
         try {
             String scheme = source.location() == null ? "" : source.location().getScheme();
             if (scheme.equals("file")) {
-                sourcePath = java.nio.file.Paths.get(source.location().getPath());
+                sourcePath = java.nio.file.Paths.get(source.location());
             } else {
                 sourcePath = new io.cortexj.core.download.DownloadManager(new io.cortexj.core.EventBus(
                         java.util.Collections.<io.cortexj.observability.PlatformEventListener>emptyList()))
@@ -598,7 +602,10 @@ public final class CortexJMain {
 
     private static String optionValue(String[] args, String option) {
         for (int i = 0; i < args.length; i++) {
-            if (args[i].equals(option) && i + 1 < args.length) {
+            if (args[i].equals(option)) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("option " + option + " requires a value");
+                }
                 return args[i + 1];
             }
         }

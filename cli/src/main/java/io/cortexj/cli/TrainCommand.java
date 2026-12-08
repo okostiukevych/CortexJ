@@ -31,43 +31,44 @@ public final class TrainCommand {
         int epochs = Integer.parseInt(parsed.getOrDefault("epochs", "1"));
         double lr = Double.parseDouble(parsed.getOrDefault("lr", "2e-4"));
         int seqLen = Integer.parseInt(parsed.getOrDefault("seqLen", "512"));
-        DjlHfTokenizer tokenizer = DjlHfTokenizer.load(
-                java.nio.file.Paths.get(modelPath, "tokenizer.json"));
-        LmDataset dataset;
-        if ("text".equals(format)) {
-            dataset = LmDatasets.jsonlText(java.nio.file.Paths.get(datasetFile), tokenizer, seqLen);
-        } else if ("chat".equals(format)) {
-            String templateId = parsed.get("chatTemplate");
-            if (templateId == null || templateId.trim().isEmpty()) {
-                templateId = defaultTemplate(
-                        io.cortexj.train.djl.models.ArchitectureConfigs.parse(
-                                java.nio.file.Paths.get(modelPath, "config.json")).family());
+        try (DjlHfTokenizer tokenizer = DjlHfTokenizer.load(
+                java.nio.file.Paths.get(modelPath, "tokenizer.json"))) {
+            LmDataset dataset;
+            if ("text".equals(format)) {
+                dataset = LmDatasets.jsonlText(java.nio.file.Paths.get(datasetFile), tokenizer, seqLen);
+            } else if ("chat".equals(format)) {
+                String templateId = parsed.get("chatTemplate");
+                if (templateId == null || templateId.trim().isEmpty()) {
+                    templateId = defaultTemplate(
+                            io.cortexj.train.djl.models.ArchitectureConfigs.parse(
+                                    java.nio.file.Paths.get(modelPath, "config.json")).family());
+                }
+                dataset = LmDatasets.jsonlChat(java.nio.file.Paths.get(datasetFile), tokenizer,
+                        seqLen, templateId);
+            } else {
+                dataset = LmDatasets.jsonlSft(java.nio.file.Paths.get(datasetFile), tokenizer, seqLen);
             }
-            dataset = LmDatasets.jsonlChat(java.nio.file.Paths.get(datasetFile), tokenizer,
-                    seqLen, templateId);
-        } else {
-            dataset = LmDatasets.jsonlSft(java.nio.file.Paths.get(datasetFile), tokenizer, seqLen);
-        }
-        TrainingRequest.Builder builder = TrainingRequest.builder()
-                .model(modelPath)
-                .dataset(dataset.fingerprint())
-                .strategy(TrainingStrategy.LORA)
-                .lora(LoraSettings.of(rank, alpha, Arrays.asList(
-                        parsed.getOrDefault("targets", "q_proj,k_proj,v_proj,o_proj").split(","))))
-                .lmData(dataset)
-                .epochs(epochs)
-                .learningRate(lr)
-                .parameter("modelPath", modelPath)
-                .parameter("seqLen", String.valueOf(seqLen));
-        if (parsed.containsKey("out")) {
-            builder.parameter("outputDir", parsed.get("out"));
-        }
-        TrainingResult result = new TrainingJobs(
-                Arrays.asList(new DjlTrainingBackend())).start(builder.build());
-        System.out.println("job: " + result.jobId());
-        System.out.println("adapter: " + result.artifactPath());
-        for (Map.Entry<String, Double> metric : result.metrics().entrySet()) {
-            System.out.println(metric.getKey() + ": " + metric.getValue());
+            TrainingRequest.Builder builder = TrainingRequest.builder()
+                    .model(modelPath)
+                    .dataset(dataset.fingerprint())
+                    .strategy(TrainingStrategy.LORA)
+                    .lora(LoraSettings.of(rank, alpha, Arrays.asList(
+                            parsed.getOrDefault("targets", "q_proj,k_proj,v_proj,o_proj").split(","))))
+                    .lmData(dataset)
+                    .epochs(epochs)
+                    .learningRate(lr)
+                    .parameter("modelPath", modelPath)
+                    .parameter("seqLen", String.valueOf(seqLen));
+            if (parsed.containsKey("out")) {
+                builder.parameter("outputDir", parsed.get("out"));
+            }
+            TrainingResult result = new TrainingJobs(
+                    Arrays.asList(new DjlTrainingBackend())).start(builder.build());
+            System.out.println("job: " + result.jobId());
+            System.out.println("adapter: " + result.artifactPath());
+            for (Map.Entry<String, Double> metric : result.metrics().entrySet()) {
+                System.out.println(metric.getKey() + ": " + metric.getValue());
+            }
         }
     }
 
@@ -93,9 +94,12 @@ public final class TrainCommand {
         }
         Map<String, String> parsed = new HashMap<String, String>();
         parsed.put("modelPath", args[1]);
-        for (int i = 2; i + 1 < args.length; i += 2) {
+        for (int i = 2; i < args.length; i += 2) {
             if (!args[i].startsWith("--")) {
                 throw new IllegalArgumentException("expected --flag at " + args[i]);
+            }
+            if (i + 1 >= args.length) {
+                throw new IllegalArgumentException("missing value for " + args[i]);
             }
             parsed.put(args[i].substring(2), args[i + 1]);
         }

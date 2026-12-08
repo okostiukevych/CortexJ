@@ -36,6 +36,9 @@ public final class JsonPromptDecoder<T> implements PromptDecoder<T> {
     }
 
     private static String extractJson(String text) {
+        int lastCloseBrace = text.lastIndexOf('}');
+        int lastCloseBracket = text.lastIndexOf(']');
+        int attempts = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c != '{' && c != '[') {
@@ -43,10 +46,17 @@ public final class JsonPromptDecoder<T> implements PromptDecoder<T> {
             }
             char open = c;
             char close = c == '{' ? '}' : ']';
+            int lastClose = c == '{' ? lastCloseBrace : lastCloseBracket;
+            if (lastClose <= i) {
+                continue;
+            }
+            if (++attempts > 64) {
+                return null;
+            }
             int depth = 0;
             boolean inString = false;
             boolean escaped = false;
-            for (int j = i; j < text.length(); j++) {
+            for (int j = i; j <= lastClose; j++) {
                 char current = text.charAt(j);
                 if (escaped) {
                     escaped = false;
@@ -72,9 +82,6 @@ public final class JsonPromptDecoder<T> implements PromptDecoder<T> {
                     }
                 }
             }
-            // audit #118: an unbalanced candidate (prose containing a brace
-            // before the JSON - a classic LLM output shape) must not abort the
-            // whole scan; keep looking at the next candidate position
         }
         return null;
     }

@@ -46,42 +46,71 @@ public final class CortexJStreamingChatModel implements dev.langchain4j.model.ch
 
     @Override
     public void chat(ChatRequest request, StreamingChatResponseHandler handler) {
-        TokenStream stream = generator().stream(GenerationRequest.prompt(CortexJChatModel.userText(request)));
+        TokenStream stream = generator().stream(CortexJChatModel.toGenerationRequest(request));
         StringBuilder collected = new StringBuilder();
-        stream.subscribe(new TokenConsumer() {
-            @Override
-            public void onToken(io.cortexj.stream.Token token) {
-                synchronized (collected) {
-                    collected.append(token.text());
+        try {
+            stream.subscribe(new TokenConsumer() {
+                @Override
+                public void onToken(io.cortexj.stream.Token token) {
+                    synchronized (collected) {
+                        collected.append(token.text());
+                    }
+                    handler.onPartialResponse(token.text());
                 }
-                handler.onPartialResponse(token.text());
-            }
 
-            @Override
-            public void onComplete(StreamCompletion completion) {
-                String text;
-                synchronized (collected) {
-                    text = collected.toString();
+                @Override
+                public void onComplete(StreamCompletion completion) {
+                    String text;
+                    synchronized (collected) {
+                        text = collected.toString();
+                    }
+                    ChatResponse.Builder builder = ChatResponse.builder()
+                            .aiMessage(dev.langchain4j.data.message.AiMessage.from(text));
+                    if (completion != null) {
+                        dev.langchain4j.model.chat.response.ChatResponseMetadata.Builder meta =
+                                dev.langchain4j.model.chat.response.ChatResponseMetadata.builder();
+                        boolean hasMeta = false;
+                        if (completion.usage() != null && completion.usage().isKnown()) {
+                            meta.tokenUsage(new dev.langchain4j.model.output.TokenUsage(
+                                    (int) completion.usage().inputTokens(),
+                                    (int) completion.usage().outputTokens()));
+                            hasMeta = true;
+                        }
+                        dev.langchain4j.model.output.FinishReason fr =
+                                CortexJChatModel.finishReason(completion.finishReason());
+                        if (fr != null) {
+                            meta.finishReason(fr);
+                            hasMeta = true;
+                        }
+                        if (hasMeta) {
+                            builder.metadata(meta.build());
+                        }
+                    }
+                    ChatResponse response = builder.build();
+                    try {
+                        stream.close();
+                    } finally {
+                        handler.onCompleteResponse(response);
+                    }
                 }
-                ChatResponse response = ChatResponse.builder()
-                        .aiMessage(dev.langchain4j.data.message.AiMessage.from(text))
-                        .build();
-                try {
-                    stream.close();
-                } finally {
-                    handler.onCompleteResponse(response);
-                }
-            }
 
-            @Override
-            public void onError(CortexJException error) {
-                try {
-                    stream.close();
-                } finally {
-                    handler.onError(error);
+                @Override
+                public void onError(CortexJException error) {
+                    try {
+                        stream.close();
+                    } finally {
+                        handler.onError(error);
+                    }
                 }
+            });
+        } catch (Throwable failure) {
+            try {
+                stream.close();
+            } catch (Throwable suppressed) {
+                failure.addSuppressed(suppressed);
             }
-        });
+            throw failure;
+        }
     }
 
     @Override

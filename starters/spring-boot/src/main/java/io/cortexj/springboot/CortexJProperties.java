@@ -5,8 +5,10 @@ import io.cortexj.error.ConfigurationException;
 import io.cortexj.model.TrustPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * {@code cortexj.*} property surface (audit 2026-10-21 follow-up). Field
@@ -53,23 +55,43 @@ public class CortexJProperties {
             builder.allowRemoteRuntime(allowRemoteRuntime);
         }
         if (workingDirectory != null && !workingDirectory.isBlank()) {
-            builder.workingDirectory(Path.of(workingDirectory));
+            try {
+                builder.workingDirectory(Path.of(workingDirectory.trim()));
+            } catch (InvalidPathException invalidPath) {
+                throw new ConfigurationException(
+                        io.cortexj.ErrorCode.CONF_INVALID,
+                        "cortexj.working-directory '" + workingDirectory + "' is not a valid path: "
+                                + invalidPath.getMessage(),
+                        "Provide a valid filesystem path for cortexj.working-directory.");
+            }
         }
         if (trustPolicy != null && !trustPolicy.isBlank()) {
             try {
-                builder.trustPolicy(TrustPolicy.valueOf(trustPolicy.trim()));
+                builder.trustPolicy(TrustPolicy.valueOf(trustPolicy.trim().toUpperCase(Locale.ROOT)));
             } catch (IllegalArgumentException invalidPolicy) {
                 throw new ConfigurationException(
                         io.cortexj.ErrorCode.CONF_INVALID,
                         "cortexj.trust-policy '" + trustPolicy + "' is not a TrustPolicy: "
                                 + Arrays.toString(TrustPolicy.values()),
-                        "Use one of the enum names exactly as listed, e.g. ALLOW_UNSIGNED_WITH_WARNING.");
+                        "Use one of the enum names as listed, e.g. ALLOW_UNSIGNED_WITH_WARNING.");
             }
         }
         if (memoryLimit != null) {
+            if (memoryLimit <= 0L) {
+                throw new ConfigurationException(
+                        io.cortexj.ErrorCode.CONF_INVALID,
+                        "cortexj.memory-limit must be positive, got " + memoryLimit,
+                        "Configure a positive byte count for cortexj.memory-limit.");
+            }
             builder.memoryLimitBytes(memoryLimit);
         }
         if (maxArtifactBytes != null) {
+            if (maxArtifactBytes <= 0L) {
+                throw new ConfigurationException(
+                        io.cortexj.ErrorCode.CONF_INVALID,
+                        "cortexj.max-artifact-bytes must be positive, got " + maxArtifactBytes,
+                        "Configure a positive byte count for cortexj.max-artifact-bytes.");
+            }
             builder.maxArtifactBytes(maxArtifactBytes);
         }
         if (shutdownHook != null) {

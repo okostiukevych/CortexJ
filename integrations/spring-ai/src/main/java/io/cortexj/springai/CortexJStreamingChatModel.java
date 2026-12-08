@@ -50,9 +50,9 @@ public final class CortexJStreamingChatModel implements StreamingChatModel, Auto
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
         if (CortexJToolLoop.hasToolCallbacks(prompt)) {
-            // honest limit: with tools the loop runs inline (Spring semantics for
-            // internal tool execution) and a single final chunk is streamed
-            return Flux.just(CortexJToolLoop.run(generator(), modelId(), prompt));
+            // honest limit: with tools the loop runs inline on subscription
+            // (deferred so Flux assembly never blocks the caller/event loop)
+            return Flux.defer(() -> Flux.just(CortexJToolLoop.run(generator(), modelId(), prompt)));
         }
         return CortexJStreamBridge.stream(generator(), modelId(), prompt);
     }

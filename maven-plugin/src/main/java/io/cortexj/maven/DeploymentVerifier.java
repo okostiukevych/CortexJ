@@ -211,14 +211,21 @@ public final class DeploymentVerifier {
         List<String> issues = new ArrayList<String>();
         io.cortexj.CortexJ platform = io.cortexj.CortexJ.builder().build();
         try {
+            boolean requiredFound = false;
             for (io.cortexj.runtime.RuntimeHealthReport health : platform.runtimeHealth()) {
                 messages.add(health.runtimeId() + ": " + health.health());
                 if (requiredRuntime != null
-                        && requiredRuntime.equals(health.runtimeId().value())
-                        && health.health() != io.cortexj.runtime.RuntimeHealth.AVAILABLE) {
-                    issues.add("required runtime '" + requiredRuntime
-                            + "' is not available on this machine");
+                        && requiredRuntime.equals(health.runtimeId().value())) {
+                    requiredFound = true;
+                    if (health.health() != io.cortexj.runtime.RuntimeHealth.AVAILABLE) {
+                        issues.add("required runtime '" + requiredRuntime
+                                + "' is not available on this machine");
+                    }
                 }
+            }
+            if (requiredRuntime != null && !requiredRuntime.trim().isEmpty() && !requiredFound) {
+                issues.add("required runtime '" + requiredRuntime
+                        + "' was not discovered on the classpath");
             }
             if (model != null && !model.trim().isEmpty()) {
                 try {

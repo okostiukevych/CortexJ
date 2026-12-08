@@ -23,6 +23,8 @@ import org.springframework.ai.model.tool.ToolCallingManager;
  */
 final class CortexJToolLoop {
 
+    static final int MAX_TOOL_ROUNDS = 16;
+
     private CortexJToolLoop() {
     }
 
@@ -35,7 +37,7 @@ final class CortexJToolLoop {
     static ChatResponse run(TextGenerationCapability generator, String modelId, Prompt initialPrompt) {
         ToolCallingManager manager = ToolCallingManager.builder().build();
         Prompt current = initialPrompt;
-        while (true) {
+        for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             GenerationResponse response = generator.generate(CortexJMapper.generationRequest(current));
             if (response.finishReason() != FinishReason.TOOL_CALL || response.toolCalls().isEmpty()) {
                 return CortexJMapper.chatResponse(response, modelId);
@@ -43,7 +45,16 @@ final class CortexJToolLoop {
             ChatResponse proposal = CortexJMapper.chatResponse(response, modelId);
             org.springframework.ai.model.tool.ToolExecutionResult result =
                     manager.executeToolCalls(current, proposal);
+            if (result.returnDirect()) {
+                return ChatResponse.builder()
+                        .generations(org.springframework.ai.model.tool.ToolExecutionResult.buildGenerations(result))
+                        .build();
+            }
             current = new Prompt(result.conversationHistory(), current.getOptions());
         }
+        throw new io.cortexj.error.InferenceException(
+                io.cortexj.ErrorCode.INFERENCE_FAILED,
+                "Tool-calling loop exceeded the maximum of " + MAX_TOOL_ROUNDS + " rounds.",
+                "Inspect tool callback responses or disable internal tool execution to drive the loop manually.");
     }
 }

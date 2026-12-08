@@ -49,42 +49,57 @@ final class CortexJStreamBridge {
             TokenStream stream = generator.stream(request);
             AtomicReference<StreamSubscription> subscription = new AtomicReference<StreamSubscription>();
             AtomicBoolean terminal = new AtomicBoolean(false);
-            sink.onCancel(() -> appendShutdown(stream, subscription.get()));
-            subscription.set(stream.subscribe(new TokenConsumer() {
-                @Override
-                public void onToken(Token token) {
-                    if (terminal.get() || sink.isCancelled()) {
-                        return;
-                    }
-                    String text = token.text();
-                    if (text != null && !text.isEmpty()) {
-                        sink.next(new ChatResponse(java.util.List.<Generation>of(new Generation(new AssistantMessage(text)))));
-                    }
-                }
-
-                @Override
-                public void onComplete(StreamCompletion completion) {
-                    if (terminal.compareAndSet(false, true)) {
-                        if (!sink.isCancelled()) {
-                            FinishReason finishReason = completion.finishReason();
-                            TokenUsage usage = completion.usage();
-                            sink.next(new ChatResponse(
-                                    java.util.List.of(CortexJMapper.generation("", finishReason)),
-                                    CortexJMapper.metadata(modelId, usage, null)));
+            AtomicBoolean cancelled = new AtomicBoolean(false);
+            sink.onCancel(() -> {
+                cancelled.set(true);
+                appendShutdown(stream, subscription.get());
+            });
+            try {
+                StreamSubscription sub = stream.subscribe(new TokenConsumer() {
+                    @Override
+                    public void onToken(Token token) {
+                        if (terminal.get() || cancelled.get() || sink.isCancelled()) {
+                            return;
                         }
-                        sink.complete();
-                        appendShutdown(stream, subscription.get());
+                        String text = token.text();
+                        if (text != null && !text.isEmpty()) {
+                            sink.next(new ChatResponse(java.util.List.<Generation>of(new Generation(new AssistantMessage(text)))));
+                        }
                     }
-                }
 
-                @Override
-                public void onError(CortexJException error) {
-                    if (terminal.compareAndSet(false, true)) {
-                        sink.error(error);
-                        appendShutdown(stream, subscription.get());
+                    @Override
+                    public void onComplete(StreamCompletion completion) {
+                        if (terminal.compareAndSet(false, true)) {
+                            if (!sink.isCancelled()) {
+                                FinishReason finishReason = completion.finishReason();
+                                TokenUsage usage = completion.usage();
+                                sink.next(new ChatResponse(
+                                        java.util.List.of(CortexJMapper.generation("", finishReason)),
+                                        CortexJMapper.metadata(modelId, usage, null)));
+                            }
+                            sink.complete();
+                            appendShutdown(stream, subscription.get());
+                        }
                     }
+
+                    @Override
+                    public void onError(CortexJException error) {
+                        if (terminal.compareAndSet(false, true)) {
+                            sink.error(error);
+                            appendShutdown(stream, subscription.get());
+                        }
+                    }
+                });
+                subscription.set(sub);
+                if (cancelled.get() || terminal.get()) {
+                    appendShutdown(stream, sub);
                 }
-            }));
+            } catch (RuntimeException subscribeFailure) {
+                stream.close();
+                if (terminal.compareAndSet(false, true)) {
+                    sink.error(subscribeFailure);
+                }
+            }
         }, FluxSink.OverflowStrategy.BUFFER);
     }
 
