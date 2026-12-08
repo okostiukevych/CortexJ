@@ -11,6 +11,9 @@
   </parent>
   <artifactId>cortexj-platform-java25</artifactId>
   <name>CortexJ Platform Java 25</name>
+  <properties>
+    <cortexj.shared.release>25</cortexj.shared.release>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>

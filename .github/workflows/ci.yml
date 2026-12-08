@@ -4,6 +4,9 @@
 
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -39,14 +42,14 @@ jobs:
           - { os: macos-latest, java: '25' }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: ${{ matrix.distribution || 'temurin' }}
           java-version: ${{ matrix.java }}
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
           key: ${{ runner.os }}-maven-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
@@ -63,14 +66,14 @@ jobs:
         java: ['8', '25']
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
           key: windows-maven-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
@@ -87,19 +90,19 @@ jobs:
         java: ['17', '25']
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
-          key: jpms-maven-${{ hashFiles('**/pom.xml') }}
+          key: jpms-maven-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            ubuntu-latest-maven-
+            ${{ runner.os }}-maven-
       - name: Build with module-info
         run: mvn -B clean install -Pjpms
 
@@ -110,26 +113,26 @@ jobs:
     name: Static analysis + coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
-          key: quality-maven-${{ hashFiles('**/pom.xml') }}
+          key: quality-maven-jdk25-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            ubuntu-latest-maven-
+            ${{ runner.os }}-maven-
       - name: SpotBugs (fail on triaged-findings outside spotbugs-exclude.xml)
         run: mvn -B clean install -DskipTests -Pspotbugs
       - name: Tests with JaCoCo coverage
         run: mvn -B test -Pcoverage
       - name: Publish coverage report artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: jacoco-coverage-report
           path: |
@@ -144,19 +147,19 @@ jobs:
     name: CPU-only runtime verification
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '25'
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
-          key: cpu-verify-${{ hashFiles('**/pom.xml') }}
+          key: cpu-verify-jdk25-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            macos-latest-maven-
+            ${{ runner.os }}-maven-
       - name: CLI doctor (probes report honestly on CI machines, failures fail the build)
         run: |
           mvn -B clean install -DskipTests
@@ -171,12 +174,12 @@ jobs:
   #   CPU-only    -> the dedicated cpu-verification lane above
   gpu-cuda:
     name: GPU CUDA lane (self-hosted)
-    if: ${{ vars.GPU_RUNNERS_ENABLED == 'true' }}
+    if: ${{ vars.GPU_RUNNERS_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, cuda]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '25'
@@ -185,12 +188,12 @@ jobs:
 
   gpu-metal:
     name: GPU Metal lane (self-hosted)
-    if: ${{ vars.GPU_RUNNERS_ENABLED == 'true' }}
+    if: ${{ vars.GPU_RUNNERS_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, metal]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '25'
@@ -205,58 +208,86 @@ jobs:
     name: Binary compatibility (japicmp vs the latest release (1.0.2))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ~/.m2
-          key: ubuntu-latest-maven-compat-${{ hashFiles('**/pom.xml') }}
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-compat-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
       - name: japicmp against the 1.0.2 baseline
-        run: mvn -B verify -Pcompat -Dcortexj.api.baseline=1.0.2 -Dcortexj.compat.skip=false -DskipTests
+        run: mvn -B verify -pl api,spi,model,planner -am -Pcompat -Dcortexj.api.baseline=1.0.2 -Dcortexj.compat.skip=false -DskipTests
 
   # Dependency CVE sweep (Audit-2, issue #242). NVD data is cached between
   # runs; the scan fails on untriaged CVSS>=7 findings (in-repo suppressions
   # carry reasons + review dates). OSS Index stays disabled (no credentials);
-  # remote errors warn only. NVD API outages (524) are a known transient:
-  # the scan retries once and attributes the failure; a dispatch re-run once
-  # NVD probes 200 re-seeds the cache on a cold start.
+  # remote errors warn only.
+  #
+  # The NVD API itself is the flaky leg: the feed holds ~420k CVE records and
+  # without an API key the client sits on the public tier (5 requests / 30 s,
+  # 8 s pacing) - a full pull then spans 30-45 min of throttled calls, each of
+  # which NVD may answer with a Cloudflare 524, and a 524 mid-download is
+  # fatal for dependency-check ("Error updating the NVD Data" + "No documents
+  # exist"). NVD_API_KEY moves the client to the keyed tier (50 requests /
+  # 30 s, 3.5 s pacing) and nvdMaxRetryCount makes the client ride out the
+  # remaining 524s instead of aborting. nvdValidForHours=168 keeps this weekly
+  # lane off the API entirely while the cached database is still fresh.
   cve-scan:
     name: Dependency CVE sweep (OWASP, weekly)
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - name: Restore dependency-check data (NVD feed)
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository/org/owasp/dependency-check-data
-          # Stable key on purpose: the multi-hour feed must survive pom edits
-          # and failed scan attempts. Incremental runs are the steady state.
-          key: owasp-nvd-feed-v1
+          # The key has to be unique per run: cache entries are immutable, so
+          # a fixed key is written exactly once and every later save fails with
+          # "Unable to reserve cache" - the feed then never grows and every run
+          # re-downloads the whole ~420k feed. restore-keys picks the most
+          # recent previous entry, so runs continue incrementally instead.
+          # Measured on a keyed run: 423,983 records pull in ~4.5 min and the
+          # database (~257 MB, ~250 MB of it odc.mv.db) stays far inside the
+          # 10 GB repo cache budget, and the weekly runs after it only fetch
+          # the delta - the oldest NVD entry is the one LRU evicts first.
+          # (v2 prefix: the v1 entry holds a half-downloaded database from the
+          # 2026-11-02 run and is never restored again; LRU evicts it.)
+          key: owasp-nvd-feed-v2-${{ github.run_id }}
           restore-keys: |
-            owasp-nvd-
+            owasp-nvd-feed-v2-
       - name: Scan (fail on untriaged CVSS >= 7)
         shell: bash
+        env:
+          # Passed through the environment on purpose: Maven echoes
+          # command-line properties under -X, which would leak the key into
+          # public CI logs (GHSA-qqhq-8r2c-c3f5).
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
           set -o pipefail
-          # One pass: a second full attempt would need a second multi-hour
-          # download, which cannot fit the 6h job cap when NVD throttles.
-          # dependency-check recovers from transient 524s mid-download itself.
+          # One pass: the keyed-tier pull is a few minutes, but a second full
+          # attempt still cannot fit the 6h job cap if NVD throttles hard -
+          # nvdMaxRetryCount below is the in-process resilience instead.
           if mvn -B org.owasp:dependency-check-maven:12.1.3:check \
             -DfailBuildOnCVSS=7 \
             -DossindexAnalyzerEnabled=false \
             -DossIndexWarnOnlyOnRemoteErrors=true \
             -DsuppressionFiles=dependency-check-suppressions.xml \
+            -DfailOnUnusedSuppressionRule=true \
+            -DnvdApiKeyEnvironmentVariable=NVD_API_KEY \
+            -DnvdMaxRetryCount=100 \
+            -DnvdValidForHours=168 \
             -Dformat=JSON 2>&1 | tee dependency-check-scan.log; then
             echo "scan: ok"
             exit 0
@@ -266,14 +297,15 @@ jobs:
             || true
           grep -E "identified with vulnerabilities that have a CVSS" dependency-check-scan.log | tail -20 || true
           exit 1
-      # Save the feed even when the scan fails or is cancelled after a long
-      # download: the next run then continues incrementally instead of cold.
+      # Save with the run-unique key so the entry is actually written even
+      # when the scan failed or was cancelled after a long download: the next
+      # run then continues incrementally instead of cold.
       - name: Save dependency-check data (NVD feed)
         if: ${{ always() }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository/org/owasp/dependency-check-data
-          key: owasp-nvd-feed-v1
+          key: owasp-nvd-feed-v2-${{ github.run_id }}
 
   # Supply-chain lane (spec §100/§99): every build produces CycloneDX SBOMs
   # for all modules (collected as an artifact) and a dependency hygiene report
@@ -284,17 +316,19 @@ jobs:
     name: Supply chain (SBOM + dependency hygiene)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - name: Cache Maven repository
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ~/.m2
-          key: ubuntu-latest-maven-sbom-${{ hashFiles('**/pom.xml') }}
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-sbom-jdk25-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
       - name: Generate SBOMs (CycloneDX)
         run: mvn -B clean install -DskipTests -Psbom
       - name: Collect SBOMs
@@ -304,14 +338,14 @@ jobs:
             cp "$f" "sbom-artifacts/$(echo "$f" | sed 's#^\./##; s#/#_#g')"
           done
           ls sbom-artifacts
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cyclonedx-sbom
           path: sbom-artifacts
       - name: Dependency hygiene report (findings triage, not a gate yet)
         run: mvn -B dependency:analyze -DskipTests > dependency-analyze.log 2>&1 || true
         continue-on-error: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: dependency-hygiene-report

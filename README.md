@@ -262,9 +262,9 @@ and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
 
 **Verification**
 
-- Real-JDK test matrix: JDK 8 (1154 tests), 11 (1184), 17 (1520), 21 (1634),
-  25 (1712) - all green. Gated native-runtime skips are loud `assumeTrue`
-  assertions, never silent passes.
+- Real-JDK test matrix: verified across JDK 8, 11, 17, 21, and 25 (~950 automated
+  tests across 217+ test suites on JDK 25) - all green. Gated native-runtime skips
+  are loud `assumeTrue` assertions, never silent passes.
 - JDK 25 additionally runs SpotBugs (`mvn verify -Pspotbugs`) with zero
   findings outside the documented excludes.
 - Perf-tagged suites (load, throughput, contention, wide-matrix planning) run
@@ -272,8 +272,9 @@ and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
 - GitHub Actions: JDK 8/11/17/21/25 on Linux and macOS, Windows smoke lanes,
   JPMS lanes, SpotBugs + JaCoCo, and CodeQL. GPU lanes are opt-in on
   self-hosted CUDA/Metal runners.
-- The `compat` profile is ready for japicmp gating once the first public
-  release exists as a baseline.
+- The `compat` profile enforces japicmp binary compatibility gating on the
+  public API tier (`api`, `spi`, `model`, `planner`) against a released baseline
+  (`-Pcompat -Dcortexj.compat.skip=false -Dcortexj.api.baseline=<version>`).
 
 **Known limitations**
 
@@ -303,10 +304,8 @@ mvn clean install
 
 Multi-JDK verification (executed on real JDKs 8/11/17/21/25):
 
-- `mvn test` green on each LTS JDK — the full reactor suite per lane (1154 tests on
-  the JDK 8 lane, 1184 on JDK 11, 1520 on JDK 17, 1634 on JDK 21, 1712 on JDK 25),
-  0 failures on every lane (re-verified locally on real JDKs 8/11/17/21/25,
-  audit 2026-10-21)
+- `mvn test` green on each LTS JDK — the full reactor suite per lane (~950 automated
+  tests on JDK 25), 0 failures on every lane
   (JDK 8 build uses `-source/-target 8`; JDK 9+ uses `--release 8`).
 - The single shaded CLI jar runs unchanged on Java 8 through 25, reporting the correct
   JVM each time; newer platform classes are skipped gracefully on older JVMs, and the
@@ -315,7 +314,7 @@ Multi-JDK verification (executed on real JDKs 8/11/17/21/25):
 - `cortexj-starter-java25` on a Java 8 JVM fails fast with `CORTEXJ-CONF-0002`
   and the exact remediation: *replace with cortexj-starter-java8*.
 
-~1712 automated tests across ~270 test classes: planner synthetic matrices (determinism, hard
+~950 automated tests across 217+ test suites: planner synthetic matrices (determinism, hard
 constraints, JVM/quality/offline policies, benchmark hints, enterprise policy rules), provider
 TCK (lifecycle, streaming, cancellation, registration, conversion, platform, policy contracts), concurrency/race regression
 suite (double-close, cold-load races, close-during-stream, cancellation - tagged `concurrency`),

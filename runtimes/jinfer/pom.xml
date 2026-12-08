@@ -52,7 +52,7 @@
         <configuration>
           <!-- JInfer run flags, see jinfer README: incubator Vector API
                plus native access for its FFM-mapped weights -->
-          <argLine>--add-modules jdk.incubator.vector,jdk.httpserver --enable-native-access=ALL-UNNAMED</argLine>
+          <argLine>@{argLine} --add-modules jdk.incubator.vector,jdk.httpserver --enable-native-access=ALL-UNNAMED</argLine>
         </configuration>
       </plugin>
     </plugins>

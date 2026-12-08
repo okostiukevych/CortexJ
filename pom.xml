@@ -56,10 +56,11 @@
         <cortexj.api.baseline>none</cortexj.api.baseline>
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <!-- audit 2026-10-07 (#148): compat scope covers api+spi+model+
-             planner - each module overrides this with its own artifact id
-             so -Pcompat compares like with like -->
-        <cortexj.compat.artifact>cortexj-api</cortexj.compat.artifact>
+             planner - default to each module's own artifactId so -Pcompat
+             always compares like with like -->
+        <cortexj.compat.artifact>${project.artifactId}</cortexj.compat.artifact>
         <surefire.excludedGroups>perf</surefire.excludedGroups>
+        <argLine></argLine>
 
         <jackson.version>2.22.4</jackson.version>
         <junit.version>5.14.4</junit.version>
@@ -77,6 +78,10 @@
     <central-publishing-plugin.version>0.12.0</central-publishing-plugin.version>
     <netty.bom.version>4.1.139.Final</netty.bom.version>
     <jetty.bom.version>9.4.58.v20250814</jetty.bom.version>
+    <!-- jline 3.x patch line: 3.30.14 is the first release that fixes
+         CVE-2026-56740 / CVE-2026-56741 (7.5). One property for the whole
+         family - see the dependencyManagement block below. -->
+    <jline.version>3.30.14</jline.version>
         <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
   </properties>
 
@@ -284,16 +289,42 @@
     <build>
       <plugins>
         <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.6.1</version>
+          <executions>
+            <execution>
+              <id>copy-compat-baseline</id>
+              <phase>verify</phase>
+              <goals>
+                <goal>copy</goal>
+              </goals>
+              <configuration>
+                <skip>${cortexj.compat.skip}</skip>
+                <artifactItems>
+                  <artifactItem>
+                    <groupId>io.cortexj</groupId>
+                    <artifactId>${cortexj.compat.artifact}</artifactId>
+                    <version>${cortexj.api.baseline}</version>
+                    <type>jar</type>
+                    <overWrite>true</overWrite>
+                    <outputDirectory>${project.build.directory}/japicmp-baseline</outputDirectory>
+                    <destFileName>baseline.jar</destFileName>
+                  </artifactItem>
+                </artifactItems>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
           <groupId>com.github.siom79.japicmp</groupId>
           <artifactId>japicmp-maven-plugin</artifactId>
           <version>0.23.1</version>
           <configuration>
             <oldVersion>
-              <dependency>
-                <groupId>io.cortexj</groupId>
-                <artifactId>${cortexj.compat.artifact}</artifactId>
-                <version>${cortexj.api.baseline}</version>
-              </dependency>
+              <file>
+                <path>${project.build.directory}/japicmp-baseline/baseline.jar</path>
+              </file>
             </oldVersion>
             <newVersion>
               <file>
@@ -302,6 +333,7 @@
             </newVersion>
             <parameter>
               <onlyBinaryIncompatible>true</onlyBinaryIncompatible>
+              <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
               <excludes>
                 <exclude>io.cortexj.*.internal</exclude>
               </excludes>
@@ -384,7 +416,7 @@
         <plugin>
           <groupId>org.jacoco</groupId>
           <artifactId>jacoco-maven-plugin</artifactId>
-          <version>0.8.12</version>
+          <version>0.8.14</version>
           <executions>
             <execution>
               <id>prepare-agent</id>
@@ -410,8 +442,8 @@
        bundle to the Central portal. Normal builds are unaffected.
        Prerequisites: OSSRH account with the io.cortexj namespace verified,
        a GPG key published to a keyserver, and server credentials in
-       ~/.m2/settings.xml under the id 'central':
-         <server><id>central</id><username>TOKEN-USER</username>
+       ~/.m2/settings.xml under the id 'cortexj-central':
+         <server><id>cortexj-central</id><username>TOKEN-USER</username>
                  <password>TOKEN</password></server>
        Full procedure: docs/releasing.md -->
   <profile>
@@ -576,27 +608,58 @@
         <version>3.2.4</version>
       </dependency>
       <dependency>
-        <groupId>tools.jackson.core</groupId>
-        <artifactId>jackson-annotations</artifactId>
-        <version>3.2.4</version>
-      </dependency>
-      <dependency>
         <groupId>com.ibm.icu</groupId>
         <artifactId>icu4j</artifactId>
         <version>79.1</version>
       </dependency>
-      <dependency>
-        <groupId>org.jline</groupId>
-        <artifactId>jline-style</artifactId>
-        <version>3.30.14</version>
-      </dependency>
-      <!-- Supply chain (post-1.0.2 weekly CVE lane): hadoop-yarn-client pulls
-           org.jline:jline 3.9.0 (CVE-2026-56740/56741, 7.5). The patched
-           release is 3.30.14 (earlier 3.29.0 still matches the ranges). -->
+      <!-- Supply chain (weekly CVE lane, round 2): the first triage round
+           pinned only org.jline:jline and jline-style - but jline is not one
+           artifact. tribuo and hadoop-yarn-client declare jline-terminal /
+           jline-reader / jline-builtins / jline-native / jline-terminal-jansi
+           directly at 3.27.1, and a directly declared version wins over a
+           transitively managed one, so CVE-2026-56740 (Telnet NEW-ENVIRON
+           unbounded env vars) and CVE-2026-56741 (Telnet NAWS geometry DoS)
+           kept riding the data-tribuo classpath on the sub-artifacts. The
+           whole family is pinned to the patched 3.30.14 line now. -->
       <dependency>
         <groupId>org.jline</groupId>
         <artifactId>jline</artifactId>
-        <version>3.30.14</version>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-style</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-terminal</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-reader</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-builtins</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-native</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-terminal-jni</artifactId>
+        <version>${jline.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jline</groupId>
+        <artifactId>jline-terminal-jansi</artifactId>
+        <version>${jline.version}</version>
       </dependency>
       <!-- Supply chain (post-1.0.2 weekly CVE lane): jetty arrives transitively
            via hadoop-client (data-parquet). The 9.4 line is EOL: 9.4.58.v20250814
@@ -617,6 +680,13 @@
         <groupId>io.netty</groupId>
         <artifactId>netty-bom</artifactId>
         <version>${netty.bom.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -718,6 +788,10 @@
                   <version>[8,)</version>
                   <message>CortexJ requires JDK 8+ to build. The base module set targets Java 8; LTS platform modules (java11/17/21/25) activate automatically on newer JDKs.</message>
                 </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.6.3,)</version>
+                  <message>CortexJ requires Maven 3.6.3+ to build.</message>
+                </requireMavenVersion>
               </rules>
             </configuration>
           </execution>

@@ -72,7 +72,7 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <!-- Arrow memory requires reflective access to java.nio buffers -->
-          <argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+          <argLine>@{argLine} --add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
         </configuration>
       </plugin>
     </plugins>

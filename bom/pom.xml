@@ -4,15 +4,37 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <parent>
-    <groupId>io.cortexj</groupId>
-    <artifactId>cortexj-parent</artifactId>
-    <version>1.0.2</version>
-  </parent>
-
+  <groupId>io.cortexj</groupId>
   <artifactId>cortexj-bom</artifactId>
+  <version>1.0.2</version>
   <packaging>pom</packaging>
   <name>CortexJ BOM</name>
+  <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
+  <url>https://github.com/okostiukevych/CortexJ</url>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <scm>
+    <connection>scm:git:https://github.com/okostiukevych/CortexJ.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/okostiukevych/CortexJ.git</developerConnection>
+    <url>https://github.com/okostiukevych/CortexJ</url>
+  </scm>
+
+  <developers>
+    <developer>
+      <id>okostiukevych</id>
+      <name>okostiukevych</name>
+      <url>https://github.com/okostiukevych</url>
+      <organization>CortexJ</organization>
+      <organizationUrl>https://github.com/okostiukevych/CortexJ</organizationUrl>
+    </developer>
+  </developers>
 
   <dependencyManagement>
     <dependencies>
@@ -35,9 +57,12 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-lab-api</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-notebook</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-api</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-data</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-peft</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl-models</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-remote</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-multinode</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-experiments</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-api</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-cpu</artifactId><version>${project.version}</version></dependency>
@@ -90,6 +115,7 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java17</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java21</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java25</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-boot-starter</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tck</artifactId><version>${project.version}</version></dependency>
     </dependencies>
   </dependencyManagement>

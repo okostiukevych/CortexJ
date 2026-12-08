@@ -6,7 +6,7 @@
 | ------- | ------------------ |
 | 1.0.x   | :white_check_mark: |
 
-The 1.0 line is in release-candidate stage. Security reports are handled
+The 1.0.x line is actively maintained. Security reports are handled
 with production seriousness on all supported lines.
 
 ## Reporting a Vulnerability

@@ -113,14 +113,7 @@
        (identity semantics for an enum-like value type). -->
   <Match>
     <Bug pattern="EQ_COMPARETO_USE_OBJECT_EQUALS"/>
-  </Match>
-
-  <!-- ModelArtifact.Abstract is the SPI base for anonymous artifact holders;
-       its constructor throws on invalid input by design and no finalizers
-       exist anywhere in the codebase, so the finalizer-attack vector does not
-       apply. -->
-  <Match>
-    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    <Class name="io.cortexj.model.Quantization"/>
   </Match>
 
   <!-- DefaultModelHandle's guarded regions (execute/generate/stream/embed/close)
@@ -140,42 +133,6 @@
   <Match>
     <Bug pattern="REC_CATCH_EXCEPTION"/>
     <Class name="io.cortexj.runtime.llamacpp.LlamaServerModel$LlamaServerTokenStream"/>
-  </Match>
-
-  <!-- GgufDocument is an internal mutable container shared by the GGUF
-       readers and writers (io.cortexj.convert.gguf.internal, not public API);
-       its public primitive fields are the container's contract for the
-       converter pipeline. -->
-  <Match>
-    <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
-    <Class name="io.cortexj.convert.gguf.internal.GgufDocument"/>
-  </Match>
-
-  <!-- HardwareProbe checks for the Metal framework at its fixed macOS
-       system location - the absolute path IS the probe. -->
-  <Match>
-    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
-    <Class name="io.cortexj.hardware.internal.HardwareProbe"/>
-  </Match>
-
-  <!-- Value-type constructors that validate and throw (ModelArtifact.Abstract
-       rejects negative sizes; LibTorchBackend rejects a missing native
-       engine at construction) - a half-constructed instance never escapes
-       because the exception aborts the assignment. -->
-  <Match>
-    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
-    <Or>
-      <Class name="io.cortexj.model.ModelArtifact$Abstract"/>
-      <Class name="io.cortexj.tensor.libtorch.LibTorchBackend"/>
-    </Or>
-  </Match>
-
-  <!-- HardwareProbe.detectMetal checks the macOS system framework path by
-       design: /System/Library/Frameworks/Metal.framework is the documented
-       probe location for Metal detection. -->
-  <Match>
-    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
-    <Class name="io.cortexj.hardware.internal.HardwareProbe"/>
   </Match>
 
   <!-- CacheStorage.put's fallback ladder retries the atomic replace with a

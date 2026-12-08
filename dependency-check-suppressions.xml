@@ -20,7 +20,7 @@
       (no python, no download_model path), and Java consumers never invoke the
       affected code. Suppressed per dependency + CVE; review 2027-01-25.
     -->
-    <suppress>
+    <suppress until="2027-01-25Z">
         <notes>False positive: Python onnx CLI CVE matched our JVM onnx runtime by CPE name</notes>
         <packageUrl regex="true">^pkg:maven/io\.cortexj/cortexj-runtime-onnx@.*$</packageUrl>
         <cve>CVE-2024-7776</cve>
@@ -35,7 +35,7 @@
       reaches protobuf parsing on the data path). Upstream tracking:
       org.tribuo protobuf 4 migration. Review 2027-01-25.
     -->
-    <suppress>
+    <suppress until="2027-01-25Z">
         <notes>Tribuo 4.3.2 (latest) pins protobuf-java 3.25.6 (no fixed 3.x); internal-only parsing surface</notes>
         <packageUrl regex="true">^pkg:maven/com\.google\.protobuf/protobuf-java@3\.25\.6$</packageUrl>
         <cve>CVE-2026-0994</cve>
@@ -52,10 +52,37 @@
       in-memory, W3C-bounded implementation. Suppressed across the
       io.opentelemetry group for this CVE; review 2027-01-27.
     -->
-    <suppress>
+    <suppress until="2027-01-27Z">
         <notes>False positive: OpenTelemetry JS-client DoS matched the Java opentelemetry-api jar by CPE name collision</notes>
         <packageUrl regex="true">^pkg:maven/io\.opentelemetry/.*$</packageUrl>
         <cve>CVE-2026-54285</cve>
+    </suppress>
+
+    <!--
+      FALSE POSITIVE (verified 2026-11-11): CVE-2026-25087 (CVSS 7.0) and
+      CVE-2026-111497 (CVSS 9.2 v4 / 9.8 v3, "Brotli2Shell") both live in the
+      Arrow **C++** implementation: the first is a use-after-free in the C++
+      IPC file reader when pre-buffering is enabled (off by default), the
+      second an out-of-bounds write in the Brotli C decoder bundled into Arrow
+      C++ builds. NVD attributes both to the product `apache:arrow` over a
+      version range reaching 26.0.0, so the CPE matches EVERY Arrow artifact
+      by product name - including the pure-Java ones this project consumes.
+      Verified: arrow-vector-19.0.0.jar contains no native code (.so/.dll/
+      .dylib) and no Brotli classes; its dependency set is arrow-format,
+      arrow-memory-core, jackson, flatbuffers-java, slf4j, commons-codec. Arrow
+      Java implements IPC and compression itself in Java.
+      Remediation on the Java line is unavailable: apache/arrow-java's latest
+      GA release on Maven Central is 19.0.0 (data-arrow already targets JDK 17,
+      so there is no JDK-8 blocker — only the absence of a newer GA release).
+      The published 23.0.1 / 26.0.1 fixes belong to the C++/Python/R train only.
+      Re-review on the first Arrow Java GA release that carries updated CPE/version
+      metadata; review 2027-02-09.
+    -->
+    <suppress until="2027-02-09Z">
+        <notes>False positive: Arrow C++ CVEs (Brotli decoder, IPC pre-buffering UAF) matched the pure-Java arrow artifacts by product CPE name; no fixed Java line exists</notes>
+        <packageUrl regex="true">^pkg:maven/org\.apache\.arrow/.*$</packageUrl>
+        <cve>CVE-2026-25087</cve>
+        <cve>CVE-2026-111497</cve>
     </suppress>
 
 </suppressions>
