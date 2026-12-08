@@ -1,6 +1,6 @@
-# Full verification matrix: five LTS lines on Linux and macOS, Windows smoke
-# lanes, JPMS descriptors, static analysis + coverage, and CPU runtime probes.
-# GPU lanes stay opt-in on self-hosted runners (GPU_RUNNERS_ENABLED).
+# Full verification matrix: five LTS lines on Linux, oldest+latest LTS on
+# macOS and Windows, JPMS descriptors, static analysis + coverage, and CPU
+# runtime probes. GPU lanes stay opt-in on self-hosted runners (GPU_RUNNERS_ENABLED).
 
 name: CI
 
@@ -56,15 +56,13 @@ jobs:
     name: JDK ${{ matrix.java }} on macos-latest
     strategy:
       fail-fast: false
-      # Hosted macOS arm64 runners have tight concurrency caps; limiting to 2
-      # prevents 15-minute "job was not acquired by Runner" queue timeouts.
+      # Hosted macOS arm64 runners have tight queue/concurrency limits; test
+      # oldest (8) and newest (25) LTS like Windows so both fit in a single
+      # wave while Linux exercises all five LTS lines (8/11/17/21/25).
       max-parallel: 2
       matrix:
         include:
           - { java: '8', distribution: zulu }
-          - { java: '11' }
-          - { java: '17' }
-          - { java: '21' }
           - { java: '25' }
     runs-on: macos-latest
     steps:
