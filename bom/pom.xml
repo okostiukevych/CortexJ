@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-bom</artifactId>
-  <version>1.0.2</version>
+  <version>1.0.3</version>
   <packaging>pom</packaging>
   <name>CortexJ BOM</name>
   <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
@@ -119,4 +119,18 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tck</artifactId><version>${project.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
+  <profiles>
+    <profile>
+      <id>pages</id>
+      <properties>
+        <cortexj.pages.repo>${maven.multiModuleProjectDirectory}/target/pages-repo</cortexj.pages.repo>
+      </properties>
+      <distributionManagement>
+        <repository>
+          <id>cortexj-pages</id>
+          <url>file://${cortexj.pages.repo}</url>
+        </repository>
+      </distributionManagement>
+    </profile>
+  </profiles>
 </project>
