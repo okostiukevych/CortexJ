@@ -187,14 +187,19 @@ public final class GgufFloatConverter implements ModelConverter {
                     }
                     int targetType = targetType(tensor, direction);
                     long declaredSize = tensor.byteSize();
+                    long writtenSize;
                     if (targetType == tensor.type) {
                         copyExactly(reader, writer, declaredSize, buffer);
+                        writtenSize = declaredSize;
                     } else if (tensor.type == GgufDocument.TENSOR_F32
                             && targetType == GgufDocument.TENSOR_F16) {
                         convertFloats(reader, writer, tensor.elementCount(), true);
+                        writtenSize = Math.multiplyExact(tensor.elementCount(), 2L);
                     } else {
                         convertFloats(reader, writer, tensor.elementCount(), false);
+                        writtenSize = Math.multiplyExact(tensor.elementCount(), 4L);
                     }
+                    GgufDocument.writePadding(writer, writtenSize);
                     currentDataPos += declaredSize;
                 }
                 writer.flush();

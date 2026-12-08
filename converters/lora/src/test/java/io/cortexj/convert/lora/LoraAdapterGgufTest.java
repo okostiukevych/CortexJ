@@ -95,15 +95,19 @@ class LoraAdapterGgufTest {
         // B bytes are out x rank row-major -> [rank, out]
         assertEquals(2L, b.dimensions[0]);
         assertEquals(3L, b.dimensions[1]);
-        // byte layout is the HF row-major A then B, verbatim; the first
-        // tensor's data starts exactly at dataStartOffset (writeHeader aligns
-        // each tensor to 64, and A is written first)
+        // Each tensor is 64-byte aligned in the data section; verify A and B
+        // verbatim at their respective aligned offsets.
         byte[] all = Files.readAllBytes(output);
-        byte[] expected = f32(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f,
-                9f, 10f, 11f, 12f, 13f, 14f);
-        byte[] payload = new byte[expected.length];
-        System.arraycopy(all, (int) doc.dataStartOffset, payload, 0, expected.length);
-        assertArrayEquals(expected, payload, "A then B must be verbatim F32 LE");
+        assertEquals(0L, a.offset % GgufDocument.DATA_ALIGNMENT);
+        assertEquals(0L, b.offset % GgufDocument.DATA_ALIGNMENT);
+        byte[] expectedA = f32(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f);
+        byte[] expectedB = f32(9f, 10f, 11f, 12f, 13f, 14f);
+        byte[] actualA = new byte[expectedA.length];
+        byte[] actualB = new byte[expectedB.length];
+        System.arraycopy(all, (int) (doc.dataStartOffset + a.offset), actualA, 0, expectedA.length);
+        System.arraycopy(all, (int) (doc.dataStartOffset + b.offset), actualB, 0, expectedB.length);
+        assertArrayEquals(expectedA, actualA, "A must be verbatim F32 LE at aligned offset");
+        assertArrayEquals(expectedB, actualB, "B must be verbatim F32 LE at aligned offset");
     }
 
     @Test

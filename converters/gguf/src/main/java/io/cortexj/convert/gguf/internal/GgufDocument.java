@@ -105,19 +105,15 @@ public final class GgufDocument {
             switch (type) {
                 case TENSOR_F32:
                 case TENSOR_I32:
-                case 18:
                     return Math.multiplyExact(elementCount(), 4L);
                 case TENSOR_F16:
                 case TENSOR_BF16:
                 case TENSOR_I16:
-                case 17:
                     return Math.multiplyExact(elementCount(), 2L);
                 case TENSOR_I64:
                 case TENSOR_F64:
-                case 19:
                     return Math.multiplyExact(elementCount(), 8L);
                 case TENSOR_I8:
-                case 16:
                 default:
                     return elementCount();
             }
@@ -138,8 +134,22 @@ public final class GgufDocument {
      * {@code general.alignment}, so any reader honoring the declaration
      * (including ours, defaulting to the 32-bit file-format default) lands right.</p>
      */
+    public static final long DATA_ALIGNMENT = 64L;
+
+    public static long alignOffset(long offset) {
+        long rem = offset % DATA_ALIGNMENT;
+        return rem == 0L ? offset : offset + (DATA_ALIGNMENT - rem);
+    }
+
+    public static void writePadding(GgufBinaryWriter writer, long bytesWritten) throws IOException {
+        long pad = (DATA_ALIGNMENT - (bytesWritten % DATA_ALIGNMENT)) % DATA_ALIGNMENT;
+        if (pad > 0L) {
+            writer.write(new byte[(int) pad]);
+        }
+    }
+
     public long writeHeader(GgufBinaryWriter writer) throws IOException {
-        upsert("general.alignment", 4, 64);
+        upsert("general.alignment", 4, (int) DATA_ALIGNMENT);
         writer.writeUInt32(GGUF_MAGIC);
         writer.writeUInt32(version);
         writer.writeInt64(tensors.size());
@@ -158,10 +168,10 @@ public final class GgufDocument {
             }
             writer.writeUInt32(tensor.type);
             writer.writeInt64(offset);
-            offset += tensor.byteSize();
+            offset = alignOffset(offset + tensor.byteSize());
         }
         long header = headerSize(this);
-        long padding = (64L - (header % 64L)) % 64L;
+        long padding = (DATA_ALIGNMENT - (header % DATA_ALIGNMENT)) % DATA_ALIGNMENT;
         writer.write(new byte[(int) padding]);
         return header + padding;
     }

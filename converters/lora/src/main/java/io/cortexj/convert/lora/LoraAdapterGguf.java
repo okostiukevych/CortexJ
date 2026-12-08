@@ -47,7 +47,7 @@ public final class LoraAdapterGguf {
         GGUF_TENSORS.put("q_proj", "attn_q");
         GGUF_TENSORS.put("k_proj", "attn_k");
         GGUF_TENSORS.put("v_proj", "attn_v");
-        GGUF_TENSORS.put("o_proj", "attn_o");
+        GGUF_TENSORS.put("o_proj", "attn_output");
         GGUF_TENSORS.put("gate_proj", "ffn_gate");
         GGUF_TENSORS.put("up_proj", "ffn_up");
         GGUF_TENSORS.put("down_proj", "ffn_down");
@@ -229,7 +229,9 @@ public final class LoraAdapterGguf {
                 GgufBinaryWriter writer = new GgufBinaryWriter(stream);
                 doc.writeHeader(writer);
                 for (GgufDocument.TensorInfo tensor : doc.tensors) {
-                    writer.write(payload.get(tensor.name));
+                    byte[] bytes = payload.get(tensor.name);
+                    writer.write(bytes);
+                    GgufDocument.writePadding(writer, bytes.length);
                 }
                 writer.flush();
             }

@@ -99,16 +99,26 @@ class SafetensorsToGgufConverterTest {
         assertEquals("weights", document.tensors.get(0).name);
         assertEquals(GgufDocument.TENSOR_F32, document.tensors.get(0).type);
         assertEquals("head_count", document.tensors.get(1).name);
-        assertEquals(17, document.tensors.get(1).type); // GGUF I16
+        assertEquals(GgufDocument.TENSOR_I16, document.tensors.get(1).type); // GGUF I16 (25)
         assertEquals("sha256:" + sha256(output),
                 result.provenance().get("outputChecksum"));
         assertEquals("true", result.provenance().get("configDerived"));
 
-        // tensor data must be byte-identical to the source payload
+        // tensor data must be byte-identical to the source payload at each
+        // 64-byte aligned GGUF tensor offset
         byte[] sourcePayload = payloadAfterHeader(source,
                 8 + headerJsonLength(source));
         byte[] outputPayload = payloadAfterHeader(output, (int) document.dataStartOffset);
-        assertArrayEquals(sourcePayload, outputPayload);
+        assertEquals(0L, document.tensors.get(0).offset % GgufDocument.DATA_ALIGNMENT);
+        assertEquals(0L, document.tensors.get(1).offset % GgufDocument.DATA_ALIGNMENT);
+        int size0 = (int) document.tensors.get(0).byteSize();
+        int size1 = (int) document.tensors.get(1).byteSize();
+        byte[] outTensor0 = java.util.Arrays.copyOfRange(outputPayload,
+                (int) document.tensors.get(0).offset, (int) document.tensors.get(0).offset + size0);
+        byte[] outTensor1 = java.util.Arrays.copyOfRange(outputPayload,
+                (int) document.tensors.get(1).offset, (int) document.tensors.get(1).offset + size1);
+        assertArrayEquals(java.util.Arrays.copyOfRange(sourcePayload, 0, size0), outTensor0);
+        assertArrayEquals(java.util.Arrays.copyOfRange(sourcePayload, size0, size0 + size1), outTensor1);
     }
 
     @Test

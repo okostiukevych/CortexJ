@@ -29,40 +29,49 @@ class GgufDequantTest {
 
     @Test
     void q40BlockDequantizesExactly() throws Exception {
-        // scale 0.25 (fp16 0x3400), byte 0x7F: low nibble 15, high nibble 7
+        // GGML Q4_0 split-half layout: scale 0.25 (fp16 0x3400),
+        // qs[0] = 0x7F -> low nibble 15 at values[0], high nibble 7 at values[16].
         byte[] block = new byte[18];
         block[0] = 0x00;
         block[1] = 0x34;
         block[2] = (byte) 0x7F;
         float[] values = GgufDequant.dequantize(GgufDequant.TENSOR_Q4_0, block, 32);
         assertEquals((15 - 8) * 0.25f, values[0], 1e-6);
-        assertEquals((7 - 8) * 0.25f, values[1], 1e-6);
+        assertEquals((0 - 8) * 0.25f, values[1], 1e-6);
+        assertEquals((7 - 8) * 0.25f, values[16], 1e-6);
     }
 
     @Test
     void q41UsesMinInsteadOfOffset() throws Exception {
-        // d=0.5 (0x3800), m=0.25 (0x3400), nibbles 2,0
+        // GGML Q4_1 split-half layout: d=0.5 (0x3800), m=0.25 (0x3400),
+        // qs[0] = 0x52 -> low nibble 2 at values[0], high nibble 5 at values[16].
         byte[] block = new byte[20];
         block[0] = 0x00;
         block[1] = 0x38;
         block[2] = 0x00;
         block[3] = 0x34;
-        block[4] = 0x02;
+        block[4] = 0x52;
         float[] values = GgufDequant.dequantize(GgufDequant.TENSOR_Q4_1, block, 32);
         assertEquals(2 * 0.5f + 0.25f, values[0], 1e-6);
         assertEquals(0.25f, values[1], 1e-6);
+        assertEquals(5 * 0.5f + 0.25f, values[16], 1e-6);
     }
 
     @Test
     void q50HighBitExtendsNibble() throws Exception {
-        // d=1.0 (0x3C00), qh all zero, nibbles 15,0
+        // GGML Q5_0 split-half layout: d=1.0 (0x3C00),
+        // qh bit 0 = 1 (values[0]), qh bit 16 = 1 (values[16]),
+        // qs[0] = 0x3F -> low nibble 15 at values[0], high nibble 3 at values[16].
         byte[] block = new byte[22];
         block[0] = 0x00;
         block[1] = 0x3C;
-        block[6] = (byte) 0x0F;
+        block[2] = 0x01; // qh bit 0
+        block[4] = 0x01; // qh bit 16
+        block[6] = (byte) 0x3F;
         float[] values = GgufDequant.dequantize(GgufDequant.TENSOR_Q5_0, block, 32);
-        assertEquals(15.0f - 16.0f, values[0], 1e-6);
+        assertEquals((16 + 15) - 16.0f, values[0], 1e-6);
         assertEquals(0.0f - 16.0f, values[1], 1e-6);
+        assertEquals((16 + 3) - 16.0f, values[16], 1e-6);
     }
 
     @Test

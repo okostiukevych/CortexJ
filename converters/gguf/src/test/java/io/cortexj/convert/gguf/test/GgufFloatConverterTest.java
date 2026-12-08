@@ -66,10 +66,12 @@ class GgufFloatConverterTest {
             for (float value : F32_VALUES) {
                 writer.writeFloat32(value);
             }
+            GgufDocument.writePadding(writer, F32_VALUES.length * 4L);
             for (float value : F16_VALUES) {
                 short half = Float16.toHalf(value);
                 writer.write(new byte[]{(byte) half, (byte) (half >> 8)});
             }
+            GgufDocument.writePadding(writer, F16_VALUES.length * 2L);
             writer.flush();
         }
         return file;
@@ -85,7 +87,13 @@ class GgufFloatConverterTest {
                 document.find("llama.attention.head_count").value).values.size());
         assertEquals(GgufDocument.TENSOR_F32, document.tensors.get(0).type);
         assertEquals(GgufDocument.TENSOR_F16, document.tensors.get(1).type);
-        assertEquals(F32_VALUES.length * 4L + F16_VALUES.length * 2L,
+        for (GgufDocument.TensorInfo t : document.tensors) {
+            assertEquals(0L, t.offset % GgufDocument.DATA_ALIGNMENT,
+                    "tensor offset must be 64-byte aligned: " + t.name);
+        }
+        long expectedDataBytes = GgufDocument.alignOffset(F32_VALUES.length * 4L)
+                + GgufDocument.alignOffset(F16_VALUES.length * 2L);
+        assertEquals(expectedDataBytes,
                 Files.size(tempDir.resolve("source.gguf")) - document.dataStartOffset);
     }
 
@@ -307,13 +315,17 @@ class GgufFloatConverterTest {
             for (float value : first) {
                 writer.writeFloat32(value);
             }
+            GgufDocument.writePadding(writer, first.length * 4L);
             writer.write(q4k);
+            GgufDocument.writePadding(writer, q4k.length);
             for (float value : last) {
                 writer.writeFloat32(value);
             }
+            GgufDocument.writePadding(writer, last.length * 4L);
             for (float value : norm) {
                 writer.writeFloat32(value);
             }
+            GgufDocument.writePadding(writer, norm.length * 4L);
             writer.flush();
         }
 

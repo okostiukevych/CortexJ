@@ -37,14 +37,18 @@ class LoraMergeTest {
         try (OutputStream stream = Files.newOutputStream(file)) {
             GgufBinaryWriter writer = new GgufBinaryWriter(stream);
             document.writeHeader(writer);
-            ByteBuffer buffer = ByteBuffer.allocate(20 * 4).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer first = ByteBuffer.allocate(weights.length * 4).order(ByteOrder.LITTLE_ENDIAN);
             for (float value : weights) {
-                buffer.putFloat(value);
+                first.putFloat(value);
             }
+            writer.write(first.array());
+            GgufDocument.writePadding(writer, weights.length * 4L);
+            ByteBuffer second = ByteBuffer.allocate(2 * 4).order(ByteOrder.LITTLE_ENDIAN);
             for (float value : new float[]{9.0f, 9.0f}) {
-                buffer.putFloat(value);
+                second.putFloat(value);
             }
-            writer.write(buffer.array());
+            writer.write(second.array());
+            GgufDocument.writePadding(writer, 2 * 4L);
         }
         return file;
     }

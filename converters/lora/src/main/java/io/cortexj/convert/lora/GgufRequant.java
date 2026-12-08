@@ -99,15 +99,20 @@ public final class GgufRequant {
             int scaleBits = floatToFp16(scale);
             data[b * 18] = (byte) (scaleBits & 0xFF);
             data[b * 18 + 1] = (byte) ((scaleBits >> 8) & 0xFF);
-            for (int i = 0; i < 32 && b * 32 + i < values.length; i++) {
-                int quantized = Math.round(values[b * 32 + i] / scale) + 8;
-                quantized = Math.max(0, Math.min(15, quantized));
-                int at = b * 18 + 2 + i / 2;
-                if (i % 2 == 0) {
-                    data[at] = (byte) ((data[at] & 0xF0) | (quantized & 0xF));
-                } else {
-                    data[at] = (byte) ((data[at] & 0x0F) | ((quantized & 0xF) << 4));
+            // GGML Q4_0 split-half layout: elements 0..15 in low nibbles,
+            // elements 16..31 in high nibbles of qs[0..15].
+            for (int j = 0; j < 16; j++) {
+                int lowIdx = b * 32 + j;
+                int lowQ = 8;
+                if (lowIdx < values.length) {
+                    lowQ = Math.max(0, Math.min(15, Math.round(values[lowIdx] / scale) + 8));
                 }
+                int highIdx = b * 32 + j + 16;
+                int highQ = 8;
+                if (highIdx < values.length) {
+                    highQ = Math.max(0, Math.min(15, Math.round(values[highIdx] / scale) + 8));
+                }
+                data[b * 18 + 2 + j] = (byte) ((lowQ & 0xF) | ((highQ & 0xF) << 4));
             }
         }
         return data;

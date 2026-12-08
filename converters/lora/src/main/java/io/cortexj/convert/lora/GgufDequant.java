@@ -190,9 +190,20 @@ public final class GgufDequant {
                     ? fp16ToFloat((data[base + 2] & 0xFF) | ((data[base + 3] & 0xFF) << 8))
                     : 0;
             int quants = withMin ? base + 4 : base + 2;
-            for (int i = 0; i < 32 && b * 32 + i < elements; i++) {
-                int nibble = (data[quants + i / 2] >> (4 * (i % 2))) & 0xF;
-                values[b * 32 + i] = withMin ? nibble * scale + min : (nibble - 8) * scale;
+            // GGML Q4_0/Q4_1 split-half layout: low nibbles of qs[0..15] are
+            // elements 0..15, high nibbles of qs[0..15] are elements 16..31.
+            for (int j = 0; j < 16; j++) {
+                int packed = data[quants + j] & 0xFF;
+                int lowIdx = b * 32 + j;
+                if (lowIdx < elements) {
+                    int lowNibble = packed & 0xF;
+                    values[lowIdx] = withMin ? lowNibble * scale + min : (lowNibble - 8) * scale;
+                }
+                int highIdx = b * 32 + j + 16;
+                if (highIdx < elements) {
+                    int highNibble = (packed >>> 4) & 0xF;
+                    values[highIdx] = withMin ? highNibble * scale + min : (highNibble - 8) * scale;
+                }
             }
         }
         return values;
@@ -216,13 +227,26 @@ public final class GgufDequant {
             }
             int highOffset = cursor;
             int lowOffset = cursor + 4;
-            for (int i = 0; i < 32 && b * 32 + i < elements; i++) {
-                int high = (data[highOffset + i / 8] >> (i % 8)) & 1;
-                int nibble = (data[lowOffset + i / 2] >> (4 * (i % 2))) & 0xF;
-                int quantized = (high << 4) | nibble;
-                values[b * 32 + i] = withMin
-                        ? quantized * scale + min
-                        : (quantized - 16) * scale;
+            int qh = (data[highOffset] & 0xFF)
+                    | ((data[highOffset + 1] & 0xFF) << 8)
+                    | ((data[highOffset + 2] & 0xFF) << 16)
+                    | ((data[highOffset + 3] & 0xFF) << 24);
+            // GGML Q5_0/Q5_1 split-half layout: low nibbles + qh bits 0..15 are
+            // elements 0..15; high nibbles + qh bits 16..31 are elements 16..31.
+            for (int j = 0; j < 16; j++) {
+                int packed = data[lowOffset + j] & 0xFF;
+                int lowIdx = b * 32 + j;
+                if (lowIdx < elements) {
+                    int highBit0 = (qh >>> j) & 1;
+                    int q0 = (highBit0 << 4) | (packed & 0xF);
+                    values[lowIdx] = withMin ? q0 * scale + min : (q0 - 16) * scale;
+                }
+                int highIdx = b * 32 + j + 16;
+                if (highIdx < elements) {
+                    int highBit1 = (qh >>> (j + 16)) & 1;
+                    int q1 = (highBit1 << 4) | ((packed >>> 4) & 0xF);
+                    values[highIdx] = withMin ? q1 * scale + min : (q1 - 16) * scale;
+                }
             }
         }
         return values;

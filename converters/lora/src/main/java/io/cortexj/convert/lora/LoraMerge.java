@@ -182,6 +182,12 @@ public final class LoraMerge {
                         GgufDequant.typeName(tensor.type) + "->"
                                 + GgufDequant.typeName(produced.type));
             }
+            for (Mapping mapping : request.mappings()) {
+                if (!mergedTensors.contains(mapping.ggufTensor())) {
+                    throw new IOException("adapter mapping targets tensor '"
+                            + mapping.ggufTensor() + "' which does not exist in base model");
+                }
+            }
 
             // adapter provenance: every adapter checksummed
             for (Mapping mapping : request.mappings()) {
@@ -201,13 +207,17 @@ public final class LoraMerge {
                 for (int i = 0; i < merged.tensors.size(); i++) {
                     GgufDocument.TensorInfo tensor = merged.tensors.get(i);
                     byte[] modified = newData.get(tensor.name);
+                    long written;
                     if (modified != null) {
                         writer.write(modified);
+                        written = modified.length;
                     } else {
                         GgufDocument.TensorInfo baseTensor = base.tensors.get(i);
+                        written = trueSizes.get(tensor.name);
                         streamBytes(channel, base.dataStartOffset + baseTensor.offset,
-                                trueSizes.get(tensor.name), writer);
+                                written, writer);
                     }
+                    GgufDocument.writePadding(writer, written);
                 }
                 writer.flush();
             }
@@ -264,6 +274,13 @@ public final class LoraMerge {
         if (adapterElements != tensor.elementCount()) {
             throw new IOException("adapter " + adapter.moduleName() + " has " + adapterElements
                     + " elements but tensor " + tensor.name + " has " + tensor.elementCount());
+        }
+        if (tensor.dimensions.length != 2
+                || tensor.dimensions[0] != adapter.inputSize()
+                || tensor.dimensions[1] != adapter.outputSize()) {
+            throw new IOException("adapter " + adapter.moduleName() + " expects GGUF 2D shape ["
+                    + adapter.inputSize() + ", " + adapter.outputSize() + "] but tensor "
+                    + tensor.name + " has shape " + java.util.Arrays.toString(tensor.dimensions));
         }
         double scale = adapter.config().scaling();
         float[][] a = adapter.matrixA();

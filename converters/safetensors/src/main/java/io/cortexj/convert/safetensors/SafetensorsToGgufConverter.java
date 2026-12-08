@@ -150,6 +150,7 @@ public final class SafetensorsToGgufConverter implements ModelConverter {
                         skipExactly(input, skip, buffer);
                     }
                     copyExactly(input, out, tensor.byteSize, buffer);
+                    GgufDocument.writePadding(writer, tensor.byteSize);
                     position = tensor.dataOffsets[1];
                 }
                 writer.flush();
@@ -292,16 +293,16 @@ public final class SafetensorsToGgufConverter implements ModelConverter {
             return GgufDocument.TENSOR_BF16;
         }
         if ("I64".equals(dtype)) {
-            return 19;
+            return GgufDocument.TENSOR_I64;
         }
         if ("I32".equals(dtype)) {
-            return 18;
+            return GgufDocument.TENSOR_I32;
         }
         if ("I16".equals(dtype)) {
-            return 17;
+            return GgufDocument.TENSOR_I16;
         }
         if ("I8".equals(dtype) || "U8".equals(dtype) || "BOOL".equals(dtype)) {
-            return 16;
+            return GgufDocument.TENSOR_I8;
         }
         throw new IOException("unsupported safetensors dtype for GGUF mapping: " + dtype);
     }
