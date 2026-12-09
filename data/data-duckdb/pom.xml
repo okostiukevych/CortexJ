@@ -14,7 +14,7 @@
   <description>Embedded DuckDB analytical SQL adapter over Parquet/CSV/JSONL and in-memory tables (#270).</description>
   <properties>
     <cortexj.shared.release>17</cortexj.shared.release>
-    <duckdb.version>1.2.2.0</duckdb.version>
+    <duckdb.version>2.0.1.0</duckdb.version>
   </properties>
   <dependencies>
     <dependency>
