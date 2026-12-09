@@ -1,5 +1,6 @@
 package io.cortexj.notebook;
 
+import io.cortexj.lab.Displayable;
 import io.cortexj.lab.LabSession;
 import io.cortexj.lab.SnippetResult;
 import org.zeromq.SocketType;
@@ -9,6 +10,7 @@ import org.zeromq.ZMQ;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Jupyter kernel adapter (ADR-018): the ZeroMQ wire protocol with the
@@ -27,6 +29,8 @@ public final class JupyterKernel implements AutoCloseable {
     private final ZMQ.Socket stdin;
     private final ZMQ.Socket control;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicInteger executionCount = new AtomicInteger(0);
     private final List<Thread> workers = new ArrayList<>();
     private final String sessionId = java.util.UUID.randomUUID().toString();
 
@@ -219,15 +223,17 @@ public final class JupyterKernel implements AutoCloseable {
         }
         Thread heart = new Thread(this::heartbeatLoop, "cortexj-kernel-heartbeat");
         heart.setDaemon(true);
-        workers.add(heart);
-        heart.start();
         Thread shellWorker = new Thread(this::shellLoop, "cortexj-kernel-shell");
         shellWorker.setDaemon(true);
-        workers.add(shellWorker);
-        shellWorker.start();
         Thread controlWorker = new Thread(this::controlLoop, "cortexj-kernel-control");
         controlWorker.setDaemon(true);
-        workers.add(controlWorker);
+        synchronized (workers) {
+            workers.add(heart);
+            workers.add(shellWorker);
+            workers.add(controlWorker);
+        }
+        heart.start();
+        shellWorker.start();
         controlWorker.start();
     }
 
@@ -286,6 +292,7 @@ public final class JupyterKernel implements AutoCloseable {
                 break;
             }
             case "interrupt_request":
+                session.cancel();
                 sendFrames(control, routing, WireMessage.reply(message, "interrupt_reply",
                         "{\"status\":\"ok\"}"));
                 break;
@@ -448,6 +455,25 @@ public final class JupyterKernel implements AutoCloseable {
                         "{\"status\":\"" + completenessOf(code) + "\"}"));
                 break;
             }
+            case "complete_request": {
+                String code = stringValue(message.content(), "code", "");
+                int cursor = intValue(message.content(), "cursor_pos", code.length());
+                List<String> matches = session.complete(code, cursor);
+                StringBuilder matchesJson = new StringBuilder("[");
+                for (int i = 0; i < matches.size(); i++) {
+                    if (i > 0) {
+                        matchesJson.append(',');
+                    }
+                    matchesJson.append(WireMessage.quoteValue(matches.get(i)));
+                }
+                matchesJson.append(']');
+                send(routing, WireMessage.reply(message, "complete_reply",
+                        "{\"matches\":" + matchesJson
+                                + ",\"cursor_start\":" + cursor
+                                + ",\"cursor_end\":" + cursor
+                                + ",\"metadata\":{},\"status\":\"ok\"}"));
+                break;
+            }
             default:
                 send(routing, WireMessage.reply(message, "error_reply",
                         "{\"status\":\"error\",\"ename\":\"NotImplemented\","
@@ -458,36 +484,78 @@ public final class JupyterKernel implements AutoCloseable {
     private void executeAndPublish(List<byte[]> routing, WireMessage request) {
         String code = stringValue(request.content(), "code", "");
         publishStatus(request, "busy");
+        int count = executionCount.incrementAndGet();
         try {
             if (code == null || code.trim().isEmpty()) {
                 send(routing, WireMessage.reply(request, "execute_reply",
-                        "{\"status\":\"ok\",\"execution_count\":1}"));
+                        "{\"status\":\"ok\",\"execution_count\":" + count + "}"));
                 return;
             }
             SnippetResult result = session.eval(code);
             if (result.hasErrors()) {
+                String errMsg = first(result.errors());
+                WireMessage errorMsg = WireMessage.reply(request, "error",
+                        "{\"ename\":\"EvalError\",\"evalue\":"
+                                + WireMessage.quoteValue(errMsg) + ",\"traceback\":["
+                                + WireMessage.quoteValue(errMsg) + "]}");
+                publish(routing, errorMsg);
                 send(routing, WireMessage.reply(request, "execute_reply",
                         "{\"status\":\"error\",\"ename\":\"EvalError\",\"evalue\":"
-                                + WireMessage.quoteValue(first(result.errors())) + ",\"execution_count\":1}"));
+                                + WireMessage.quoteValue(errMsg) + ",\"execution_count\":" + count + "}"));
                 return;
             }
-            // execute_result on iopub
-            WireMessage resultMessage = WireMessage.reply(request, "execute_result",
-                    "{\"execution_count\":1,\"data\":{\"text/plain\":"
-                            + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}");
-            publish(routing, resultMessage);
+            // Emit any queued Displayable items via display_data on iopub
+            for (Displayable displayable : session.drainDisplays()) {
+                publishDisplayData(routing, request, displayable);
+            }
+            Displayable inlineDisplay = Displayable.fromWireToken(result.value());
+            if (inlineDisplay != null) {
+                publishDisplayData(routing, request, inlineDisplay);
+            } else {
+                // execute_result on iopub
+                WireMessage resultMessage = WireMessage.reply(request, "execute_result",
+                        "{\"execution_count\":" + count + ",\"data\":{\"text/plain\":"
+                                + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}");
+                publish(routing, resultMessage);
+            }
             send(routing, WireMessage.reply(request, "execute_reply",
-                    "{\"status\":\"ok\",\"execution_count\":1}"));
+                    "{\"status\":\"ok\",\"execution_count\":" + count + "}"));
         } catch (RuntimeException failure) {
+            String ename = failure.getClass().getSimpleName();
+            String evalue = failure.getMessage() == null ? "" : failure.getMessage();
+            WireMessage errorMsg = WireMessage.reply(request, "error",
+                    "{\"ename\":" + WireMessage.quoteValue(ename)
+                            + ",\"evalue\":" + WireMessage.quoteValue(evalue)
+                            + ",\"traceback\":[" + WireMessage.quoteValue(ename + ": " + evalue) + "]}");
+            publish(routing, errorMsg);
             send(routing, WireMessage.reply(request, "execute_reply",
                     "{\"status\":\"error\",\"ename\":"
-                            + WireMessage.quoteValue(failure.getClass().getSimpleName())
+                            + WireMessage.quoteValue(ename)
                             + ",\"evalue\":"
-                            + WireMessage.quoteValue(failure.getMessage() == null ? "" : failure.getMessage())
-                            + ",\"execution_count\":1}"));
+                            + WireMessage.quoteValue(evalue)
+                            + ",\"execution_count\":" + count + "}"));
         } finally {
             publishStatus(request, "idle");
         }
+    }
+
+    private void publishDisplayData(List<byte[]> routing, WireMessage request, Displayable item) {
+        StringBuilder data = new StringBuilder("{");
+        data.append(WireMessage.quoteValue(item.mimeType()))
+                .append(':')
+                .append(WireMessage.quoteValue(item.content()));
+        if (!"text/plain".equals(item.mimeType())) {
+            data.append(",\"text/plain\":")
+                    .append(WireMessage.quoteValue("[" + item.mimeType() + " display]"));
+        }
+        data.append('}');
+        WireMessage displayMessage = WireMessage.reply(request, "display_data",
+                "{\"data\":" + data + ",\"metadata\":{}}");
+        publish(routing, displayMessage);
+    }
+
+    public boolean isRunning() {
+        return running.get() && !closed.get();
     }
 
     private void publishStatus(WireMessage request, String state) {
@@ -538,16 +606,58 @@ public final class JupyterKernel implements AutoCloseable {
         return WireMessage.stringValue(json, field, fallback);
     }
 
+    private static int intValue(String json, String field, int fallback) {
+        if (json == null || field == null) {
+            return fallback;
+        }
+        int at = json.indexOf("\"" + field + "\"");
+        if (at < 0) {
+            return fallback;
+        }
+        int colon = json.indexOf(':', at + field.length() + 2);
+        if (colon < 0) {
+            return fallback;
+        }
+        int i = colon + 1;
+        while (i < json.length() && Character.isWhitespace(json.charAt(i))) {
+            i++;
+        }
+        int start = i;
+        if (i < json.length() && json.charAt(i) == '-') {
+            i++;
+        }
+        while (i < json.length() && Character.isDigit(json.charAt(i))) {
+            i++;
+        }
+        if (i == start) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(json.substring(start, i));
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
     @Override
     public void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         running.set(false);
+        session.cancel();
         Thread current = Thread.currentThread();
-        for (Thread worker : workers) {
+        List<Thread> snapshot;
+        synchronized (workers) {
+            snapshot = new ArrayList<>(workers);
+            workers.clear();
+        }
+        for (Thread worker : snapshot) {
             if (worker != current) {
                 worker.interrupt();
             }
         }
-        for (Thread worker : workers) {
+        for (Thread worker : snapshot) {
             if (worker != current) {
                 try {
                     worker.join(2_000);
