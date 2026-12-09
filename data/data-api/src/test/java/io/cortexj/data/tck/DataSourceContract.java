@@ -1,0 +1,98 @@
+package io.cortexj.data.tck;
+
+import io.cortexj.data.DataSource;
+import io.cortexj.data.Dataset;
+import io.cortexj.data.Fingerprint;
+import io.cortexj.data.Frame;
+import io.cortexj.data.Split;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Behavioural TCK contract for all CortexJ Data adapters (G0-3 / #192).
+ *
+ * <p>Covers repeated-read fingerprint stability, non-empty schema/row reading,
+ * empty-dataset handling, deterministic batching and seeded train/test splits,
+ * and typed IO error surfacing for missing files.</p>
+ */
+public abstract class DataSourceContract {
+
+    protected abstract DataSource<List<String>> sampleSource() throws Exception;
+
+    protected abstract Frame sampleFrame() throws Exception;
+
+    protected abstract Frame emptyFrame() throws Exception;
+
+    protected abstract Frame readMissingPath(Path missingPath) throws IOException;
+
+    @Test
+    void readsSchemaAndRowsDeterministically() throws Exception {
+        Frame first = sampleFrame();
+        Frame second = sampleFrame();
+        assertNotNull(first.schema());
+        assertFalse(first.schema().names().isEmpty(), "sample frame must have at least one column");
+        assertTrue(first.rowCount() > 0, "sample frame must contain rows");
+        assertEquals(first.rowCount(), second.rowCount());
+        assertEquals(first.schema().names(), second.schema().names());
+        assertEquals(first.rows(), second.rows());
+    }
+
+    @Test
+    void fingerprintIsStableAcrossRepeatedReads() throws Exception {
+        String fp1 = Fingerprint.ofFrame(sampleFrame());
+        String fp2 = Fingerprint.ofFrame(sampleFrame());
+        assertNotNull(fp1);
+        assertFalse(fp1.isEmpty());
+        assertEquals(fp1, fp2);
+
+        Dataset<List<String>> ds1 = sampleSource().read();
+        Dataset<List<String>> ds2 = sampleSource().read();
+        assertEquals(ds1.fingerprint(), ds2.fingerprint());
+        assertEquals(ds1.count(), ds2.count());
+    }
+
+    @Test
+    void emptyFrameIsHandledWithoutCrashing() throws Exception {
+        Frame empty = emptyFrame();
+        assertNotNull(empty);
+        assertEquals(0, empty.rowCount());
+        assertNotNull(Fingerprint.ofFrame(empty));
+    }
+
+    @Test
+    void batchingAndSeededSplitAreDeterministic() throws Exception {
+        Dataset<List<String>> ds1 = sampleSource().read();
+        Dataset<List<String>> ds2 = sampleSource().read();
+
+        List<Dataset<List<String>>> batches1 = ds1.batches(2);
+        List<Dataset<List<String>>> batches2 = ds2.batches(2);
+        assertEquals(batches1.size(), batches2.size());
+        long total = 0;
+        for (int i = 0; i < batches1.size(); i++) {
+            assertEquals(batches1.get(i).fingerprint(), batches2.get(i).fingerprint());
+            total += batches1.get(i).count();
+        }
+        assertEquals(ds1.count(), total);
+
+        Split<Dataset<List<String>>, Dataset<List<String>>> s1 = ds1.split(0.67, 42L);
+        Split<Dataset<List<String>>, Dataset<List<String>>> s2 = ds2.split(0.67, 42L);
+        assertEquals(s1.train().fingerprint(), s2.train().fingerprint());
+        assertEquals(s1.test().fingerprint(), s2.test().fingerprint());
+        assertEquals(ds1.count(), s1.train().count() + s1.test().count());
+    }
+
+    @Test
+    void missingPathThrowsIoException() {
+        Path missing = java.nio.file.Paths.get("definitely-missing-" + System.nanoTime() + ".data");
+        assertThrows(IOException.class, () -> readMissingPath(missing));
+    }
+}

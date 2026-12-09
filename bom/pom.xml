@@ -12,6 +12,18 @@
   <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
   <url>https://github.com/okostiukevych/CortexJ</url>
 
+  <!-- G0-1 (#190, ADR-030): per-track version properties so graduating tracks
+       can publish independent 1.0.0 lines without coupling to Runtime versions -->
+  <properties>
+    <cortexj.runtime.version>${project.version}</cortexj.runtime.version>
+    <cortexj.data.version>${project.version}</cortexj.data.version>
+    <cortexj.experiments.version>${project.version}</cortexj.experiments.version>
+    <cortexj.lab.version>${project.version}</cortexj.lab.version>
+    <cortexj.train.version>${project.version}</cortexj.train.version>
+    <cortexj.tensor.version>${project.version}</cortexj.tensor.version>
+    <cortexj.research.version>${project.version}</cortexj.research.version>
+  </properties>
+
   <licenses>
     <license>
       <name>Apache License, Version 2.0</name>
@@ -92,6 +104,7 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-worker</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-http</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-observability</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-guardrails</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-streaming-flow</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-gguf</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-safetensors</artifactId><version>${project.version}</version></dependency>
