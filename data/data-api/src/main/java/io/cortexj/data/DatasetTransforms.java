@@ -1,0 +1,149 @@
+package io.cortexj.data;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Immutable-by-default dataset transformations: deterministic shuffle, sample,
+ * sliding windows, and seeded train/validation/test splits (#231).
+ */
+public final class DatasetTransforms {
+
+    private DatasetTransforms() {
+    }
+
+    public static <T> Dataset<T> shuffle(Dataset<T> source, long seed) {
+        List<T> items = materialize(source);
+        Collections.shuffle(items, new Random(seed));
+        return new ListDataset<T>(items);
+    }
+
+    public static <T> Dataset<T> sample(Dataset<T> source, int count, long seed) {
+        if (count < 0) {
+            throw new IllegalArgumentException("sample count must be >= 0");
+        }
+        List<T> items = materialize(source);
+        Collections.shuffle(items, new Random(seed));
+        int take = Math.min(count, items.size());
+        return new ListDataset<T>(new ArrayList<T>(items.subList(0, take)));
+    }
+
+    public static <T> List<List<T>> window(Dataset<T> source, int windowSize, int step) {
+        if (windowSize <= 0 || step <= 0) {
+            throw new IllegalArgumentException("windowSize and step must be positive");
+        }
+        List<T> items = materialize(source);
+        List<List<T>> windows = new ArrayList<List<T>>();
+        for (int i = 0; i + windowSize <= items.size(); i += step) {
+            windows.add(Collections.unmodifiableList(new ArrayList<T>(items.subList(i, i + windowSize))));
+        }
+        return Collections.unmodifiableList(windows);
+    }
+
+    public static <T> ThreeWaySplit<Dataset<T>> trainValTestSplit(
+            Dataset<T> source, double trainFraction, double valFraction, long seed) {
+        if (trainFraction < 0.0 || valFraction < 0.0 || trainFraction + valFraction > 1.0) {
+            throw new IllegalArgumentException("trainFraction + valFraction must be in [0.0, 1.0]");
+        }
+        List<T> items = materialize(source);
+        Collections.shuffle(items, new Random(seed));
+        int n = items.size();
+        int trainEnd = (int) Math.round(n * trainFraction);
+        int valEnd = Math.min(n, trainEnd + (int) Math.round(n * valFraction));
+        return new ThreeWaySplit<Dataset<T>>(
+                new ListDataset<T>(new ArrayList<T>(items.subList(0, trainEnd))),
+                new ListDataset<T>(new ArrayList<T>(items.subList(trainEnd, valEnd))),
+                new ListDataset<T>(new ArrayList<T>(items.subList(valEnd, n))));
+    }
+
+    private static <T> List<T> materialize(Dataset<T> source) {
+        if (source == null) {
+            throw new IllegalArgumentException("source dataset must not be null");
+        }
+        List<T> items = new ArrayList<T>();
+        for (T item : source) {
+            items.add(item);
+        }
+        return items;
+    }
+
+    private static final class ListDataset<T> implements Dataset<T> {
+        private final List<T> items;
+        private final String fp;
+
+        ListDataset(List<T> items) {
+            this.items = Collections.unmodifiableList(items);
+            this.fp = computeFingerprint(this.items);
+        }
+
+        @Override
+        public long count() {
+            return items.size();
+        }
+
+        @Override
+        public String fingerprint() {
+            return fp;
+        }
+
+        @Override
+        public List<Dataset<T>> batches(int batchSize) {
+            if (batchSize <= 0) {
+                throw new IllegalArgumentException("batchSize must be positive");
+            }
+            List<Dataset<T>> out = new ArrayList<Dataset<T>>();
+            for (int i = 0; i < items.size(); i += batchSize) {
+                int end = Math.min(items.size(), i + batchSize);
+                out.add(new ListDataset<T>(new ArrayList<T>(items.subList(i, end))));
+            }
+            return Collections.unmodifiableList(out);
+        }
+
+        @Override
+        public Split<Dataset<T>, Dataset<T>> split(double trainFraction, long seed) {
+            if (trainFraction < 0.0 || trainFraction > 1.0) {
+                throw new IllegalArgumentException("trainFraction must be in [0.0, 1.0]");
+            }
+            List<T> copy = new ArrayList<T>(items);
+            Collections.shuffle(copy, new Random(seed));
+            int cut = (int) Math.round(copy.size() * trainFraction);
+            return new Split<Dataset<T>, Dataset<T>>(
+                    new ListDataset<T>(new ArrayList<T>(copy.subList(0, cut))),
+                    new ListDataset<T>(new ArrayList<T>(copy.subList(cut, copy.size()))));
+        }
+
+        @Override
+        public Iterator<T> iterator() {
+            return items.iterator();
+        }
+
+        private static <T> String computeFingerprint(List<T> list) {
+            try {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                for (T item : list) {
+                    if (item == null) {
+                        md.update((byte) 0);
+                    } else {
+                        md.update((byte) 1);
+                        md.update(String.valueOf(item).getBytes(StandardCharsets.UTF_8));
+                    }
+                    md.update((byte) '\n');
+                }
+                byte[] digest = md.digest();
+                StringBuilder hex = new StringBuilder(digest.length * 2);
+                for (byte b : digest) {
+                    hex.append(String.format("%02x", Integer.valueOf(b & 0xff)));
+                }
+                return "sha256:" + hex;
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+}

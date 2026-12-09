@@ -187,8 +187,11 @@
         <module>data/data-arrow</module>
         <module>data/data-json</module>
         <module>data/data-tribuo</module>
+        <module>data/data-duckdb</module>
         <module>experiments/experiments-api</module>
         <module>experiments/experiments-local</module>
+        <module>eval/eval-api</module>
+        <module>eval/eval-runner</module>
         <module>lab/lab-api</module>
         <module>lab/notebook</module>
         <module>train/train-api</module>
