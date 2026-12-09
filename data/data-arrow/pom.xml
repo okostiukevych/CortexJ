@@ -28,6 +28,13 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-api</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.apache.arrow</groupId>
       <artifactId>arrow-vector</artifactId>
       <version>${arrow.version}</version>

@@ -14,6 +14,8 @@
   <description>Experiment lifecycle contracts with embedded provenance (ADR-020). Java 17, Properties-based, no Jackson.</description>
   <properties>
     <cortexj.shared.release>17</cortexj.shared.release>
+    <cortexj.api.baseline>${cortexj.experiments.baseline}</cortexj.api.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.experiments.skip}</cortexj.compat.module.skip>
   </properties>
   <dependencies>
     <dependency>
@@ -22,4 +24,19 @@
       <version>${project.version}</version>
     </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

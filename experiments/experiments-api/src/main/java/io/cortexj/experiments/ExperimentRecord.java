@@ -14,6 +14,9 @@ import java.util.Map;
  */
 public final class ExperimentRecord {
 
+    public static final int CURRENT_SCHEMA_VERSION = 1;
+
+    private final int schemaVersion;
     private final String id;
     private final String name;
     private final Map<String, String> parameters;
@@ -34,9 +37,26 @@ public final class ExperimentRecord {
                             String jdk, String osArch,
                             String backend, String hardware,
                             ProvenanceManifest provenance) {
+        this(CURRENT_SCHEMA_VERSION, id, name, parameters, metrics, artifacts,
+                datasetFingerprint, jdk, osArch, backend, hardware, provenance);
+    }
+
+    public ExperimentRecord(int schemaVersion,
+                            String id, String name,
+                            Map<String, String> parameters,
+                            Map<String, String> metrics,
+                            List<String> artifacts,
+                            String datasetFingerprint,
+                            String jdk, String osArch,
+                            String backend, String hardware,
+                            ProvenanceManifest provenance) {
+        if (schemaVersion <= 0) {
+            throw new IllegalArgumentException("schemaVersion must be positive");
+        }
         if (id == null || name == null) {
             throw new IllegalArgumentException("experiment id and name must not be null");
         }
+        this.schemaVersion = schemaVersion;
         this.id = id;
         this.name = name;
         this.parameters = parameters == null
@@ -54,6 +74,10 @@ public final class ExperimentRecord {
         this.backend = backend == null ? "" : backend;
         this.hardware = hardware == null ? "" : hardware;
         this.provenance = provenance;
+    }
+
+    public int schemaVersion() {
+        return schemaVersion;
     }
 
     public String id() {

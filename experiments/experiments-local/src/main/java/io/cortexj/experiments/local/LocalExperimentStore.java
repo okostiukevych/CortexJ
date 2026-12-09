@@ -111,7 +111,19 @@ public final class LocalExperimentStore implements ExperimentStore {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot list artifacts under " + artifactsDirectory, e);
         }
+        int schemaVersion = ExperimentRecord.CURRENT_SCHEMA_VERSION;
+        String rawSchemaVersion = manifest.getProperty("schemaVersion");
+        if (rawSchemaVersion != null && !rawSchemaVersion.trim().isEmpty()) {
+            try {
+                int parsed = Integer.parseInt(rawSchemaVersion.trim());
+                if (parsed > 0) {
+                    schemaVersion = parsed;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         return new ExperimentRecord(
+                schemaVersion,
                 id,
                 manifest.getProperty("name", ""),
                 stringMap(manifest, "parameter."),
@@ -134,6 +146,77 @@ public final class LocalExperimentStore implements ExperimentStore {
                         .seed("seed", Long.parseLong(manifest.getProperty("seed.seed", "0")))
                         .createdAtMillis(Long.parseLong(manifest.getProperty("createdAtMillis", "0")))
                         .build());
+    }
+
+    /**
+     * Applies a {@link io.cortexj.experiments.RetentionPolicy} by deleting the
+     * oldest expired or excess run directories under {@link #root()} (#200).
+     *
+     * @return number of pruned runs
+     */
+    public int applyRetention(io.cortexj.experiments.RetentionPolicy policy) {
+        if (policy == null) {
+            throw new IllegalArgumentException("policy must not be null");
+        }
+        if (!Files.isDirectory(root)) {
+            return 0;
+        }
+        List<Path> dirs = new ArrayList<Path>();
+        try (var stream = Files.list(root)) {
+            for (Path child : stream.filter(Files::isDirectory).toList()) {
+                dirs.add(child);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list runs for retention under " + root, e);
+        }
+        dirs.sort((a, b) -> {
+            long ta = createdAtMillis(a);
+            long tb = createdAtMillis(b);
+            int cmp = Long.compare(ta, tb);
+            return cmp != 0 ? cmp : a.getFileName().toString().compareTo(b.getFileName().toString());
+        });
+        long now = System.currentTimeMillis();
+        long maxAge = policy.maxAgeMillis();
+        int maxRuns = policy.maxRuns();
+        int remaining = dirs.size();
+        int pruned = 0;
+        for (Path dir : dirs) {
+            boolean expired = maxAge > 0L && (now - createdAtMillis(dir)) > maxAge;
+            boolean excess = maxRuns > 0 && remaining > maxRuns;
+            if (expired || excess) {
+                deleteRecursively(dir);
+                remaining--;
+                pruned++;
+            }
+        }
+        return pruned;
+    }
+
+    private long createdAtMillis(Path runDir) {
+        Properties props = load(runDir.resolve("manifest.properties"));
+        String raw = props.getProperty("createdAtMillis");
+        if (raw != null) {
+            try {
+                return Long.parseLong(raw.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try {
+            return Files.getLastModifiedTime(runDir).toMillis();
+        } catch (IOException ignored) {
+            return 0L;
+        }
+    }
+
+    private static void deleteRecursively(Path dir) {
+        try (var walk = Files.walk(dir)) {
+            List<Path> paths = walk.sorted(java.util.Comparator.reverseOrder()).toList();
+            for (Path p : paths) {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot delete pruned run directory: " + dir, e);
+        }
     }
 
     private static Map<String, String> stringMap(Properties properties, String prefix) {
@@ -262,6 +345,7 @@ public final class LocalExperimentStore implements ExperimentStore {
             }
             closed = true;
             Properties manifestProperties = new Properties();
+            manifestProperties.setProperty("schemaVersion", String.valueOf(ExperimentRecord.CURRENT_SCHEMA_VERSION));
             manifestProperties.setProperty("name", name);
             manifestProperties.setProperty("producer", manifest.producer());
             manifestProperties.setProperty("model.id", manifest.model().id());
