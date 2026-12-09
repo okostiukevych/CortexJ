@@ -56,6 +56,21 @@
         <cortexj.api.baseline>none</cortexj.api.baseline>
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
+        <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
+             Flip a graduated track independently without forcing baselines on
+             other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
+        <cortexj.data.baseline>none</cortexj.data.baseline>
+        <cortexj.compat.data.skip>true</cortexj.compat.data.skip>
+        <cortexj.experiments.baseline>none</cortexj.experiments.baseline>
+        <cortexj.compat.experiments.skip>true</cortexj.compat.experiments.skip>
+        <cortexj.lab.baseline>none</cortexj.lab.baseline>
+        <cortexj.compat.lab.skip>true</cortexj.compat.lab.skip>
+        <cortexj.train.baseline>none</cortexj.train.baseline>
+        <cortexj.compat.train.skip>true</cortexj.compat.train.skip>
+        <cortexj.tensor.baseline>none</cortexj.tensor.baseline>
+        <cortexj.compat.tensor.skip>true</cortexj.compat.tensor.skip>
+        <cortexj.research.baseline>none</cortexj.research.baseline>
+        <cortexj.compat.research.skip>true</cortexj.compat.research.skip>
         <!-- audit 2026-10-07 (#148): compat scope covers api+spi+model+
              planner - default to each module's own artifactId so -Pcompat
              always compares like with like -->
@@ -97,6 +112,7 @@
     <module>cache</module>
     <module>streaming</module>
     <module>observability</module>
+    <module>guardrails</module>
     <module>planner</module>
     <module>core</module>
     <module>repositories/local</module>

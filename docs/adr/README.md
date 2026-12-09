@@ -47,3 +47,6 @@ decision.
 | [ADR-027](ADR-027-distributed-collective.md) | Distributed collective abstraction |
 | [ADR-028](ADR-028-research-isolation.md) | Research-code isolation model |
 | [ADR-029](ADR-029-gguf-lora-merge.md) | GGUF LoRA merge |
+| [ADR-030](ADR-030-per-track-versioning.md) | Per-track versioning and graduation bump policy |
+| [ADR-031](ADR-031-graduation-runbook.md) | Track graduation runbook (0.x to 1.0) |
+| [ADR-032](ADR-032-research-dod.md) | Definition of Done — CortexJ Research 1.0 |

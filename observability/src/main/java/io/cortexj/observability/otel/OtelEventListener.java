@@ -22,6 +22,22 @@ public final class OtelEventListener implements PlatformEventListener {
     private static final AttributeKey<String> RUNTIME = AttributeKey.stringKey("cortexj.runtime");
     private static final AttributeKey<String> MODEL = AttributeKey.stringKey("cortexj.model");
 
+    // OpenTelemetry GenAI Semantic Conventions (#271)
+    public static final AttributeKey<String> GEN_AI_SYSTEM = AttributeKey.stringKey("gen_ai.system");
+    public static final AttributeKey<String> GEN_AI_OPERATION_NAME = AttributeKey.stringKey("gen_ai.operation.name");
+    public static final AttributeKey<String> GEN_AI_REQUEST_MODEL = AttributeKey.stringKey("gen_ai.request.model");
+    public static final AttributeKey<Long> GEN_AI_USAGE_INPUT_TOKENS = AttributeKey.longKey("gen_ai.usage.input_tokens");
+    public static final AttributeKey<Long> GEN_AI_USAGE_OUTPUT_TOKENS = AttributeKey.longKey("gen_ai.usage.output_tokens");
+    public static final AttributeKey<String> GEN_AI_RESPONSE_FINISH_REASONS = AttributeKey.stringKey("gen_ai.response.finish_reasons");
+    public static final AttributeKey<String> GEN_AI_TOOL_NAME = AttributeKey.stringKey("gen_ai.tool.name");
+    public static final AttributeKey<String> GEN_AI_TOOL_CALL_ID = AttributeKey.stringKey("gen_ai.tool.call.id");
+    public static final AttributeKey<String> GEN_AI_TOKEN_TYPE = AttributeKey.stringKey("gen_ai.token.type");
+    public static final AttributeKey<String> GEN_AI_PROMPT = AttributeKey.stringKey("gen_ai.prompt");
+    public static final AttributeKey<String> GEN_AI_COMPLETION = AttributeKey.stringKey("gen_ai.completion");
+    public static final AttributeKey<String> CORTEXJ_EXPERIMENT_RUN_ID = AttributeKey.stringKey("cortexj.experiment.run_id");
+    public static final AttributeKey<String> CORTEXJ_EVAL_CASE_ID = AttributeKey.stringKey("cortexj.eval.case_id");
+
+    private final boolean recordContent;
     private final Meter meter;
     private final Tracer tracer;
     private final LongCounter eventCounter;
@@ -34,6 +50,8 @@ public final class OtelEventListener implements PlatformEventListener {
     // audit 2026-10-07 (#148): first-token latency gets its own histogram -
     // mixing it into the duration histogram made p95-first-token unbuildable
     private final io.opentelemetry.api.metrics.DoubleHistogram firstTokenHistogram;
+    private final io.opentelemetry.api.metrics.LongHistogram genAiTokenUsageHistogram;
+    private final io.opentelemetry.api.metrics.DoubleHistogram genAiOperationDurationHistogram;
     // audit 2026-10-07 (#148): a per-key span *stack* instead of a single
     // slot - concurrent loads of the same model:artifact used to collapse
     // onto one span (losers discarded unclosed pre-#101, then attributed to
@@ -58,10 +76,20 @@ public final class OtelEventListener implements PlatformEventListener {
     }
 
     public OtelEventListener() {
-        this(io.opentelemetry.api.GlobalOpenTelemetry.get());
+        this(io.opentelemetry.api.GlobalOpenTelemetry.get(), false);
     }
 
     public OtelEventListener(OpenTelemetry telemetry) {
+        this(telemetry, false);
+    }
+
+    /**
+     * @param telemetry     OpenTelemetry SDK / API instance
+     * @param recordContent whether to record prompt/completion bodies on GenAI
+     *                      spans (disabled by default to protect PII/secrets)
+     */
+    public OtelEventListener(OpenTelemetry telemetry, boolean recordContent) {
+        this.recordContent = recordContent;
         this.meter = telemetry.getMeter("io.cortexj");
         this.tracer = telemetry.getTracer("io.cortexj");
         this.eventCounter = meter.counterBuilder("cortexj.platform.events")
@@ -89,6 +117,15 @@ public final class OtelEventListener implements PlatformEventListener {
         this.firstTokenHistogram = meter.histogramBuilder("cortexj.inference.first_token")
                 .setDescription("Time to first token for streaming inference")
                 .setUnit("ms")
+                .build();
+        this.genAiTokenUsageHistogram = meter.histogramBuilder("gen_ai.client.token.usage")
+                .ofLongs()
+                .setDescription("Measures number of input and output tokens used")
+                .setUnit("{token}")
+                .build();
+        this.genAiOperationDurationHistogram = meter.histogramBuilder("gen_ai.client.operation.duration")
+                .setDescription("GenAI operation duration")
+                .setUnit("s")
                 .build();
     }
 
@@ -131,6 +168,7 @@ public final class OtelEventListener implements PlatformEventListener {
                 break;
             case INFERENCE_COMPLETED:
                 inferenceCounter.add(1, attributes);
+                recordGenAiInference(event);
                 break;
             default:
                 break;
@@ -262,6 +300,81 @@ public final class OtelEventListener implements PlatformEventListener {
             builder.put(RUNTIME, runtime);
         }
         return builder.build();
+    }
+
+    private void recordGenAiInference(PlatformEvent event) {
+        Map<String, String> attrs = event.attributes();
+        String system = attrs.getOrDefault("runtime", "cortexj");
+        String operation = attrs.getOrDefault("operation", "chat");
+        String model = attrs.getOrDefault("model", "unknown");
+
+        Span span = tracer.spanBuilder(operation + " " + model)
+                .setAttribute(GEN_AI_SYSTEM, system)
+                .setAttribute(GEN_AI_OPERATION_NAME, operation)
+                .setAttribute(GEN_AI_REQUEST_MODEL, model)
+                .startSpan();
+        try {
+            Long inputTokens = parseNonNegativeLong(attrs.get("inputTokens"));
+            Long outputTokens = parseNonNegativeLong(attrs.get("outputTokens"));
+            if (inputTokens != null) {
+                span.setAttribute(GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
+                genAiTokenUsageHistogram.record(inputTokens.longValue(), Attributes.of(
+                        GEN_AI_SYSTEM, system,
+                        GEN_AI_OPERATION_NAME, operation,
+                        GEN_AI_TOKEN_TYPE, "input"));
+            }
+            if (outputTokens != null) {
+                span.setAttribute(GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+                genAiTokenUsageHistogram.record(outputTokens.longValue(), Attributes.of(
+                        GEN_AI_SYSTEM, system,
+                        GEN_AI_OPERATION_NAME, operation,
+                        GEN_AI_TOKEN_TYPE, "output"));
+            }
+            String durationMs = attrs.get("durationMillis");
+            if (durationMs != null) {
+                try {
+                    double ms = Double.parseDouble(durationMs);
+                    if (Double.isFinite(ms) && ms >= 0.0d) {
+                        genAiOperationDurationHistogram.record(ms / 1000.0d, Attributes.of(
+                                GEN_AI_SYSTEM, system,
+                                GEN_AI_OPERATION_NAME, operation));
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            setOptionalAttr(span, GEN_AI_RESPONSE_FINISH_REASONS, attrs.get("finishReason"));
+            setOptionalAttr(span, GEN_AI_TOOL_NAME, attrs.get("toolName"));
+            setOptionalAttr(span, GEN_AI_TOOL_CALL_ID, attrs.get("toolCallId"));
+            setOptionalAttr(span, CORTEXJ_EXPERIMENT_RUN_ID, attrs.get("experimentRunId"));
+            setOptionalAttr(span, CORTEXJ_EVAL_CASE_ID, attrs.get("evalCaseId"));
+            if (recordContent) {
+                setOptionalAttr(span, GEN_AI_PROMPT, attrs.get("prompt"));
+                setOptionalAttr(span, GEN_AI_COMPLETION, attrs.get("completion"));
+            }
+            if (event.level() == PlatformEvent.Level.ERROR) {
+                span.setStatus(StatusCode.ERROR, event.message());
+            }
+        } finally {
+            span.end();
+        }
+    }
+
+    private static void setOptionalAttr(Span span, AttributeKey<String> key, String value) {
+        if (value != null && !value.isEmpty()) {
+            span.setAttribute(key, value);
+        }
+    }
+
+    private static Long parseNonNegativeLong(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            long v = Long.parseLong(raw.trim());
+            return v >= 0L ? Long.valueOf(v) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private static Attributes runtimeAttributes(PlatformEvent event) {
