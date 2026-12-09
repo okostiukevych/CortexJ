@@ -99,6 +99,13 @@ public final class Variable {
     }
 
     /**
+     * Resets the accumulated gradient to zero before the next training step.
+     */
+    public synchronized void zeroGrad() {
+        grad = null;
+    }
+
+    /**
      * A detached copy: same data, no gradient tracking.
      */
     public Variable detach() {
