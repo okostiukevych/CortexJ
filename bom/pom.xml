@@ -133,6 +133,8 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-duckdb</artifactId><version>${cortexj.data.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-api</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-mcp</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-a2a</artifactId><version>${project.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
   <profiles>
