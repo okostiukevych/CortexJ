@@ -2,6 +2,7 @@ package io.cortexj.notebook;
 
 import io.cortexj.lab.LabSession;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +22,7 @@ class JupyterKernelCancellationTest {
     private static final byte[] KEY = "cancel-test-key".getBytes(StandardCharsets.US_ASCII);
 
     @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
     void midExecutionInterruptCancelsSnippetAndCleanupLeavesNoLeakedThreads() throws Exception {
         LabSession session = LabSession.create();
         JupyterKernel kernel = new JupyterKernel(session, KEY, -1, -1, -1);

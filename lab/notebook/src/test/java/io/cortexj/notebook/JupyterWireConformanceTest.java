@@ -4,10 +4,12 @@ import io.cortexj.lab.ChartRenderer;
 import io.cortexj.lab.Displayable;
 import io.cortexj.lab.LabSession;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,6 +26,7 @@ class JupyterWireConformanceTest {
     private static final byte[] KEY = "conformance-hmac-key".getBytes(StandardCharsets.US_ASCII);
 
     @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
     void fullWireProtocolConformance() throws Exception {
         try (LabSession session = LabSession.create();
              JupyterKernel kernel = new JupyterKernel(session, KEY, -1, -1, -1);

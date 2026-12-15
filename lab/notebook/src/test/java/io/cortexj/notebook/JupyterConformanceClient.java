@@ -27,6 +27,7 @@ final class JupyterConformanceClient implements AutoCloseable {
     JupyterConformanceClient(JupyterKernel kernel, byte[] key) throws InterruptedException {
         this.key = Arrays.copyOf(key, key.length);
         this.ctx = new ZContext();
+        this.ctx.setLinger(0);
         this.heartbeat = ctx.createSocket(SocketType.REQ);
         this.shell = ctx.createSocket(SocketType.DEALER);
         this.iopub = ctx.createSocket(SocketType.SUB);
@@ -34,6 +35,7 @@ final class JupyterConformanceClient implements AutoCloseable {
 
         for (ZMQ.Socket s : new ZMQ.Socket[]{heartbeat, shell, iopub, control}) {
             s.setLinger(0);
+            s.setSendTimeOut(3_000);
             s.setReceiveTimeOut(3_000);
         }
         this.heartbeat.connect("tcp://127.0.0.1:" + kernel.heartbeatPort());

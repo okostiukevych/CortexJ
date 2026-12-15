@@ -55,6 +55,7 @@ public final class JupyterKernel implements AutoCloseable {
         // the HMAC key - the caller's array must not alias kernel state
         this.key = java.util.Arrays.copyOf(key, key.length);
         this.context = new ZContext();
+        this.context.setLinger(0);
         this.heartbeat = context.createSocket(SocketType.REP);
         this.shell = context.createSocket(SocketType.ROUTER);
         this.iopub = context.createSocket(SocketType.PUB);
@@ -65,6 +66,11 @@ public final class JupyterKernel implements AutoCloseable {
         this.iopub.setLinger(0);
         this.stdin.setLinger(0);
         this.control.setLinger(0);
+        this.heartbeat.setSendTimeOut(1_000);
+        this.shell.setSendTimeOut(1_000);
+        this.iopub.setSendTimeOut(1_000);
+        this.stdin.setSendTimeOut(1_000);
+        this.control.setSendTimeOut(1_000);
         this.heartbeat.setReceiveTimeOut(200);
         this.shell.setReceiveTimeOut(200);
         this.control.setReceiveTimeOut(200);
