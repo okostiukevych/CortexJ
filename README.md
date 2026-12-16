@@ -215,7 +215,16 @@ Layering rules (enforced by module boundaries):
 | `cortexj-runtime-djl` | DJL provider (honest engine probe, ONNX embeddings when engine artifacts are added) |
 | `cortexj-runtime-isolated` | Isolated native worker mode: child-JVM runtime host for crash isolation, opt-in per runtime |
 | `cortexj-worker` | Worker host main: NDJSON stdio protocol bridging a RuntimeProvider inside a child JVM |
-| `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
+| `cortexj-observability` | OpenTelemetry adapter: platform events + OTel GenAI semantic conventions (`gen_ai.*`, agent/eval trace correlation) |
+| `cortexj-guardrails` | Input/output safety governance: PII redaction, prompt-injection guard, token budget, JSON schema validation + bounded retry |
+| `cortexj-data-*` | Data track (8 adapters: CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo, **DuckDB**), `DataSourceContract` TCK, deterministic transforms |
+| `cortexj-experiments-*` | Experiment tracking (`ExperimentStoreContract` TCK, schema versioning, `RetentionPolicy`, `ExperimentAutoCapture`) |
+| `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
+| `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
+| `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
+| `cortexj-tensor-*` / `cortexj-autograd` / `cortexj-nn` | Tensor/Autograd stack (`TensorBackendContract` on CPU & JDK Vector API, `StateDictCodec`, full nn autograd, 2-layer MLP demo, ADR-033 Babylon/HAT spike) |
+| `cortexj-train-*` | Training & PEFT/LoRA track (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
+| `cortexj-research` | Research workflows: `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |
 | `cortexj-convert-safetensors` | Deterministic Safetensors→GGUF re-containerization (config.json metadata, Level C) |
