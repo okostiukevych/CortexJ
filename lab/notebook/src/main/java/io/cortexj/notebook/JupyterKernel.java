@@ -30,6 +30,7 @@ public final class JupyterKernel implements AutoCloseable {
     private final ZMQ.Socket control;
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean evaluating = new AtomicBoolean();
     private final AtomicInteger executionCount = new AtomicInteger(0);
     private final List<Thread> workers = new ArrayList<>();
     private final String sessionId = java.util.UUID.randomUUID().toString();
@@ -298,7 +299,9 @@ public final class JupyterKernel implements AutoCloseable {
                 break;
             }
             case "interrupt_request":
-                session.cancel();
+                if (evaluating.get()) {
+                    session.cancel();
+                }
                 sendFrames(control, routing, WireMessage.reply(message, "interrupt_reply",
                         "{\"status\":\"ok\"}"));
                 break;
@@ -497,7 +500,13 @@ public final class JupyterKernel implements AutoCloseable {
                         "{\"status\":\"ok\",\"execution_count\":" + count + "}"));
                 return;
             }
-            SnippetResult result = session.eval(code);
+            evaluating.set(true);
+            SnippetResult result;
+            try {
+                result = session.eval(code);
+            } finally {
+                evaluating.set(false);
+            }
             if (result.hasErrors()) {
                 String errMsg = first(result.errors());
                 WireMessage errorMsg = WireMessage.reply(request, "error",
@@ -651,7 +660,9 @@ public final class JupyterKernel implements AutoCloseable {
             return;
         }
         running.set(false);
-        session.cancel();
+        if (evaluating.get()) {
+            session.cancel();
+        }
         Thread current = Thread.currentThread();
         List<Thread> snapshot;
         synchronized (workers) {

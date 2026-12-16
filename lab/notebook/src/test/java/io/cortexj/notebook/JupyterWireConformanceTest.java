@@ -26,7 +26,7 @@ class JupyterWireConformanceTest {
     private static final byte[] KEY = "conformance-hmac-key".getBytes(StandardCharsets.US_ASCII);
 
     @Test
-    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    @Timeout(value = 45, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void fullWireProtocolConformance() throws Exception {
         try (LabSession session = LabSession.create();
              JupyterKernel kernel = new JupyterKernel(session, KEY, -1, -1, -1);

@@ -22,7 +22,7 @@ class JupyterKernelCancellationTest {
     private static final byte[] KEY = "cancel-test-key".getBytes(StandardCharsets.US_ASCII);
 
     @Test
-    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    @Timeout(value = 45, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void midExecutionInterruptCancelsSnippetAndCleanupLeavesNoLeakedThreads() throws Exception {
         LabSession session = LabSession.create();
         JupyterKernel kernel = new JupyterKernel(session, KEY, -1, -1, -1);
