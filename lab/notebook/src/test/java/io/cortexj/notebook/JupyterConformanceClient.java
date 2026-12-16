@@ -8,14 +8,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * External Jupyter wire-protocol v5.3 client harness (#204).
  *
  * <p>Speaks real ZeroMQ + HMAC-SHA256 over heartbeat, shell, iopub, and
- * control channels independently of {@link JupyterKernel} internals.</p>
+ * control channels independently of {@link JupyterKernel} internals. Uses
+ * non-blocking {@link ZMQ#DONTWAIT} polling rather than dynamic
+ * {@code setReceiveTimeOut} to avoid JeroMQ 0.6.0 Windows selector stalls.</p>
  */
 final class JupyterConformanceClient implements AutoCloseable {
+
+    private static final long DEFAULT_TIMEOUT_MS = 3_000L;
 
     private final byte[] key;
     private final ZContext ctx;
@@ -36,7 +41,6 @@ final class JupyterConformanceClient implements AutoCloseable {
         for (ZMQ.Socket s : new ZMQ.Socket[]{heartbeat, shell, iopub, control}) {
             s.setLinger(0);
             s.setSendTimeOut(3_000);
-            s.setReceiveTimeOut(3_000);
         }
         this.heartbeat.connect("tcp://127.0.0.1:" + kernel.heartbeatPort());
         this.shell.connect("tcp://127.0.0.1:" + kernel.shellPort());
@@ -49,13 +53,13 @@ final class JupyterConformanceClient implements AutoCloseable {
 
     byte[] pingHeartbeat(byte[] payload) {
         heartbeat.send(payload);
-        return heartbeat.recv();
+        return recvWithTimeout(heartbeat, DEFAULT_TIMEOUT_MS);
     }
 
     WireMessage sendShell(String msgType, String contentJson) {
         WireMessage req = WireMessage.reply(null, msgType, contentJson);
         sendSigned(shell, req, req.signature(key));
-        return receiveAndVerify(shell);
+        return receiveAndVerify(shell, DEFAULT_TIMEOUT_MS);
     }
 
     void sendShellWithSignature(WireMessage req, String rawSignature) {
@@ -63,33 +67,23 @@ final class JupyterConformanceClient implements AutoCloseable {
     }
 
     WireMessage receiveShellWithTimeout(int timeoutMs) {
-        shell.setReceiveTimeOut(timeoutMs);
-        try {
-            return receiveAndVerify(shell);
-        } finally {
-            shell.setReceiveTimeOut(3_000);
-        }
+        return receiveAndVerify(shell, timeoutMs);
     }
 
     WireMessage sendControl(String msgType, String contentJson) {
         WireMessage req = WireMessage.reply(null, msgType, contentJson);
         sendSigned(control, req, req.signature(key));
-        return receiveAndVerify(control);
+        return receiveAndVerify(control, DEFAULT_TIMEOUT_MS);
     }
 
     List<WireMessage> drainIopub(int maxMessages, int perRecvTimeoutMs) {
-        iopub.setReceiveTimeOut(perRecvTimeoutMs);
         List<WireMessage> received = new ArrayList<>();
-        try {
-            for (int i = 0; i < maxMessages; i++) {
-                WireMessage msg = receiveAndVerify(iopub);
-                if (msg == null) {
-                    break;
-                }
-                received.add(msg);
+        for (int i = 0; i < maxMessages; i++) {
+            WireMessage msg = receiveAndVerify(iopub, perRecvTimeoutMs);
+            if (msg == null) {
+                break;
             }
-        } finally {
-            iopub.setReceiveTimeOut(3_000);
+            received.add(msg);
         }
         return received;
     }
@@ -104,15 +98,34 @@ final class JupyterConformanceClient implements AutoCloseable {
         socket.send(message.content().getBytes(StandardCharsets.UTF_8));
     }
 
-    private WireMessage receiveAndVerify(ZMQ.Socket socket) {
+    private static byte[] recvWithTimeout(ZMQ.Socket socket, long timeoutMs) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1L, timeoutMs));
+        while (true) {
+            byte[] data = socket.recv(ZMQ.DONTWAIT);
+            if (data != null) {
+                return data;
+            }
+            if (System.nanoTime() >= deadline) {
+                return null;
+            }
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+    }
+
+    private WireMessage receiveAndVerify(ZMQ.Socket socket, long timeoutMs) {
         List<byte[]> frames = new ArrayList<>();
-        byte[] first = socket.recv();
+        byte[] first = recvWithTimeout(socket, timeoutMs);
         if (first == null) {
             return null;
         }
         frames.add(first);
         while (socket.hasReceiveMore()) {
-            byte[] next = socket.recv();
+            byte[] next = recvWithTimeout(socket, DEFAULT_TIMEOUT_MS);
             if (next == null) {
                 return null;
             }
