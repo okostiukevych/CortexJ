@@ -1,9 +1,10 @@
 package io.cortexj.data.parquet;
 
-import io.cortexj.data.DataSource;
 import io.cortexj.data.Frame;
-import io.cortexj.data.FrameDataset;
 import io.cortexj.data.tck.DataSourceContract;
+import io.cortexj.tck.TrackContractRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.apache.parquet.example.data.Group;
 import org.apache.parquet.example.data.simple.SimpleGroupFactory;
 import org.apache.parquet.hadoop.example.ExampleParquetWriter;
@@ -11,72 +12,41 @@ import org.apache.parquet.io.OutputFile;
 import org.apache.parquet.io.PositionOutputStream;
 import org.apache.parquet.schema.MessageType;
 import org.apache.parquet.schema.MessageTypeParser;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.List;
 
-class ParquetDataSourceContractTest extends DataSourceContract {
+public class ParquetDataSourceContractTest implements DataSourceContract.Adapter {
+
+    @Test
+    void registeredAdapters(@TempDir Path root) throws Exception {
+        TrackContractRunner.verifyAll(DataSourceContract.Adapter.class,
+                adapter -> DataSourceContract.verify(adapter, Files.createTempDirectory(root, "fixture")));
+    }
+
+    @Override
+    public Frame read(Path path) throws IOException {
+        return ParquetFrame.read(path);
+    }
 
     private static final MessageType SCHEMA = MessageTypeParser.parseMessageType(
             "message review { required int64 id; required binary text (UTF8); }");
 
-    private static Path sampleParquet;
-    private static Path emptyParquet;
-
-    @BeforeAll
-    static void writeFixtures() throws IOException {
-        sampleParquet = Files.createTempFile("cortexj-parquet-sample-", ".parquet");
-        emptyParquet = Files.createTempFile("cortexj-parquet-empty-", ".parquet");
-        writeRows(sampleParquet, new long[]{1L, 2L, 3L}, new String[]{"alpha", "beta", "gamma"});
-        writeRows(emptyParquet, new long[]{}, new String[]{});
-    }
-
-    @AfterAll
-    static void cleanup() throws IOException {
-        if (sampleParquet != null) {
-            Files.deleteIfExists(sampleParquet);
-        }
-        if (emptyParquet != null) {
-            Files.deleteIfExists(emptyParquet);
-        }
-    }
-
-    private static void writeRows(Path target, long[] ids, String[] texts) throws IOException {
+    @Override
+    public void write(Path target, List<List<String>> rows) throws IOException {
         SimpleGroupFactory factory = new SimpleGroupFactory(SCHEMA);
         try (var writer = ExampleParquetWriter.builder(new NioOutputFile(target)).withType(SCHEMA).build()) {
-            for (int i = 0; i < ids.length; i++) {
+            for (List<String> row : rows) {
                 Group group = factory.newGroup();
-                group.append("id", ids[i]);
-                group.append("text", texts[i]);
+                group.append("id", Long.parseLong(row.get(0)));
+                group.append("text", row.get(1));
                 writer.write(group);
             }
         }
-    }
-
-    @Override
-    protected DataSource<List<String>> sampleSource() {
-        return () -> new FrameDataset(ParquetFrame.read(sampleParquet));
-    }
-
-    @Override
-    protected Frame sampleFrame() throws Exception {
-        return ParquetFrame.read(sampleParquet);
-    }
-
-    @Override
-    protected Frame emptyFrame() throws Exception {
-        return ParquetFrame.read(emptyParquet);
-    }
-
-    @Override
-    protected Frame readMissingPath(Path missingPath) throws IOException {
-        return ParquetFrame.read(missingPath);
     }
 
     private static final class NioOutputFile implements OutputFile {

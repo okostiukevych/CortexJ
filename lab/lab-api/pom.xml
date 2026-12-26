@@ -10,21 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-lab-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Lab API</name>
   <description>Interactive lab session over the JDK JShell, display contracts, environment descriptor and project export (ADR-018). Java 17.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.lab.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.lab.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-planner</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
   </dependencies>
 </project>

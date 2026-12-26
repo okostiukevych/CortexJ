@@ -29,7 +29,28 @@ public final class TrackContractRunner {
         for (T provider : ServiceLoader.load(spiClass)) {
             providers.add(provider);
         }
+        providers.sort(java.util.Comparator.comparing(provider -> provider.getClass().getName()));
         return Collections.unmodifiableList(providers);
+    }
+
+    @FunctionalInterface
+    public interface Contract<T> {
+        void verify(T provider) throws Exception;
+    }
+
+    /** A missing service descriptor must never turn a contract suite green. */
+    public static <T> void verifyAll(Class<T> spiClass, Contract<? super T> contract) throws Exception {
+        List<T> providers = discoverProviders(spiClass);
+        if (providers.isEmpty()) {
+            throw new AssertionError("No registered providers for " + spiClass.getName());
+        }
+        for (T provider : providers) {
+            try {
+                contract.verify(provider);
+            } catch (Exception | AssertionError failure) {
+                throw new AssertionError("Contract failed for " + provider.getClass().getName(), failure);
+            }
+        }
     }
 
     /**

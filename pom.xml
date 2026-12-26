@@ -54,8 +54,17 @@
              mvn verify -Pcompat -Dcortexj.compat.skip=false \
                         -Dcortexj.api.baseline=<released-version> -->
         <cortexj.api.baseline>none</cortexj.api.baseline>
+        <cortexj.compat.baseline>${cortexj.api.baseline}</cortexj.compat.baseline>
+        <cortexj.compat.repository>https://okostiukevych.github.io/CortexJ-maven</cortexj.compat.repository>
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
+        <!-- ADR-030: track versions are independent of Runtime. -->
+        <cortexj.data.version>1.0.3</cortexj.data.version>
+        <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
+        <cortexj.lab.version>1.0.3</cortexj.lab.version>
+        <cortexj.train.version>1.0.3</cortexj.train.version>
+        <cortexj.tensor.version>1.0.3</cortexj.tensor.version>
+        <cortexj.research.version>1.0.3</cortexj.research.version>
         <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
              Flip a graduated track independently without forcing baselines on
              other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
@@ -330,7 +339,7 @@
                 <skip>${cortexj.compat.module.skip}</skip>
                 <target>
                   <mkdir dir="${project.build.directory}/japicmp-baseline"/>
-                  <get src="https://okostiukevych.github.io/CortexJ-maven/io/cortexj/${cortexj.compat.artifact}/${cortexj.api.baseline}/${cortexj.compat.artifact}-${cortexj.api.baseline}.jar"
+                  <get src="${cortexj.compat.repository}/io/cortexj/${cortexj.compat.artifact}/${cortexj.compat.baseline}/${cortexj.compat.artifact}-${cortexj.compat.baseline}.jar"
                        dest="${project.build.directory}/japicmp-baseline/baseline.jar"
                        retries="3" maxtime="60"/>
                 </target>

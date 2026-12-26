@@ -19,17 +19,17 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-csv</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-local</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-peft</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>

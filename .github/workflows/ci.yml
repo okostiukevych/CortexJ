@@ -51,6 +51,9 @@ jobs:
             ${{ runner.os }}-maven-
       - name: Build and test (shared core + JDK-profile modules)
         run: mvn -B clean install
+      - name: Verify track versions, protection and registered adapter suites
+        if: matrix.java == '25'
+        run: python3 .github/scripts/check-tracks.py
 
   macos:
     name: JDK ${{ matrix.java }} on macos-latest
@@ -239,11 +242,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - name: Cache Maven repository
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -252,7 +255,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
       - name: japicmp against the published baseline
-        run: mvn -B verify -pl api,spi,model,planner -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
+        run: |
+          modules=api,spi,model,planner
+          for pom in {data,experiments,lab,train,tensor,research}/*/pom.xml; do
+            modules+=",${pom%/pom.xml}"
+          done
+          mvn -B verify -pl "$modules" -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
+      - name: Verify independent track protection with a synthetic Data baseline
+        run: bash .github/scripts/test-track-compat.sh
       - name: Verify that removing a public method fails even at identical coordinates
         run: bash .github/scripts/test-compat.sh "$COMPAT_BASELINE"
 

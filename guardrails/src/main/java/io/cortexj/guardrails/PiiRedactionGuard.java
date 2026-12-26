@@ -11,8 +11,8 @@ import java.util.regex.Pattern;
  */
 public final class PiiRedactionGuard implements InputGuard, OutputGuard {
 
-    private static final Pattern EMAIL = Pattern.compile("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
-    private static final Pattern PHONE = Pattern.compile("(?<!\\d)(?:\\+?\\d{1,3}[\\s.-]?)?(?:\\(\\d{3}\\)|\\d{3})[\\s.-]\\d{3}[\\s.-]\\d{4}(?!\\d)");
+    private static final Pattern EMAIL = Pattern.compile("(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
+    private static final Pattern PHONE = Pattern.compile("(?<!\\d)(?:\\+?\\d{1,3}[\\s.-]?)?(?:\\(\\d{3}\\)|\\d{3})[\\s.-]?\\d{3}[\\s.-]?\\d{4}(?!\\d)");
     private static final Pattern API_KEY = Pattern.compile("\\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\\b");
 
     private final Map<String, Pattern> patterns;
@@ -52,7 +52,7 @@ public final class PiiRedactionGuard implements InputGuard, OutputGuard {
                     matched.append(',');
                 }
                 matched.append(entry.getKey());
-                current = m.replaceAll("[REDACTED:" + entry.getKey() + "]");
+                current = m.replaceAll(Matcher.quoteReplacement("[REDACTED:" + entry.getKey() + "]"));
             }
         }
         if (matched.length() == 0) {

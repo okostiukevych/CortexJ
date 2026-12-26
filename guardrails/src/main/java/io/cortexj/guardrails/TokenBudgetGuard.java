@@ -6,13 +6,24 @@ package io.cortexj.guardrails;
  */
 public final class TokenBudgetGuard implements InputGuard, OutputGuard {
 
-    private final int maxChars;
+    private final int limit;
+    private final java.util.function.ToIntFunction<String> counter;
 
-    public TokenBudgetGuard(int maxChars) {
-        if (maxChars <= 0) {
-            throw new IllegalArgumentException("maxChars must be positive");
+    /** Supply the model tokenizer's count function for a token budget. */
+    public static TokenBudgetGuard tokens(int maxTokens, java.util.function.ToIntFunction<String> counter) {
+        return new TokenBudgetGuard(maxTokens, java.util.Objects.requireNonNull(counter));
+    }
+
+    public TokenBudgetGuard(int limit) {
+        this(limit, null);
+    }
+
+    private TokenBudgetGuard(int limit, java.util.function.ToIntFunction<String> counter) {
+        this.counter = counter;
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive");
         }
-        this.maxChars = maxChars;
+        this.limit = limit;
     }
 
     @Override
@@ -22,9 +33,10 @@ public final class TokenBudgetGuard implements InputGuard, OutputGuard {
 
     @Override
     public GuardDecision evaluate(String text) {
-        if (text != null && text.length() > maxChars) {
+        int size = text == null ? 0 : counter == null ? text.length() : counter.applyAsInt(text);
+        if (size < 0 || size > limit) {
             return GuardDecision.block(name(),
-                    "content length " + text.length() + " exceeds budget of " + maxChars + " characters");
+                    "content outside budget of " + limit + (counter == null ? " characters" : " tokens"));
         }
         return GuardDecision.allow(name());
     }

@@ -19,22 +19,22 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-data</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl-models</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>

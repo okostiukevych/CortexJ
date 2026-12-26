@@ -47,6 +47,46 @@ class ModelHandleStreamLifecycleTest {
     }
 
     @Test
+    void generationEmitsUsageToolAndCorrelationWithoutContent() {
+        java.util.List<io.cortexj.observability.PlatformEvent> events = new java.util.ArrayList<>();
+        try (CortexJ platform = CortexJ.builder().repositoryProvider(new EndToEndLoadTest.FakeRepository())
+                .eventListener(events::add)
+                .runtimeProvider(new ModelHandleCloseRaceTest.CountingRuntimeProvider() {
+                    @Override
+                    ModelHandleCloseRaceTest.CountingRuntimeModel createModel() {
+                        return new ModelHandleCloseRaceTest.CountingRuntimeModel() {
+                            @Override
+                            public io.cortexj.inference.GenerationResponse generate(GenerationRequest request) {
+                                return new io.cortexj.inference.GenerationResponse("private answer",
+                                        io.cortexj.inference.FinishReason.TOOL_CALL,
+                                        new io.cortexj.inference.TokenUsage(3, 2), null,
+                                        java.util.Collections.singletonList(
+                                                new io.cortexj.model.ToolCall("id", "find", "private args")));
+                            }
+                        };
+                    }
+                }).build();
+             ModelHandle handle = platform.models().load(ModelReference.of("e2e/test-model"))) {
+            handle.capability(TextGenerationCapability.class).generate(GenerationRequest.builder()
+                    .message(io.cortexj.model.ChatMessage.user("private prompt"))
+                    .experimentRunId("run").evalCaseId("case").build());
+            java.util.Map<String, String> attrs = events.stream()
+                    .filter(e -> e.type() == io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED)
+                    .findFirst().get().attributes();
+            assertEquals("chat", attrs.get("operation"));
+            assertEquals("run", attrs.get("experimentRunId"));
+            assertEquals("case", attrs.get("evalCaseId"));
+            assertEquals("3", attrs.get("inputTokens"));
+            assertEquals("2", attrs.get("outputTokens"));
+            assertEquals("tool_calls", attrs.get("finishReason"));
+            assertEquals("find", attrs.get("toolName.0"));
+            assertEquals("id", attrs.get("toolCallId.0"));
+            assertNotNull(attrs.get("device"));
+            assertFalse(attrs.toString().contains("private"));
+        }
+    }
+
+    @Test
     void closeRejectsAndClosesStreamCreatedAfterClosingBegan() throws Exception {
         CountDownLatch creating = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);

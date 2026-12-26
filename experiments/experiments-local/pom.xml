@@ -10,16 +10,25 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-experiments-local</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Experiments Local</name>
   <description>Local filesystem experiment store (ADR-020). Copies artifacts, never moves.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.experiments.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.experiments.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-guardrails</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 </project>

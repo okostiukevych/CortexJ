@@ -10,31 +10,34 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-djl-models</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Train DJL Models</name>
   <description>Generic Llama-family decoder as pure-Java DJL blocks, HF safetensors weight loading, LoRA wiring (ADR-021/022). Depends on the DJL engine only.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.train.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.train.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-data</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-peft</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
     <dependency>
       <groupId>ai.djl</groupId>
@@ -58,7 +61,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>

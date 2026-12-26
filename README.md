@@ -222,6 +222,7 @@ Layering rules (enforced by module boundaries):
 | `cortexj-runtime-djl` | DJL provider (honest engine probe, ONNX embeddings when engine artifacts are added) |
 | `cortexj-runtime-isolated` | Isolated native worker mode: child-JVM runtime host for crash isolation, opt-in per runtime |
 | `cortexj-worker` | Worker host main: NDJSON stdio protocol bridging a RuntimeProvider inside a child JVM |
+| `cortexj-guardrails` | Optional text generation policies, redaction, structured responses and decision events |
 | `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |
@@ -260,6 +261,56 @@ the default ONNX GenAI, LiteRT and ExecuTorch adapters. Their custom backend
 interfaces can implement model-specific chat templates. The two command-line
 runners pass the prompt as an argument, which may be visible to local process
 inspection. Use the in-process SPI for sensitive inputs.
+
+### Generation policies and telemetry
+
+The following APIs are available in source builds after 1.0.3.
+Wrap a `TextGenerationCapability` explicitly to enable policies. Use the same
+listener as the platform to receive separate `GUARDRAIL_DECISION` events.
+The optional `auditParameters` sink accepts `run::parameter` for an Experiment
+or `manifestBuilder::parameter` for a ProvenanceManifest. Use a separate
+wrapper per run and pass only non-sensitive guard names.
+
+```java
+TextGenerationCapability guarded = GuardedTextGeneration.wrap(generator)
+        .inputGuard(new TokenBudgetGuard(4096))
+        .inputGuard(new PiiRedactionGuard())
+        .outputGuard(new PiiRedactionGuard())
+        .outputGuard(JsonSchemaOutputGuard.fromSchema(
+                "{\"type\":\"object\",\"required\":[\"answer\"]}"))
+        .maxRepairRetries(1)
+        .eventListener(listener)
+        .build();
+```
+
+Guards run in order. Put schema validation after redaction. The offline schema
+subset supports nested `type`, `properties`, `required`, boolean
+`additionalProperties` and `items`. Unsupported keywords fail at configuration
+time. Regex policies only detect configured patterns. Supply a tokenizer with
+`TokenBudgetGuard.tokens(limit, counter)` for model-specific budgets.
+Input policies cover prompt, chat content and tool arguments. Tool definitions
+and metadata remain caller-controlled. With output policies, `stream` uses
+`generate` and emits one validated response, so first-token latency includes
+validation and possible retries. Input-only policies retain native streaming.
+
+The OpenTelemetry listener records GenAI duration, first-chunk latency, token
+counts and tool spans. Set opaque `experimentRunId` and `evalCaseId` on the
+generation request to correlate spans. A `tool_call` child describes a proposal.
+An explicit execution event with `toolName` and `toolCallId` produces an
+`execute_tool` child. Runtime events omit prompts, replies and tool arguments.
+Only a custom event producer supplying `prompt` or `completion` together with
+`new OtelEventListener(telemetry, true)` enables body export.
+
+### Platform track contracts
+
+See [versioning](docs/adr/ADR-030-per-track-versioning.md) and the
+[graduation runbook](docs/adr/ADR-031-graduation-runbook.md). To run an
+adapter through the Data TCK, depend on the Data API test JAR and
+`cortexj-tck` in test scope. Register the fixture in
+`src/test/resources/META-INF/services/io.cortexj.data.tck.DataSourceContract$Adapter`.
+Use the CSV module's `registeredAdapters` JUnit entry point once per module.
+It discovers all fixtures on that module's test classpath. CI verifies the
+Surefire reports for every registered module.
 
 ## Status
 

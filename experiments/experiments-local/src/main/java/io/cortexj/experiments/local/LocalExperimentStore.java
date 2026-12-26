@@ -111,10 +111,25 @@ public final class LocalExperimentStore implements ExperimentStore {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot list artifacts under " + artifactsDirectory, e);
         }
+        Map<String, String> parameters = stringMap(manifest, "parameter.");
+        ProvenanceManifest.Builder provenance = ProvenanceManifest.builder()
+                .model(ModelIdentity.of(manifest.getProperty("model.id", ""),
+                                manifest.getProperty("model.revision")))
+                .datasetFingerprint(manifest.getProperty("datasetFingerprint", ""))
+                .producer(manifest.getProperty("producer", ""))
+                .platformVersion(manifest.getProperty("platformVersion", ""))
+                .jdk(manifest.getProperty("jdk", ""))
+                .osArch(manifest.getProperty("osArch", ""))
+                .backend(manifest.getProperty("backend", ""))
+                .seed("seed", Long.parseLong(manifest.getProperty("seed.seed", "0")))
+                .createdAtMillis(Long.parseLong(manifest.getProperty("createdAtMillis", "0")));
+        parameters.forEach((key, value) -> {
+            if (key.startsWith("guardrail.")) provenance.parameter(key, value);
+        });
         return new ExperimentRecord(
                 id,
                 manifest.getProperty("name", ""),
-                stringMap(manifest, "parameter."),
+                parameters,
                 stringMap(metrics, null),
                 artifacts,
                 manifest.getProperty("datasetFingerprint", ""),
@@ -122,18 +137,7 @@ public final class LocalExperimentStore implements ExperimentStore {
                 manifest.getProperty("osArch", ""),
                 manifest.getProperty("backend", ""),
                 manifest.getProperty("hardware", ""),
-                ProvenanceManifest.builder()
-                        .model(ModelIdentity.of(manifest.getProperty("model.id", ""),
-                                manifest.getProperty("model.revision")))
-                        .datasetFingerprint(manifest.getProperty("datasetFingerprint", ""))
-                        .producer(manifest.getProperty("producer", ""))
-                        .platformVersion(manifest.getProperty("platformVersion", ""))
-                        .jdk(manifest.getProperty("jdk", ""))
-                        .osArch(manifest.getProperty("osArch", ""))
-                        .backend(manifest.getProperty("backend", ""))
-                        .seed("seed", Long.parseLong(manifest.getProperty("seed.seed", "0")))
-                        .createdAtMillis(Long.parseLong(manifest.getProperty("createdAtMillis", "0")))
-                        .build());
+                provenance.build());
     }
 
     private static Map<String, String> stringMap(Properties properties, String prefix) {

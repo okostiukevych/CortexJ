@@ -49,4 +49,4 @@ decision.
 | [ADR-029](ADR-029-gguf-lora-merge.md) | GGUF LoRA merge |
 | [ADR-030](ADR-030-per-track-versioning.md) | Per-track versioning and graduation bump policy |
 | [ADR-031](ADR-031-graduation-runbook.md) | Track graduation runbook (0.x to 1.0) |
-| [ADR-032](ADR-032-research-dod.md) | Definition of Done — CortexJ Research 1.0 |
+| [ADR-032](ADR-032-research-dod.md) | Definition of Done — CortexJ Research 1.0 (§161) |
