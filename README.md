@@ -275,6 +275,10 @@ and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
 - The `compat` profile enforces japicmp binary compatibility gating on the
   public API tier (`api`, `spi`, `model`, `planner`) against a released baseline
   (`-Pcompat -Dcortexj.compat.skip=false -Dcortexj.api.baseline=<version>`).
+  This check needs network access to fetch the published JARs directly from
+  CortexJ Maven, even when a local build has the same version. Run
+  `bash .github/scripts/test-compat.sh 1.0.3` to verify that removing a public
+  method in a temporary copy triggers a binary incompatibility.
 
 **Known limitations**
 

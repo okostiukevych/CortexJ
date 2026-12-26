@@ -272,8 +272,18 @@ public final class DefaultModelHandle implements ModelHandle {
             try {
                 io.cortexj.stream.TokenStream upstream = delegate.stream(request);
                 FirstTokenTimingStream wrapped = new FirstTokenTimingStream(upstream, startedNanos, lease);
-                activeStreams.add(wrapped);
-                return wrapped;
+                // Registration and beginClose share a monitor. Either close sees
+                // this stream, or the creator owns cleanup of the late result.
+                synchronized (inFlightMonitor) {
+                    if (state.get() != ModelLifecycleState.CLOSING) {
+                        activeStreams.add(wrapped);
+                        return wrapped;
+                    }
+                }
+                // Never invoke provider code while holding the lease monitor.
+                upstream.close();
+                throw new InferenceException(ErrorCode.INFERENCE_CANCELLED,
+                        "Model handle closed while creating the stream.");
             } catch (Throwable failure) {
                 lease.run();
                 if (failure instanceof RuntimeException) {
@@ -330,40 +340,36 @@ public final class DefaultModelHandle implements ModelHandle {
 
                     @Override
                     public void onComplete(io.cortexj.stream.StreamCompletion completion) {
-                        try {
-                            long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
-                            long outputTokens = tokensSeen.get();
-                            java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-                            attributes.put("runtime", candidate.runtimeId());
-                            attributes.put("model", descriptor.canonicalId());
-                            attributes.put("durationMillis", String.valueOf(durationMillis));
-                            attributes.put("outputTokens", String.valueOf(outputTokens));
-                            // audit 2026-10-08: never publish the string "null" - an
-                            // empty stream has no first token, and the listener must
-                            // not choke the whole INFERENCE_COMPLETED event on it
-                            if (firstTokenMillis != null) {
-                                attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
-                            }
-                            if (durationMillis > 0 && outputTokens > 0) {
-                                attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
-                                        "%.1f", outputTokens * 1000.0 / durationMillis));
-                            }
-                            platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
-                                    io.cortexj.observability.PlatformEvent.Level.INFO,
-                                    "stream completed via " + candidate.runtimeId(), attributes);
-                            consumer.onComplete(completion);
-                        } finally {
-                            releaseLease();
+                        // Event listeners and consumers may synchronously start
+                        // the next request on this serialized session.
+                        releaseLease();
+                        long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
+                        long outputTokens = tokensSeen.get();
+                        java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
+                        attributes.put("runtime", candidate.runtimeId());
+                        attributes.put("model", descriptor.canonicalId());
+                        attributes.put("durationMillis", String.valueOf(durationMillis));
+                        attributes.put("outputTokens", String.valueOf(outputTokens));
+                        // audit 2026-10-08: never publish the string "null" - an
+                        // empty stream has no first token, and the listener must
+                        // not choke the whole INFERENCE_COMPLETED event on it
+                        if (firstTokenMillis != null) {
+                            attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
                         }
+                        if (durationMillis > 0 && outputTokens > 0) {
+                            attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
+                                    "%.1f", outputTokens * 1000.0 / durationMillis));
+                        }
+                        platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
+                                io.cortexj.observability.PlatformEvent.Level.INFO,
+                                "stream completed via " + candidate.runtimeId(), attributes);
+                        consumer.onComplete(completion);
                     }
 
                     @Override
                     public void onError(io.cortexj.error.CortexJException error) {
-                        try {
-                            consumer.onError(error);
-                        } finally {
-                            releaseLease();
-                        }
+                        releaseLease();
+                        consumer.onError(error);
                     }
                 });
             } catch (Throwable failure) {
@@ -687,8 +693,10 @@ public final class DefaultModelHandle implements ModelHandle {
 
     @Override
     public void close() {
-        if (!beginClose()) {
-            return;
+        synchronized (inFlightMonitor) {
+            if (!beginClose()) {
+                return;
+            }
         }
         // Cancel any active streams so they stop promptly and release their
         // in-flight leases before draining and tearing down native resources.
