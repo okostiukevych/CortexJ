@@ -35,6 +35,9 @@ class ArchitectureGuardTest {
             "io.cortexj.autograd..",
             "io.cortexj.research..",
             "io.cortexj.notebook..",
+            "io.cortexj.mcp..",
+            "io.cortexj.a2a..",
+            "io.cortexj.protocol..",
             "io.cortexj.nn..",
     };
 
@@ -54,6 +57,9 @@ class ArchitectureGuardTest {
                         "io.cortexj.autograd..",
                         "io.cortexj.research..",
                         "io.cortexj.notebook..",
+                        "io.cortexj.mcp..",
+                        "io.cortexj.a2a..",
+                        "io.cortexj.protocol..",
                         "io.cortexj.nn..")
                 .because("ADR-016: runtime modules MUST NOT depend on future tracks; "
                         + "the production path stays standalone")

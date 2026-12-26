@@ -1,5 +1,6 @@
 package io.cortexj.notebook;
 
+import io.cortexj.lab.Displayable;
 import io.cortexj.lab.LabSession;
 import io.cortexj.lab.SnippetResult;
 import org.zeromq.SocketType;
@@ -9,6 +10,7 @@ import org.zeromq.ZMQ;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Jupyter kernel adapter (ADR-018): the ZeroMQ wire protocol with the
@@ -27,8 +29,10 @@ public final class JupyterKernel implements AutoCloseable {
     private final ZMQ.Socket stdin;
     private final ZMQ.Socket control;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean evaluating = new AtomicBoolean();
+    private final AtomicInteger executionCount = new AtomicInteger(0);
     private final List<Thread> workers = new ArrayList<>();
-    private final String sessionId = java.util.UUID.randomUUID().toString();
 
     public JupyterKernel(LabSession session, byte[] key,
                          int heartbeatPort, int shellPort, int iopubPort) {
@@ -43,7 +47,7 @@ public final class JupyterKernel implements AutoCloseable {
     public JupyterKernel(LabSession session, byte[] key,
                          int heartbeatPort, int shellPort, int iopubPort, int stdinPort,
                          int controlPort) {
-        this.session = session;
+        this.session = java.util.Objects.requireNonNull(session, "session");
         if (key == null || key.length == 0) {
             throw new IllegalArgumentException("HMAC key must not be null or empty");
         }
@@ -51,6 +55,7 @@ public final class JupyterKernel implements AutoCloseable {
         // the HMAC key - the caller's array must not alias kernel state
         this.key = java.util.Arrays.copyOf(key, key.length);
         this.context = new ZContext();
+        this.context.setLinger(0);
         this.heartbeat = context.createSocket(SocketType.REP);
         this.shell = context.createSocket(SocketType.ROUTER);
         this.iopub = context.createSocket(SocketType.PUB);
@@ -61,29 +66,41 @@ public final class JupyterKernel implements AutoCloseable {
         this.iopub.setLinger(0);
         this.stdin.setLinger(0);
         this.control.setLinger(0);
+        this.heartbeat.setSendTimeOut(1_000);
+        this.shell.setSendTimeOut(1_000);
+        this.iopub.setSendTimeOut(1_000);
+        this.stdin.setSendTimeOut(1_000);
+        this.control.setSendTimeOut(1_000);
         this.heartbeat.setReceiveTimeOut(200);
         this.shell.setReceiveTimeOut(200);
         this.control.setReceiveTimeOut(200);
         // port < 0 binds an ephemeral port; bindToRandomPort returns it
-        this.heartbeatPort = heartbeatPort < 0
-                ? this.heartbeat.bindToRandomPort("tcp://127.0.0.1")
-                : bindFixed(this.heartbeat, heartbeatPort);
-        this.shellPort = shellPort < 0
-                ? this.shell.bindToRandomPort("tcp://127.0.0.1")
-                : bindFixed(this.shell, shellPort);
-        this.iopubPort = iopubPort < 0
-                ? this.iopub.bindToRandomPort("tcp://127.0.0.1")
-                : bindFixed(this.iopub, iopubPort);
-        this.stdinPort = stdinPort < 0
-                ? this.stdin.bindToRandomPort("tcp://127.0.0.1")
-                : bindFixed(this.stdin, stdinPort);
-        this.controlPort = controlPort < 0
-                ? this.control.bindToRandomPort("tcp://127.0.0.1")
-                : bindFixed(this.control, controlPort);
+        try {
+            this.heartbeatPort = heartbeatPort < 0
+                    ? this.heartbeat.bindToRandomPort("tcp://127.0.0.1")
+                    : bindFixed(this.heartbeat, heartbeatPort);
+            this.shellPort = shellPort < 0
+                    ? this.shell.bindToRandomPort("tcp://127.0.0.1")
+                    : bindFixed(this.shell, shellPort);
+            this.iopubPort = iopubPort < 0
+                    ? this.iopub.bindToRandomPort("tcp://127.0.0.1")
+                    : bindFixed(this.iopub, iopubPort);
+            this.stdinPort = stdinPort < 0
+                    ? this.stdin.bindToRandomPort("tcp://127.0.0.1")
+                    : bindFixed(this.stdin, stdinPort);
+            this.controlPort = controlPort < 0
+                    ? this.control.bindToRandomPort("tcp://127.0.0.1")
+                    : bindFixed(this.control, controlPort);
+        } catch (RuntimeException failure) {
+            context.close();
+            throw failure;
+        }
     }
 
     private static int bindFixed(ZMQ.Socket socket, int port) {
-        socket.bind("tcp://127.0.0.1:" + port);
+        if (!socket.bind("tcp://127.0.0.1:" + port)) {
+            throw new IllegalStateException("Cannot bind kernel port " + port);
+        }
         return port;
     }
 
@@ -131,19 +148,20 @@ public final class JupyterKernel implements AutoCloseable {
                 + "\"control_port\":" + controlPort + ","
                 + "\"hb_port\":" + heartbeatPort + ","
                 + "\"signature_scheme\":\"hmac-sha256\","
-                + "\"key\":" + WireMessage.quoteValue(new String(key, java.nio.charset.StandardCharsets.US_ASCII))
+                + "\"key\":" + WireMessage.quoteValue(new String(key, java.nio.charset.StandardCharsets.UTF_8))
                 + "}";
         java.nio.file.Path file = directory.resolve("kernel.json");
         try {
             java.nio.file.attribute.FileAttribute<java.util.Set<java.nio.file.attribute.PosixFilePermission>> attrs =
                     java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                             java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            java.nio.file.Files.deleteIfExists(file);
             java.nio.file.Files.createFile(file, attrs);
         } catch (UnsupportedOperationException nonPosix) {
+            java.nio.file.Files.createFile(file);
             // Non-POSIX filesystem (e.g., Windows); fall through to direct write.
         }
-        java.nio.file.Files.writeString(file, json, java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.writeString(file, json, java.nio.charset.StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         return file;
     }
 
@@ -213,21 +231,24 @@ public final class JupyterKernel implements AutoCloseable {
     /**
      * Starts the heartbeat and shell workers.
      */
-    public void start() {
+    public synchronized void start() {
+        if (closed.get()) throw new IllegalStateException("Kernel closed");
         if (!running.compareAndSet(false, true)) {
             return;
         }
         Thread heart = new Thread(this::heartbeatLoop, "cortexj-kernel-heartbeat");
         heart.setDaemon(true);
-        workers.add(heart);
-        heart.start();
         Thread shellWorker = new Thread(this::shellLoop, "cortexj-kernel-shell");
         shellWorker.setDaemon(true);
-        workers.add(shellWorker);
-        shellWorker.start();
         Thread controlWorker = new Thread(this::controlLoop, "cortexj-kernel-control");
         controlWorker.setDaemon(true);
-        workers.add(controlWorker);
+        synchronized (workers) {
+            workers.add(heart);
+            workers.add(shellWorker);
+            workers.add(controlWorker);
+        }
+        heart.start();
+        shellWorker.start();
         controlWorker.start();
     }
 
@@ -277,15 +298,16 @@ public final class JupyterKernel implements AutoCloseable {
         List<byte[]> routing = new ArrayList<>(frames.subList(0, delimiterAt));
         switch (message.messageType()) {
             case "shutdown_request": {
-                boolean restart = message.content().contains("\"restart\":true");
+                boolean restart = WireMessage.object(message.content()).path("restart").asBoolean();
                 sendFrames(control, routing, WireMessage.reply(message, "shutdown_reply",
                         "{\"status\":\"ok\",\"restart\":" + restart + "}"));
-                if (!restart) {
-                    close();
-                }
+                close();
                 break;
             }
             case "interrupt_request":
+                if (evaluating.get()) {
+                    session.cancel();
+                }
                 sendFrames(control, routing, WireMessage.reply(message, "interrupt_reply",
                         "{\"status\":\"ok\"}"));
                 break;
@@ -434,7 +456,8 @@ public final class JupyterKernel implements AutoCloseable {
             case "kernel_info_request":
                 send(routing, WireMessage.reply(message, "kernel_info_reply",
                         "{\"protocol_version\":\"5.3\",\"implementation\":\"cortexj\","
-                                + "\"implementation_version\":\"0.1.0\","
+                                + "\"implementation_version\":" + WireMessage.quoteValue(session.describeEnvironment().cortexjVersion())
+                        + ",\"banner\":\"CortexJ Lab\",\"help_links\":[],"
                                 + "\"language_info\":{\"name\":\"java\",\"version\":\""
                                 + System.getProperty("java.version") + "\"},"
                                 + "\"status\":\"ok\"}"));
@@ -448,6 +471,29 @@ public final class JupyterKernel implements AutoCloseable {
                         "{\"status\":\"" + completenessOf(code) + "\"}"));
                 break;
             }
+            case "complete_request": {
+                String code = stringValue(message.content(), "code", "");
+                int length = code.codePointCount(0, code.length());
+                int cursor = Math.min(length, Math.max(0, WireMessage.object(message.content())
+                        .path("cursor_pos").asInt(length)));
+                int[] anchor = new int[1];
+                List<String> matches = session.complete(code, code.offsetByCodePoints(0, cursor), anchor);
+                int start = code.codePointCount(0, anchor[0]);
+                StringBuilder matchesJson = new StringBuilder("[");
+                for (int i = 0; i < matches.size(); i++) {
+                    if (i > 0) {
+                        matchesJson.append(',');
+                    }
+                    matchesJson.append(WireMessage.quoteValue(matches.get(i)));
+                }
+                matchesJson.append(']');
+                send(routing, WireMessage.reply(message, "complete_reply",
+                        "{\"matches\":" + matchesJson
+                                + ",\"cursor_start\":" + start
+                                + ",\"cursor_end\":" + cursor
+                                + ",\"metadata\":{},\"status\":\"ok\"}"));
+                break;
+            }
             default:
                 send(routing, WireMessage.reply(message, "error_reply",
                         "{\"status\":\"error\",\"ename\":\"NotImplemented\","
@@ -456,38 +502,92 @@ public final class JupyterKernel implements AutoCloseable {
     }
 
     private void executeAndPublish(List<byte[]> routing, WireMessage request) {
-        String code = stringValue(request.content(), "code", "");
+        var content = WireMessage.object(request.content());
+        String code = content.path("code").asText("");
+        boolean silent = content.path("silent").asBoolean(false);
+        boolean history = !silent && content.path("store_history").asBoolean(true);
+        int count = history ? executionCount.incrementAndGet() : executionCount.get();
         publishStatus(request, "busy");
         try {
-            if (code == null || code.trim().isEmpty()) {
-                send(routing, WireMessage.reply(request, "execute_reply",
-                        "{\"status\":\"ok\",\"execution_count\":1}"));
-                return;
+            if (!code.isBlank()) {
+                if (!silent) {
+                    publish(routing, WireMessage.reply(request, "execute_input",
+                            "{\"execution_count\":" + count + ",\"code\":" + WireMessage.quoteValue(code) + "}"));
+                }
+                evaluating.set(true);
+                SnippetResult result;
+                try {
+                    result = session.eval(code);
+                } finally {
+                    evaluating.set(false);
+                }
+                if (!silent) {
+                    stream(routing, request, "stdout", result.stdout());
+                    stream(routing, request, "stderr", result.stderr());
+                }
+                if (result.hasErrors()) {
+                    error(routing, request, count, silent, result.interrupted() ? "KeyboardInterrupt" : "EvalError",
+                            first(result.errors()));
+                    return;
+                }
+                if (!silent) {
+                    for (Displayable display : session.drainDisplays()) {
+                        publishDisplayData(routing, request, display);
+                    }
+                    Displayable inline = Displayable.fromWireToken(result.value());
+                    if (inline != null) {
+                        publishDisplayData(routing, request, inline);
+                    } else if (!result.value().isEmpty()) {
+                        publish(routing, WireMessage.reply(request, "execute_result",
+                                "{\"execution_count\":" + count + ",\"data\":{\"text/plain\":"
+                                        + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}"));
+                    }
+                }
             }
-            SnippetResult result = session.eval(code);
-            if (result.hasErrors()) {
-                send(routing, WireMessage.reply(request, "execute_reply",
-                        "{\"status\":\"error\",\"ename\":\"EvalError\",\"evalue\":"
-                                + WireMessage.quoteValue(first(result.errors())) + ",\"execution_count\":1}"));
-                return;
-            }
-            // execute_result on iopub
-            WireMessage resultMessage = WireMessage.reply(request, "execute_result",
-                    "{\"execution_count\":1,\"data\":{\"text/plain\":"
-                            + WireMessage.quoteValue(result.value()) + "},\"metadata\":{}}");
-            publish(routing, resultMessage);
             send(routing, WireMessage.reply(request, "execute_reply",
-                    "{\"status\":\"ok\",\"execution_count\":1}"));
+                    "{\"status\":\"ok\",\"payload\":[],\"user_expressions\":{},\"execution_count\":" + count + "}"));
         } catch (RuntimeException failure) {
-            send(routing, WireMessage.reply(request, "execute_reply",
-                    "{\"status\":\"error\",\"ename\":"
-                            + WireMessage.quoteValue(failure.getClass().getSimpleName())
-                            + ",\"evalue\":"
-                            + WireMessage.quoteValue(failure.getMessage() == null ? "" : failure.getMessage())
-                            + ",\"execution_count\":1}"));
+            error(routing, request, count, silent, failure.getClass().getSimpleName(), failure.getMessage());
         } finally {
+            session.drainDisplays();
             publishStatus(request, "idle");
         }
+    }
+
+    private void stream(List<byte[]> routing, WireMessage request, String name, String text) {
+        if (!text.isEmpty()) {
+            publish(routing, WireMessage.reply(request, "stream", "{\"name\":\"" + name
+                    + "\",\"text\":" + WireMessage.quoteValue(text) + "}"));
+        }
+    }
+
+    private void error(List<byte[]> routing, WireMessage request, int count, boolean silent,
+                       String name, String detail) {
+        String value = WireMessage.quoteValue(detail);
+        String fields = "\"ename\":" + WireMessage.quoteValue(name) + ",\"evalue\":" + value
+                + ",\"traceback\":[" + value + "]";
+        if (!silent) publish(routing, WireMessage.reply(request, "error", "{" + fields + "}"));
+        send(routing, WireMessage.reply(request, "execute_reply",
+                "{\"status\":\"error\",\"execution_count\":" + count + "," + fields + "}"));
+    }
+
+    private void publishDisplayData(List<byte[]> routing, WireMessage request, Displayable item) {
+        StringBuilder data = new StringBuilder("{");
+        data.append(WireMessage.quoteValue(item.mimeType()))
+                .append(':')
+                .append(WireMessage.quoteValue(item.content()));
+        if (!"text/plain".equals(item.mimeType())) {
+            data.append(",\"text/plain\":")
+                    .append(WireMessage.quoteValue("[" + item.mimeType() + " display]"));
+        }
+        data.append('}');
+        WireMessage displayMessage = WireMessage.reply(request, "display_data",
+                "{\"data\":" + data + ",\"metadata\":{}}");
+        publish(routing, displayMessage);
+    }
+
+    public boolean isRunning() {
+        return running.get() && !closed.get();
     }
 
     private void publishStatus(WireMessage request, String state) {
@@ -539,15 +639,26 @@ public final class JupyterKernel implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         running.set(false);
+        if (evaluating.get()) {
+            session.cancel();
+        }
         Thread current = Thread.currentThread();
-        for (Thread worker : workers) {
+        List<Thread> snapshot;
+        synchronized (workers) {
+            snapshot = new ArrayList<>(workers);
+            workers.clear();
+        }
+        for (Thread worker : snapshot) {
             if (worker != current) {
                 worker.interrupt();
             }
         }
-        for (Thread worker : workers) {
+        for (Thread worker : snapshot) {
             if (worker != current) {
                 try {
                     worker.join(2_000);

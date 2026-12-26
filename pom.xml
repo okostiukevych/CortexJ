@@ -212,6 +212,9 @@
         <module>eval/eval-api</module>
         <module>tck/platform</module>
         <module>eval/eval-runner</module>
+        <module>protocols/common</module>
+        <module>protocols/mcp</module>
+        <module>protocols/a2a</module>
         <module>lab/lab-api</module>
         <module>lab/notebook</module>
         <module>train/train-api</module>

@@ -303,6 +303,10 @@ Only a custom event producer supplying `prompt` or `completion` together with
 
 ### Platform track contracts
 
+[Lab and Notebook](lab/README.md) support JShell sessions, Jupyter displays
+and Maven export. [MCP and A2A](protocols/README.md) are optional Java 17
+adapters. These features are available in source builds.
+
 See the [Data contracts](data/README.md), [experiment capture and retention](docs/adr/ADR-033-provenance-v2.md)
 and [Eval CLI guide](eval/README.md). Eval is incubating. Run
 `cortexj eval suite.yaml --model <ref> [--baseline <runId>]` on JDK 17+.

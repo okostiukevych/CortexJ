@@ -31,6 +31,62 @@ public final class Displayable {
         return new Displayable("text/plain", content);
     }
 
+    public static Displayable svg(String svgMarkup) {
+        return new Displayable("image/svg+xml", svgMarkup);
+    }
+
+    public static Displayable html(String htmlMarkup) {
+        return new Displayable("text/html", htmlMarkup);
+    }
+
+    /**
+     * Wire prefix allowing a {@link Displayable} produced inside a JShell
+     * evaluation JVM to be recognized and emitted as a Jupyter
+     * {@code display_data} message with its exact MIME type.
+     */
+    public static final String WIRE_PREFIX = "CORTEXJ_DISPLAY_V1:";
+
+    /**
+     * Encodes this displayable into a single-line ASCII token that survives
+     * JShell value serialization and can be decoded by the notebook kernel.
+     */
+    public String toWireToken() {
+        String encoded = java.util.Base64.getEncoder().encodeToString(
+                content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return WIRE_PREFIX + mimeType + ":" + encoded;
+    }
+
+    /**
+     * Decodes a wire token produced by {@link #toWireToken()}, or returns
+     * {@code null} when the text is not a displayable wire token.
+     */
+    public static Displayable fromWireToken(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        // JShell wraps String values in double quotes when formatting SnippetEvent.value()
+        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1);
+        }
+        if (!trimmed.startsWith(WIRE_PREFIX)) {
+            return null;
+        }
+        String rest = trimmed.substring(WIRE_PREFIX.length());
+        int sep = rest.indexOf(':');
+        if (sep <= 0) {
+            return null;
+        }
+        String mime = rest.substring(0, sep);
+        String b64 = rest.substring(sep + 1);
+        try {
+            byte[] decoded = java.util.Base64.getDecoder().decode(b64);
+            return new Displayable(mime, new String(decoded, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
     public static Displayable table(io.cortexj.data.Frame frame) {
         StringBuilder rendered = new StringBuilder();
         List<String> names = frame.schema().names();

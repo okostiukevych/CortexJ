@@ -51,16 +51,21 @@ jobs:
             ${{ runner.os }}-maven-
       - name: Build and test (shared core + JDK-profile modules)
         run: mvn -B clean install
+      - name: Verify Lab wire tests and run the exported Maven project
+        if: matrix.java == '25'
+        shell: bash
+        run: |
+          python3 .github/scripts/check-lab.py
+          mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
       - name: Verify track versions, protection and registered adapter suites
         if: matrix.java == '25'
         run: python3 .github/scripts/check-tracks.py
 
   macos:
     name: JDK ${{ matrix.java }} on macos-latest
-    # Hosted macOS arm64 runners can hit GitHub capacity queue timeouts;
-    # run the full five-LTS matrix without letting runner-pool congestion
-    # fail the entire workflow.
-    continue-on-error: true
+    # JDK 25 verifies the required three-OS Lab conformance and export checks.
+    # Other macOS lanes retain the runner capacity fallback.
+    continue-on-error: ${{ matrix.java != '25' }}
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -88,6 +93,12 @@ jobs:
             ${{ runner.os }}-maven-
       - name: Build and test (shared core + JDK-profile modules)
         run: mvn -B clean install
+      - name: Verify Lab wire tests and run the exported Maven project
+        if: matrix.java == '25'
+        shell: bash
+        run: |
+          python3 .github/scripts/check-lab.py
+          mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
 
   windows:
     name: JDK ${{ matrix.java }} on windows-latest
@@ -112,6 +123,12 @@ jobs:
             windows-maven-
       - name: Build and test
         run: mvn -B clean install
+      - name: Verify Lab wire tests and run the exported Maven project
+        if: matrix.java == '25'
+        shell: bash
+        run: |
+          python .github/scripts/check-lab.py
+          mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
 
   jpms:
     name: JPMS module descriptors (JDK ${{ matrix.java }})

@@ -29,5 +29,24 @@
       <artifactId>cortexj-data-api</artifactId>
       <version>${cortexj.data.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-api</artifactId>
+      <version>${cortexj.experiments.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-local</artifactId>
+      <version>${cortexj.experiments.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+    </resources>
+  </build>
 </project>
