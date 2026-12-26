@@ -453,7 +453,9 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
             pump.setDaemon(true);
             pump.start();
             try {
-                FinishReason finish = FinishReason.STOP;
+                // Some endpoints send only [DONE], others close after a
+                // finish_reason. Until either arrives, EOF means truncation.
+                FinishReason finish = null;
                 long inputTokens = -1;
                 long outputTokens = -1;
                 long lastActivity = System.currentTimeMillis();
@@ -468,7 +470,7 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
                         item = queue.poll(SSE_POLL_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
-                        break;
+                        throw new IOException("remote stream interrupted", interrupted);
                     }
                     if (item == null) {
                         if (System.currentTimeMillis() - lastActivity >= SSE_IDLE_CEILING_MILLIS) {
@@ -496,9 +498,16 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
                     }
                     String data = line.substring(5).trim();
                     if (data.equals("[DONE]")) {
+                        if (finish == null) {
+                            finish = FinishReason.STOP;
+                        }
                         break;
                     }
                     JsonNode chunk = client.fromJson(data, JsonNode.class);
+                    if (chunk.hasNonNull("error")) {
+                        throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
+                                "Remote endpoint reported a streaming error.");
+                    }
                     JsonNode choice = chunk.path("choices").path(0);
                     String delta = choice.path("delta").path("content").asText("");
                     if (!delta.isEmpty()) {
@@ -547,8 +556,9 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
                             }
                         }
                     }
-                    if (choice.has("finish_reason") && !choice.path("finish_reason").isNull()) {
-                        finish = finishReason(choice.path("finish_reason").asText("stop"));
+                    JsonNode reason = choice.path("finish_reason");
+                    if (reason.isTextual() && !reason.asText().trim().isEmpty()) {
+                        finish = finishReason(reason.asText());
                     }
                     JsonNode usageNode = chunk.path("usage");
                     if (usageNode.has("prompt_tokens")) {
@@ -565,6 +575,10 @@ public final class RemoteOpenAiRuntime implements ModelRuntime {
                     // the subscriber instead of leaving it waiting forever
                     publisher.fail(closedDuringStream());
                     return;
+                }
+                if (finish == null) {
+                    throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
+                            "Remote stream ended before a completion marker.");
                 }
                 if (!toolAccumulator.isEmpty()) {
                     java.util.SortedSet<Integer> slots = new java.util.TreeSet<Integer>(toolAccumulator.keySet());

@@ -229,11 +229,13 @@ jobs:
         run: mvn -B clean install
 
   # Binary compatibility gate: the baseline is the previous release, published
-  # in the cortexj-maven repository (declared in the parent POM). This job
+  # in the cortexj-maven repository, fetched outside the reactor. This job
   # fails the build on any binary-incompatible change to the Public API /
   # Stable SPI tiers without a major version bump.
   compat:
-    name: Binary compatibility (japicmp vs the latest release (1.0.3))
+    name: Binary compatibility (japicmp vs the latest release)
+    env:
+      COMPAT_BASELINE: '1.0.3'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -249,8 +251,10 @@ jobs:
           key: ${{ runner.os }}-maven-compat-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             ${{ runner.os }}-maven-
-      - name: japicmp against the 1.0.3 baseline
-        run: mvn -B verify -pl api,spi,model,planner -am -Pcompat -Dcortexj.api.baseline=1.0.3 -Dcortexj.compat.skip=false -DskipTests
+      - name: japicmp against the published baseline
+        run: mvn -B verify -pl api,spi,model,planner -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
+      - name: Verify that removing a public method fails even at identical coordinates
+        run: bash .github/scripts/test-compat.sh "$COMPAT_BASELINE"
 
   # Dependency CVE sweep (Audit-2, issue #242). NVD data is cached between
   # runs; the scan fails on untriaged CVSS>=7 findings (in-repo suppressions

@@ -209,8 +209,15 @@ Layering rules (enforced by module boundaries):
 | `cortexj-repository-local` | Local filesystem repository (`cortexj-model.json` manifests) |
 | `cortexj-repository-huggingface` | Hugging Face resolver (immutable revisions, offline mode) |
 | `cortexj-repository-http` | Plain HTTP(S) URL references (ETag revisions, trust notes) |
-| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, llama-server, gateways) |
+| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, SGLang, LM Studio, mistral.rs, NVIDIA NIM, gateways) |
+| `cortexj-runtime-ollama` | Native Ollama REST provider (`/api/tags`, `/api/chat` NDJSON streaming, `/api/embed`, loopback auto-probe) |
+| `cortexj-runtime-triton` | Open Inference Protocol v2 provider (KServe V2 / NVIDIA Triton / TensorRT-LLM / Seldon / Ray Serve) |
+| `cortexj-runtime-mlx` | Apple MLX provider for Apple Silicon unified memory (managed `mlx_lm.server` + `MlxServerLauncher` SPI) |
+| `cortexj-runtime-openvino` | Intel OpenVINO GenAI / OVMS provider (CPU, Arc GPU, AI PC NPU; `/v3/chat/completions`, `/v3/embeddings`) |
 | `cortexj-runtime-onnx` | ONNX Runtime provider (probe, session load, Hf tokenizer, embeddings) |
+| `cortexj-runtime-onnx-genai` | Microsoft ONNX Runtime GenAI LLM provider (reflective `ai.onnxruntime.genai.*` bridge + `OnnxGenAiBackend` SPI) |
+| `cortexj-runtime-litert` | Google LiteRT / LiteRT-LM edge provider (`.litertlm`, `.tflite`, `.task`; `LiteRtRunner` SPI) |
+| `cortexj-runtime-executorch` | Meta ExecuTorch edge provider (`.pte` programs; `ExecuTorchRunner` SPI) |
 | `cortexj-runtime-llamacpp` | llama.cpp provider: probe, **managed llama-server process bridge** (blocking + SSE execution), honest diagnostics |
 | `cortexj-runtime-djl` | DJL provider (honest engine probe, ONNX embeddings when engine artifacts are added) |
 | `cortexj-runtime-isolated` | Isolated native worker mode: child-JVM runtime host for crash isolation, opt-in per runtime |
@@ -231,6 +238,28 @@ Layering rules (enforced by module boundaries):
 | `cortexj-starter-java8/11/17/21/25` | Maven starters with JVM validation |
 | `cortexj-tck` | Technology compatibility kit for runtime/repository providers |
 | `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / cache list,clean / bundle create,verify` |
+
+### Runtime configuration on the main branch
+
+The starters and CLI discover providers through `ServiceLoader`. Use `cortexj doctor`
+to check the local installation. These modules are not included in the 1.0.3 release.
+
+| Runtime ID | Deployment requirements |
+|---|---|
+| `ollama` | Serve the model in Ollama. The default endpoint is `http://127.0.0.1:11434`. Override with `CORTEXJ_OLLAMA_HOST`. Runtime options include `model`, `numCtx` and `keepAlive`. |
+| `triton` | Set `CORTEXJ_TRITON_URL` and optionally `CORTEXJ_TRITON_API_KEY`. Generation requires the Triton generate extension. The V2 embedding endpoint expects a BYTES input and a dense two-dimensional output. |
+| `openvino` | Set `CORTEXJ_OPENVINO_URL` and optionally `CORTEXJ_OPENVINO_API_KEY`. OVMS must already serve the model. The server selects its hardware. |
+| `mlx` | Install `mlx_lm.server` on Apple Silicon and set `CORTEXJ_MLX_SERVER` to its executable. Supply the local model bundle or an `MlxServerLauncher`. |
+| `onnx-genai` | Supply Microsoft's ONNX Runtime GenAI Java bindings (0.20 API), matching native libraries, and a complete model directory containing the ONNX file and configuration. Discovery checks Java signatures only. |
+| `litert` | Set `CORTEXJ_LITERT_BIN` to `litert_lm_main` for CPU text generation. Use a custom `LiteRtRunner` for other model types or command protocols. |
+| `executorch` | Set `CORTEXJ_EXECUTORCH_BIN` to a compatible `llama_main` and pass the model's tokenizer in the `tokenizerPath` runtime option. |
+
+Ollama, Triton and OVMS use HTTP and require remote execution to be enabled.
+They do not upload local model weights. Use a preformatted text prompt with
+the default ONNX GenAI, LiteRT and ExecuTorch adapters. Their custom backend
+interfaces can implement model-specific chat templates. The two command-line
+runners pass the prompt as an argument, which may be visible to local process
+inspection. Use the in-process SPI for sensitive inputs.
 
 ## Status
 
@@ -275,6 +304,10 @@ and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
 - The `compat` profile enforces japicmp binary compatibility gating on the
   public API tier (`api`, `spi`, `model`, `planner`) against a released baseline
   (`-Pcompat -Dcortexj.compat.skip=false -Dcortexj.api.baseline=<version>`).
+  This check needs network access to fetch the published JARs directly from
+  CortexJ Maven, even when a local build has the same version. Run
+  `bash .github/scripts/test-compat.sh 1.0.3` to verify that removing a public
+  method in a temporary copy triggers a binary incompatibility.
 
 **Known limitations**
 
