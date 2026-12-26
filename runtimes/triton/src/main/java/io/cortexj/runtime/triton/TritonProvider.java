@@ -69,7 +69,7 @@ public final class TritonProvider implements RuntimeProvider {
         }
         String redacted = HttpGuards.redactUrlForLogging(baseUrl);
         if (context.isOffline()) {
-            return RuntimeProbeResult.degraded("Triton endpoint configured (" + redacted
+            return RuntimeProbeResult.unavailable("Triton endpoint configured (" + redacted
                     + ") but unreachable in offline mode");
         }
         String apiKey = firstNonEmpty(
@@ -103,6 +103,10 @@ public final class TritonProvider implements RuntimeProvider {
 
     @Override
     public ModelRuntime open(RuntimeOpenRequest request) {
+        if (Boolean.parseBoolean(request.platformConfiguration().get("offline"))) {
+            throw new RuntimeCompatibilityException(ErrorCode.RUNTIME_UNAVAILABLE,
+                    "HTTP inference is disabled in offline mode", "Use a local runtime.");
+        }
         String baseUrl = firstNonEmpty(
                 request.platformConfiguration().get(CONFIG_BASE_URL),
                 System.getProperty("cortexj.triton.url"),

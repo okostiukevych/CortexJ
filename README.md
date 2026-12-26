@@ -239,6 +239,28 @@ Layering rules (enforced by module boundaries):
 | `cortexj-tck` | Technology compatibility kit for runtime/repository providers |
 | `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / cache list,clean / bundle create,verify` |
 
+### Runtime configuration on the main branch
+
+The starters and CLI discover providers through `ServiceLoader`. Use `cortexj doctor`
+to check the local installation. These modules are not included in the 1.0.3 release.
+
+| Runtime ID | Deployment requirements |
+|---|---|
+| `ollama` | Serve the model in Ollama. The default endpoint is `http://127.0.0.1:11434`. Override with `CORTEXJ_OLLAMA_HOST`. Runtime options include `model`, `numCtx` and `keepAlive`. |
+| `triton` | Set `CORTEXJ_TRITON_URL` and optionally `CORTEXJ_TRITON_API_KEY`. Generation requires the Triton generate extension. The V2 embedding endpoint expects a BYTES input and a dense two-dimensional output. |
+| `openvino` | Set `CORTEXJ_OPENVINO_URL` and optionally `CORTEXJ_OPENVINO_API_KEY`. OVMS must already serve the model. The server selects its hardware. |
+| `mlx` | Install `mlx_lm.server` on Apple Silicon and set `CORTEXJ_MLX_SERVER` to its executable. Supply the local model bundle or an `MlxServerLauncher`. |
+| `onnx-genai` | Supply Microsoft's ONNX Runtime GenAI Java bindings (0.20 API), matching native libraries, and a complete model directory containing the ONNX file and configuration. Discovery checks Java signatures only. |
+| `litert` | Set `CORTEXJ_LITERT_BIN` to `litert_lm_main` for CPU text generation. Use a custom `LiteRtRunner` for other model types or command protocols. |
+| `executorch` | Set `CORTEXJ_EXECUTORCH_BIN` to a compatible `llama_main` and pass the model's tokenizer in the `tokenizerPath` runtime option. |
+
+Ollama, Triton and OVMS use HTTP and require remote execution to be enabled.
+They do not upload local model weights. Use a preformatted text prompt with
+the default ONNX GenAI, LiteRT and ExecuTorch adapters. Their custom backend
+interfaces can implement model-specific chat templates. The two command-line
+runners pass the prompt as an argument, which may be visible to local process
+inspection. Use the in-process SPI for sensitive inputs.
+
 ## Status
 
 CortexJ **1.0.3** is feature-complete for the runtime track: model

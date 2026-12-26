@@ -3,6 +3,7 @@ package io.cortexj.runtime.openvino;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import io.cortexj.inference.EmbeddingCapability;
 import io.cortexj.inference.EmbeddingRequest;
 import io.cortexj.inference.EmbeddingResponse;
 import io.cortexj.inference.GenerationRequest;
@@ -36,7 +37,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,7 +50,6 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
     @BeforeAll
     static void startStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Executors.newFixedThreadPool(4));
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
         server.createContext("/v2/health/ready", new HttpHandler() {
@@ -65,6 +64,14 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
                 byte[] buf = new byte[4096];
                 int n = exchange.getRequestBody().read(buf);
                 String body = n > 0 ? new String(buf, 0, n, StandardCharsets.UTF_8) : "";
+                if (body.contains("fail-after-token")) {
+                    respond(exchange, 200, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":\"backend failed\"}\n\n");
+                    return;
+                }
+                if (body.contains("truncated-reply")) {
+                    respond(exchange, 200, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n");
+                    return;
+                }
                 if (body.contains("\"stream\":true")) {
                     String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Open\"}}]}\n\n"
                             + "data: {\"choices\":[{\"delta\":{\"content\":\"VINO\"}}]}\n\n"
@@ -123,7 +130,7 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
 
     @Override
     protected DeviceType loadableArtifactDevice() {
-        return DeviceType.NPU;
+        return DeviceType.REMOTE;
     }
 
     @Override
@@ -140,7 +147,7 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
                         .build(),
                 artifactNodeFor(ArtifactFormat.OPENVINO_IR),
                 artifactPath,
-                DeviceType.NPU,
+                DeviceType.REMOTE,
                 Collections.<String, Object>emptyMap(),
                 Collections.singletonMap(OpenVinoProvider.CONFIG_BASE_URL, baseUrl),
                 testEnvironment(), testHardware(true), null, null);
@@ -149,6 +156,8 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
     private static String collect(TokenStream stream) throws InterruptedException {
         final StringBuilder sb = new StringBuilder();
         final CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<io.cortexj.error.CortexJException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         stream.subscribe(new TokenConsumer() {
             @Override
             public void onToken(Token token) {
@@ -162,10 +171,14 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
 
             @Override
             public void onError(io.cortexj.error.CortexJException error) {
+                failure.set(error);
                 done.countDown();
             }
         });
         assertTrue(done.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw failure.get();
+        }
         return sb.toString();
     }
 
@@ -182,7 +195,7 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
                             .revision("main").task(TaskCapability.TEXT_GENERATION).build(),
                     artifactNodeFor(ArtifactFormat.OPENVINO_IR),
                     null,
-                    DeviceType.NPU,
+                    DeviceType.REMOTE,
                     Collections.<String, Object>emptyMap()));
             try {
                 OpenVinoRuntime.OpenVinoModel ov = (OpenVinoRuntime.OpenVinoModel) model;
@@ -190,7 +203,11 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
                 assertEquals("Hello from OpenVINO", gen.text());
                 TokenStream stream = ov.stream(GenerationRequest.prompt("hi"));
                 assertEquals("OpenVINO", collect(stream));
-                EmbeddingResponse emb = ov.embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(ov.stream(GenerationRequest.prompt("fail-after-token"))));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(ov.stream(GenerationRequest.prompt("truncated-reply"))));
+                EmbeddingResponse emb = ((EmbeddingCapability) model).embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
                 assertEquals(1, emb.vectors().size());
                 assertEquals(2, emb.vectors().get(0).length);
             } finally {
@@ -199,5 +216,17 @@ class OpenVinoProviderTckTest extends RuntimeProviderContract {
         } finally {
             runtime.close();
         }
+    }
+
+    @Test
+    void httpInferenceRespectsRemoteAndOfflinePolicy() {
+        RuntimeProvider http = provider();
+        assertEquals(DeviceType.REMOTE, http.evaluate(evaluationRequest(ArtifactFormat.REMOTE)).proposedDevice());
+        assertTrue(!http.evaluate(evaluationRequest(ArtifactFormat.GGUF)).isSupported());
+        assertEquals(DeviceType.REMOTE, http.evaluate(evaluationRequest(ArtifactFormat.OPENVINO_IR)).proposedDevice());
+        RuntimeOpenRequest offline = new RuntimeOpenRequest(null, null, null, DeviceType.REMOTE,
+                null, Collections.singletonMap("offline", "true"), testEnvironment(), testHardware(false), null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.RuntimeCompatibilityException.class,
+                () -> http.open(offline));
     }
 }

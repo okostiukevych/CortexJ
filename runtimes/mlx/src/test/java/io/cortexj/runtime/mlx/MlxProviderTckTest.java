@@ -31,7 +31,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,7 +46,6 @@ class MlxProviderTckTest extends RuntimeProviderContract {
     static void startStub() throws IOException {
         tempModelDir = java.nio.file.Files.createTempDirectory("cortexj-mlx-tck-");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Executors.newFixedThreadPool(4));
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
         server.createContext("/v1/chat/completions", new HttpHandler() {
@@ -56,6 +54,14 @@ class MlxProviderTckTest extends RuntimeProviderContract {
                 byte[] reqBytes = new byte[4096];
                 int n = exchange.getRequestBody().read(reqBytes);
                 String body = n > 0 ? new String(reqBytes, 0, n, StandardCharsets.UTF_8) : "";
+                if (body.contains("fail-after-token")) {
+                    respond(exchange, 200, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":\"backend failed\"}\n\n");
+                    return;
+                }
+                if (body.contains("truncated-reply")) {
+                    respond(exchange, 200, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n");
+                    return;
+                }
                 if (body.contains("\"stream\":true")) {
                     String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Apple \"}}]}\n\n"
                             + "data: {\"choices\":[{\"delta\":{\"content\":\"MLX\"}}]}\n\n"
@@ -143,6 +149,8 @@ class MlxProviderTckTest extends RuntimeProviderContract {
     private static String collect(TokenStream stream) throws InterruptedException {
         final StringBuilder sb = new StringBuilder();
         final CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<io.cortexj.error.CortexJException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         stream.subscribe(new TokenConsumer() {
             @Override
             public void onToken(Token token) {
@@ -156,10 +164,14 @@ class MlxProviderTckTest extends RuntimeProviderContract {
 
             @Override
             public void onError(io.cortexj.error.CortexJException error) {
+                failure.set(error);
                 done.countDown();
             }
         });
         assertTrue(done.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw failure.get();
+        }
         return sb.toString();
     }
 
@@ -181,11 +193,33 @@ class MlxProviderTckTest extends RuntimeProviderContract {
                 assertEquals("Hello from MLX", gen.text());
                 TokenStream stream = mlx.stream(GenerationRequest.prompt("hi"));
                 assertEquals("Apple MLX", collect(stream));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(mlx.stream(GenerationRequest.prompt("fail-after-token"))));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(mlx.stream(GenerationRequest.prompt("truncated-reply"))));
             } finally {
                 model.close();
             }
         } finally {
             runtime.close();
         }
+    }
+
+    @Test
+    void lateServerIsStoppedWhenRuntimeClosedDuringLaunch() {
+        java.util.concurrent.atomic.AtomicInteger stopped = new java.util.concurrent.atomic.AtomicInteger();
+        ModelRuntime[] owner = new ModelRuntime[1];
+        MlxProvider provider = new MlxProvider((path, timeout) -> {
+            owner[0].close();
+            return new MlxServerLauncher.Endpoint() {
+                public String baseUrl() { return baseUrl; }
+                public void close() { stopped.incrementAndGet(); }
+            };
+        });
+        owner[0] = provider.open(openRequest(tempModelDir));
+        org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.ModelLoadException.class, () ->
+                owner[0].load(new RuntimeModelRequest(null, null, tempModelDir, DeviceType.GPU, null)));
+        owner[0].close();
+        assertEquals(1, stopped.get());
     }
 }

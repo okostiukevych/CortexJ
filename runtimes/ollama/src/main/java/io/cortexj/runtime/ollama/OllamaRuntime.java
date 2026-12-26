@@ -3,6 +3,8 @@ package io.cortexj.runtime.ollama;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.cortexj.ErrorCode;
 import io.cortexj.error.InferenceException;
+import io.cortexj.error.ModelLoadException;
+import io.cortexj.inference.EmbeddingCapability;
 import io.cortexj.inference.EmbeddingRequest;
 import io.cortexj.inference.EmbeddingResponse;
 import io.cortexj.inference.FinishReason;
@@ -20,6 +22,8 @@ import io.cortexj.spi.runtime.ModelRuntime;
 import io.cortexj.spi.runtime.RuntimeModel;
 import io.cortexj.spi.runtime.RuntimeModelRequest;
 import io.cortexj.stream.TokenStream;
+import io.cortexj.stream.internal.ModelOperations;
+import io.cortexj.stream.internal.StreamFrames;
 import io.cortexj.stream.internal.TokenStreamPublisher;
 
 import java.io.BufferedReader;
@@ -36,16 +40,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class OllamaRuntime implements ModelRuntime {
 
@@ -55,8 +56,8 @@ public final class OllamaRuntime implements ModelRuntime {
     private final boolean ownsExecutor;
     private final OllamaHttpClient client;
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final Set<HttpURLConnection> liveStreams = Collections.newSetFromMap(
-            new ConcurrentHashMap<HttpURLConnection, Boolean>());
+    private final Set<OllamaModel> models = Collections.newSetFromMap(
+            new ConcurrentHashMap<OllamaModel, Boolean>());
 
     OllamaRuntime(RuntimeId runtimeId, String baseUrl, ExecutorService executor, OllamaHttpClient client) {
         this.runtimeId = runtimeId;
@@ -84,18 +85,31 @@ public final class OllamaRuntime implements ModelRuntime {
         String modelName = resolveModelName(request);
         String keepAlive = optionAsString(request.runtimeOptions(), "keepAlive");
         Integer numCtx = optionAsInt(request.runtimeOptions(), "numCtx");
-        return new OllamaModel(modelName, keepAlive, numCtx);
+        OllamaModel model = new OllamaModel(modelName, keepAlive, numCtx);
+        synchronized (models) {
+            if (!closed.get()) {
+                models.add(model);
+                return model;
+            }
+        }
+        model.close();
+        throw new ModelLoadException(ErrorCode.LOAD_FAILED,
+                "Runtime closed while opening model", "Open a new runtime session.");
     }
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
+        OllamaModel[] snapshot;
+        synchronized (models) {
+            if (!closed.compareAndSet(false, true)) {
+                return;
+            }
+            snapshot = models.toArray(new OllamaModel[0]);
+            models.clear();
         }
-        for (HttpURLConnection conn : liveStreams) {
-            disconnectAsync(conn);
+        for (OllamaModel model : snapshot) {
+            model.close();
         }
-        liveStreams.clear();
         if (ownsExecutor) {
             executor.shutdownNow();
         }
@@ -135,26 +149,13 @@ public final class OllamaRuntime implements ModelRuntime {
         return null;
     }
 
-    private static void disconnectAsync(final HttpURLConnection connection) {
-        Thread t = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    connection.disconnect();
-                } catch (RuntimeException ignored) {
-                }
-            }
-        }, "cortexj-ollama-disconnect");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    final class OllamaModel implements RuntimeModel, TextGenerationCapability {
+    final class OllamaModel implements RuntimeModel, TextGenerationCapability, EmbeddingCapability {
 
         private final String modelName;
         private final String keepAlive;
         private final Integer numCtx;
-        private volatile boolean modelClosed;
+        private final ModelOperations operations = new ModelOperations();
+        private final AtomicBoolean modelClosed = new AtomicBoolean(false);
 
         OllamaModel(String modelName, String keepAlive, Integer numCtx) {
             this.modelName = modelName;
@@ -188,33 +189,27 @@ public final class OllamaRuntime implements ModelRuntime {
 
         @Override
         public CompletionStage<InferenceResponse> executeAsync(final InferenceRequest request) {
-            try {
-                return CompletableFuture.supplyAsync(new java.util.function.Supplier<InferenceResponse>() {
-                    @Override
-                    public InferenceResponse get() {
-                        return execute(request);
-                    }
-                }, executor);
-            } catch (RejectedExecutionException saturated) {
-                CompletableFuture<InferenceResponse> failed = new CompletableFuture<InferenceResponse>();
-                failed.completeExceptionally(new InferenceException(ErrorCode.INFERENCE_FAILED,
-                        "Ollama IO executor saturated: " + saturated.getMessage(), saturated));
-                return failed;
-            }
+            return operations.submit(executor, () -> execute(request));
         }
 
         @Override
         public GenerationResponse generate(GenerationRequest request) {
             requireOpen("generate");
             Map<String, Object> payload = chatPayload(request, false);
-            try {
-                OllamaHttpClient.Response response = client.post(baseUrl, "/api/chat", client.toJson(payload));
+            try (ModelOperations.Call call = operations.begin()) {
+                OllamaHttpClient.Response response = client.post(call, baseUrl, "/api/chat", client.toJson(payload));
                 if (!response.isOk()) {
                     throw new InferenceException(ErrorCode.INFERENCE_FAILED,
                             "Ollama /api/chat returned HTTP " + response.status + ": " + response.body,
                             "Ensure model '" + modelName + "' is pulled (`ollama pull " + modelName + "`).");
                 }
                 JsonNode root = client.fromJson(response.body, JsonNode.class);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from ollama");
+                }
+                if (!root.path("done").asBoolean(false) || !root.path("message").path("content").isTextual()) {
+                    throw new IOException("Incomplete Ollama chat response");
+                }
                 String text = root.path("message").path("content").asText("");
                 FinishReason finish = mapDoneReason(root.path("done_reason").asText("stop"));
                 TokenUsage usage = usageOf(root);
@@ -230,33 +225,11 @@ public final class OllamaRuntime implements ModelRuntime {
         public TokenStream stream(GenerationRequest request) {
             requireOpen("stream");
             final Map<String, Object> payload = chatPayload(request, true);
-            final TokenStreamPublisher publisher = new TokenStreamPublisher();
-            final AtomicBoolean cancelled = new AtomicBoolean(false);
-            final AtomicReference<HttpURLConnection> active = new AtomicReference<HttpURLConnection>();
-            publisher.onCancel(new Runnable() {
-                @Override
-                public void run() {
-                    cancelled.set(true);
-                    HttpURLConnection conn = active.get();
-                    if (conn != null) {
-                        disconnectAsync(conn);
-                    }
-                }
-            });
-            try {
-                executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        streamNdjson(publisher, payload, cancelled, active);
-                    }
-                });
-            } catch (RejectedExecutionException saturated) {
-                publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
-                        "Ollama stream rejected: IO queue saturated", saturated));
-            }
-            return publisher.stream();
+            return operations.stream(executor, (publisher, call) ->
+                    streamNdjson(publisher, payload, call));
         }
 
+        @Override
         public EmbeddingResponse embed(EmbeddingRequest request) {
             requireOpen("embed");
             Map<String, Object> payload = new LinkedHashMap<String, Object>();
@@ -265,24 +238,36 @@ public final class OllamaRuntime implements ModelRuntime {
             if (keepAlive != null && !keepAlive.isEmpty()) {
                 payload.put("keep_alive", keepAlive);
             }
-            try {
-                OllamaHttpClient.Response response = client.post(baseUrl, "/api/embed", client.toJson(payload));
+            try (ModelOperations.Call call = operations.begin()) {
+                OllamaHttpClient.Response response = client.post(call, baseUrl, "/api/embed", client.toJson(payload));
                 if (!response.isOk()) {
                     throw new InferenceException(ErrorCode.INFERENCE_FAILED,
                             "Ollama /api/embed returned HTTP " + response.status + ": " + response.body,
                             "Ensure embedding model '" + modelName + "' is available in Ollama.");
                 }
                 JsonNode root = client.fromJson(response.body, JsonNode.class);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from ollama");
+                }
                 JsonNode embeddingsNode = root.path("embeddings");
                 List<float[]> vectors = new ArrayList<float[]>();
-                if (embeddingsNode.isArray()) {
-                    for (JsonNode row : embeddingsNode) {
-                        float[] vec = new float[row.size()];
-                        for (int i = 0; i < row.size(); i++) {
-                            vec[i] = (float) row.get(i).asDouble();
-                        }
-                        vectors.add(vec);
+                if (!embeddingsNode.isArray() || embeddingsNode.size() != request.texts().size()) {
+                    throw new IOException("Unexpected embedding count");
+                }
+                for (JsonNode row : embeddingsNode) {
+                    if (!row.isArray() || row.size() == 0
+                            || (!vectors.isEmpty() && vectors.get(0).length != row.size())) {
+                        throw new IOException("Unexpected embedding dimensions");
                     }
+                    float[] vec = new float[row.size()];
+                    for (int i = 0; i < vec.length; i++) {
+                        JsonNode value = row.get(i);
+                        if (!value.isNumber() || !Float.isFinite(value.floatValue())) {
+                            throw new IOException("Invalid embedding value");
+                        }
+                        vec[i] = value.floatValue();
+                    }
+                    vectors.add(vec);
                 }
                 return new EmbeddingResponse(vectors);
             } catch (IOException e) {
@@ -292,12 +277,10 @@ public final class OllamaRuntime implements ModelRuntime {
         }
 
         private void streamNdjson(TokenStreamPublisher publisher, Map<String, Object> payload,
-                                  AtomicBoolean cancelled, AtomicReference<HttpURLConnection> active) {
-            HttpURLConnection conn = null;
+                                  ModelOperations.Call call) {
             try {
-                conn = client.openStreamPost(baseUrl, "/api/chat", client.toJson(payload));
-                active.set(conn);
-                liveStreams.add(conn);
+                HttpURLConnection conn = client.openStreamPost(call, baseUrl, "/api/chat", client.toJson(payload));
+                call.checkCancelled();
                 int status = conn.getResponseCode();
                 if (status < 200 || status >= 300) {
                     String err = OllamaHttpClient.readBounded(conn.getErrorStream());
@@ -308,16 +291,19 @@ public final class OllamaRuntime implements ModelRuntime {
                 }
                 InputStream in = conn.getInputStream();
                 BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-                FinishReason finish = FinishReason.STOP;
+                FinishReason finish = null;
                 TokenUsage usage = TokenUsage.unknown();
                 try {
                     String line;
-                    while (!cancelled.get() && !modelClosed && !closed.get() && (line = reader.readLine()) != null) {
+                    while (!call.isCancelled() && !modelClosed.get() && !closed.get() && (line = StreamFrames.readLine(reader)) != null) {
                         String trimmed = line.trim();
                         if (trimmed.isEmpty()) {
                             continue;
                         }
                         JsonNode node = client.fromJson(trimmed, JsonNode.class);
+                        if (node == null || !node.isObject() || node.hasNonNull("error")) {
+                            throw new IOException("Invalid response or inference error from ollama");
+                        }
                         String chunk = node.path("message").path("content").asText("");
                         if (!chunk.isEmpty()) {
                             publisher.publish(chunk);
@@ -331,26 +317,24 @@ public final class OllamaRuntime implements ModelRuntime {
                 } finally {
                     reader.close();
                 }
-                if (cancelled.get()) {
+                if (call.isCancelled()) {
                     return;
                 }
-                if (modelClosed || closed.get()) {
+                if (modelClosed.get() || closed.get()) {
                     publisher.fail(new InferenceException(ErrorCode.INFERENCE_CANCELLED,
                             "Ollama model closed during streaming", "Re-open the model and retry."));
                     return;
                 }
+                if (finish == null) {
+                    throw new IOException("Incomplete Ollama response: missing done=true");
+                }
                 publisher.complete(finish, usage.inputTokens(), usage.outputTokens());
             } catch (Exception e) {
-                if (cancelled.get()) {
+                if (call.isCancelled()) {
                     return;
                 }
                 publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
                         "Ollama stream failed: " + e.getMessage(), e));
-            } finally {
-                if (conn != null) {
-                    liveStreams.remove(conn);
-                    disconnectAsync(conn);
-                }
             }
         }
 
@@ -394,7 +378,7 @@ public final class OllamaRuntime implements ModelRuntime {
         }
 
         private void requireOpen(String op) {
-            if (modelClosed || closed.get()) {
+            if (modelClosed.get() || closed.get()) {
                 throw new InferenceException(ErrorCode.INFERENCE_FAILED,
                         "Cannot call " + op + " on a closed Ollama model",
                         "Load the model again before invoking inference.");
@@ -403,7 +387,10 @@ public final class OllamaRuntime implements ModelRuntime {
 
         @Override
         public void close() {
-            modelClosed = true;
+            if (modelClosed.compareAndSet(false, true)) {
+                models.remove(this);
+                operations.close(null);
+            }
         }
     }
 

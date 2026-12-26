@@ -136,4 +136,13 @@ class ExecuTorchProviderTckTest extends RuntimeProviderContract {
             runtime.close();
         }
     }
+
+    @Test
+    void cliOutputDoesNotEchoPromptOrDiagnostics() throws Exception {
+        StringBuilder tokens = new StringBuilder();
+        String text = ProcessExecuTorchRunner.decode(
+                new java.io.StringReader("promptanswer"), "prompt", tokens::append);
+        assertEquals("answer", text);
+        assertEquals(text, tokens.toString());
+    }
 }

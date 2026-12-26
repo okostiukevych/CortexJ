@@ -25,7 +25,7 @@ public final class OnnxGenAiProvider implements RuntimeProvider {
 
     private final RuntimeId id = RuntimeId.of("onnx-genai");
     private final RuntimeDescriptor descriptor = RuntimeDescriptor.builder(id)
-            .version("0.17")
+            .version("0.20")
             .format(ArtifactFormat.ONNX)
             .device(DeviceType.CPU)
             .device(DeviceType.GPU)
@@ -64,10 +64,10 @@ public final class OnnxGenAiProvider implements RuntimeProvider {
         }
         NativeRuntimeException failure = new NativeRuntimeException(
                 ErrorCode.NATIVE_LIBRARY_MISSING,
-                "ONNX Runtime GenAI Java bindings are not on the classpath (" + backend.availabilityDetail() + ").",
+                "ONNX Runtime GenAI Java bindings unavailable (" + backend.availabilityDetail() + ").",
                 "Add Microsoft's onnxruntime-genai JAR and native library to your application classpath.");
         failure.detail("runtime", id.value());
-        return RuntimeProbeResult.unavailable("onnxruntime-genai library not on classpath", failure);
+        return RuntimeProbeResult.unavailable(backend.availabilityDetail(), failure);
     }
 
     @Override

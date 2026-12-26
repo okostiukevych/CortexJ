@@ -3,6 +3,7 @@ package io.cortexj.runtime.ollama;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import io.cortexj.inference.EmbeddingCapability;
 import io.cortexj.inference.EmbeddingRequest;
 import io.cortexj.inference.EmbeddingResponse;
 import io.cortexj.inference.GenerationRequest;
@@ -37,7 +38,6 @@ import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,7 +51,6 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
     @BeforeAll
     static void startStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Executors.newFixedThreadPool(4));
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
         server.createContext("/api/tags", new HttpHandler() {
@@ -64,6 +63,14 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
             @Override
             public void handle(HttpExchange exchange) throws IOException {
                 String body = OllamaHttpClient.readBounded(exchange.getRequestBody());
+                if (body.contains("fail-after-token")) {
+                    respond(exchange, 200, "{\"message\":{\"content\":\"partial\"},\"done\":false}\n{\"error\":\"backend failed\"}\n\n");
+                    return;
+                }
+                if (body.contains("truncated-reply")) {
+                    respond(exchange, 200, "{\"message\":{\"content\":\"partial\"},\"done\":false}\n");
+                    return;
+                }
                 if (body.contains("\"stream\":true")) {
                     String ndjson = "{\"message\":{\"role\":\"assistant\",\"content\":\"Hello \"},\"done\":false}\n"
                             + "{\"message\":{\"role\":\"assistant\",\"content\":\"Ollama\"},\"done\":false}\n"
@@ -147,6 +154,8 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
     private static String collect(TokenStream stream) throws InterruptedException {
         final StringBuilder sb = new StringBuilder();
         final CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<io.cortexj.error.CortexJException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         stream.subscribe(new TokenConsumer() {
             @Override
             public void onToken(Token token) {
@@ -160,10 +169,14 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
 
             @Override
             public void onError(io.cortexj.error.CortexJException error) {
+                failure.set(error);
                 done.countDown();
             }
         });
         assertTrue(done.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw failure.get();
+        }
         return sb.toString();
     }
 
@@ -191,8 +204,12 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
 
                 TokenStream stream = ollama.stream(GenerationRequest.prompt("hi"));
                 assertEquals("Hello Ollama", collect(stream));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(ollama.stream(GenerationRequest.prompt("fail-after-token"))));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(ollama.stream(GenerationRequest.prompt("truncated-reply"))));
 
-                EmbeddingResponse emb = ollama.embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
+                EmbeddingResponse emb = ((EmbeddingCapability) model).embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
                 assertEquals(1, emb.vectors().size());
                 assertEquals(3, emb.vectors().get(0).length);
             } finally {
@@ -209,5 +226,16 @@ class OllamaProviderTckTest extends RuntimeProviderContract {
         Map<String, String> cfg = Collections.singletonMap(OllamaProvider.CONFIG_BASE_URL, "http://127.0.0.1:1");
         RuntimeProbeResult probe = provider.probe(new RuntimeProbeContext(testEnvironment(), testHardware(false), false, cfg));
         assertEquals(RuntimeHealth.UNAVAILABLE, probe.health());
+    }
+
+    @Test
+    void httpInferenceRespectsRemoteAndOfflinePolicy() {
+        RuntimeProvider http = provider();
+        assertEquals(DeviceType.REMOTE, http.evaluate(evaluationRequest(ArtifactFormat.REMOTE)).proposedDevice());
+        assertTrue(!http.evaluate(evaluationRequest(ArtifactFormat.GGUF)).isSupported());
+        RuntimeOpenRequest offline = new RuntimeOpenRequest(null, null, null, DeviceType.REMOTE,
+                null, Collections.singletonMap("offline", "true"), testEnvironment(), testHardware(false), null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.RuntimeCompatibilityException.class,
+                () -> http.open(offline));
     }
 }

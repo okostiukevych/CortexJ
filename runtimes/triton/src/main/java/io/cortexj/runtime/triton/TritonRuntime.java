@@ -3,6 +3,8 @@ package io.cortexj.runtime.triton;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.cortexj.ErrorCode;
 import io.cortexj.error.InferenceException;
+import io.cortexj.error.ModelLoadException;
+import io.cortexj.inference.EmbeddingCapability;
 import io.cortexj.inference.EmbeddingRequest;
 import io.cortexj.inference.EmbeddingResponse;
 import io.cortexj.inference.FinishReason;
@@ -20,6 +22,8 @@ import io.cortexj.spi.runtime.ModelRuntime;
 import io.cortexj.spi.runtime.RuntimeModel;
 import io.cortexj.spi.runtime.RuntimeModelRequest;
 import io.cortexj.stream.TokenStream;
+import io.cortexj.stream.internal.ModelOperations;
+import io.cortexj.stream.internal.StreamFrames;
 import io.cortexj.stream.internal.TokenStreamPublisher;
 
 import java.io.BufferedReader;
@@ -38,16 +42,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class TritonRuntime implements ModelRuntime {
 
@@ -58,8 +59,8 @@ public final class TritonRuntime implements ModelRuntime {
     private final boolean ownsExecutor;
     private final TritonHttpClient client;
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final Set<HttpURLConnection> liveStreams = Collections.newSetFromMap(
-            new ConcurrentHashMap<HttpURLConnection, Boolean>());
+    private final Set<TritonModel> models = Collections.newSetFromMap(
+            new ConcurrentHashMap<TritonModel, Boolean>());
 
     TritonRuntime(RuntimeId runtimeId, String baseUrl, String apiKey,
                   ExecutorService executor, TritonHttpClient client) {
@@ -88,18 +89,31 @@ public final class TritonRuntime implements ModelRuntime {
         }
         String modelName = resolveModelName(request);
         String inputName = stringOpt(request.runtimeOptions(), "inputName", "text_input");
-        return new TritonModel(modelName, inputName);
+        TritonModel model = new TritonModel(modelName, inputName);
+        synchronized (models) {
+            if (!closed.get()) {
+                models.add(model);
+                return model;
+            }
+        }
+        model.close();
+        throw new ModelLoadException(ErrorCode.LOAD_FAILED,
+                "Runtime closed while opening model", "Open a new runtime session.");
     }
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
+        TritonModel[] snapshot;
+        synchronized (models) {
+            if (!closed.compareAndSet(false, true)) {
+                return;
+            }
+            snapshot = models.toArray(new TritonModel[0]);
+            models.clear();
         }
-        for (HttpURLConnection conn : liveStreams) {
-            disconnectAsync(conn);
+        for (TritonModel model : snapshot) {
+            model.close();
         }
-        liveStreams.clear();
         if (ownsExecutor) {
             executor.shutdownNow();
         }
@@ -132,26 +146,13 @@ public final class TritonRuntime implements ModelRuntime {
         }
     }
 
-    private static void disconnectAsync(final HttpURLConnection connection) {
-        Thread t = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    connection.disconnect();
-                } catch (RuntimeException ignored) {
-                }
-            }
-        }, "cortexj-triton-disconnect");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    final class TritonModel implements RuntimeModel, TextGenerationCapability {
+    final class TritonModel implements RuntimeModel, TextGenerationCapability, EmbeddingCapability {
 
         private final String modelName;
         private final String encodedModel;
         private final String inputName;
-        private volatile boolean modelClosed;
+        private final ModelOperations operations = new ModelOperations();
+        private final AtomicBoolean modelClosed = new AtomicBoolean(false);
 
         TritonModel(String modelName, String inputName) {
             this.modelName = modelName;
@@ -189,27 +190,15 @@ public final class TritonRuntime implements ModelRuntime {
 
         @Override
         public CompletionStage<InferenceResponse> executeAsync(final InferenceRequest request) {
-            try {
-                return CompletableFuture.supplyAsync(new java.util.function.Supplier<InferenceResponse>() {
-                    @Override
-                    public InferenceResponse get() {
-                        return execute(request);
-                    }
-                }, executor);
-            } catch (RejectedExecutionException saturated) {
-                CompletableFuture<InferenceResponse> failed = new CompletableFuture<InferenceResponse>();
-                failed.completeExceptionally(new InferenceException(ErrorCode.INFERENCE_FAILED,
-                        "Triton IO executor saturated: " + saturated.getMessage(), saturated));
-                return failed;
-            }
+            return operations.submit(executor, () -> execute(request));
         }
 
         @Override
         public GenerationResponse generate(GenerationRequest request) {
             requireOpen("generate");
             Map<String, Object> payload = generatePayload(request, false);
-            try {
-                TritonHttpClient.Response response = client.post(
+            try (ModelOperations.Call call = operations.begin()) {
+                TritonHttpClient.Response response = client.post(call,
                         baseUrl, "/v2/models/" + encodedModel + "/generate", client.toJson(payload), apiKey);
                 if (!response.isOk()) {
                     throw new InferenceException(ErrorCode.INFERENCE_FAILED,
@@ -217,6 +206,12 @@ public final class TritonRuntime implements ModelRuntime {
                             "Verify model '" + modelName + "' is loaded and exposes the Triton generate extension.");
                 }
                 JsonNode root = client.fromJson(response.body, JsonNode.class);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from triton");
+                }
+                if (!root.path("text_output").isTextual()) {
+                    throw new IOException("Missing Triton text_output");
+                }
                 String text = root.path("text_output").asText("");
                 return new GenerationResponse(text, FinishReason.STOP, TokenUsage.unknown(),
                         Collections.singletonMap("tritonModel", modelName));
@@ -230,38 +225,16 @@ public final class TritonRuntime implements ModelRuntime {
         public TokenStream stream(GenerationRequest request) {
             requireOpen("stream");
             final Map<String, Object> payload = generatePayload(request, true);
-            final TokenStreamPublisher publisher = new TokenStreamPublisher();
-            final AtomicBoolean cancelled = new AtomicBoolean(false);
-            final AtomicReference<HttpURLConnection> active = new AtomicReference<HttpURLConnection>();
-            publisher.onCancel(new Runnable() {
-                @Override
-                public void run() {
-                    cancelled.set(true);
-                    HttpURLConnection conn = active.get();
-                    if (conn != null) {
-                        disconnectAsync(conn);
-                    }
-                }
-            });
-            try {
-                executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        streamSse(publisher, payload, cancelled, active);
-                    }
-                });
-            } catch (RejectedExecutionException saturated) {
-                publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
-                        "Triton stream rejected: IO queue saturated", saturated));
-            }
-            return publisher.stream();
+            return operations.stream(executor, (publisher, call) ->
+                    streamSse(publisher, payload, call));
         }
 
+        @Override
         public EmbeddingResponse embed(EmbeddingRequest request) {
             requireOpen("embed");
             Map<String, Object> payload = kserveV2BytesRequest(request.texts());
-            try {
-                TritonHttpClient.Response response = client.post(
+            try (ModelOperations.Call call = operations.begin()) {
+                TritonHttpClient.Response response = client.post(call,
                         baseUrl, "/v2/models/" + encodedModel + "/infer", client.toJson(payload), apiKey);
                 if (!response.isOk()) {
                     throw new InferenceException(ErrorCode.INFERENCE_FAILED,
@@ -269,21 +242,29 @@ public final class TritonRuntime implements ModelRuntime {
                             "Verify model '" + modelName + "' is ready on the Triton server.");
                 }
                 JsonNode root = client.fromJson(response.body, JsonNode.class);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from triton");
+                }
                 JsonNode firstOut = root.path("outputs").path(0);
                 JsonNode data = firstOut.path("data");
                 JsonNode shape = firstOut.path("shape");
-                int rows = shape.isArray() && shape.size() >= 2 ? shape.get(0).asInt(1) : 1;
-                int cols = shape.isArray() && shape.size() >= 2 ? shape.get(1).asInt(data.size()) : data.size();
+                int rows = shape.path(0).asInt(-1);
+                int cols = shape.path(1).asInt(-1);
+                if (shape.size() != 2 || rows != request.texts().size() || cols <= 0
+                        || !data.isArray() || (long) rows * cols != data.size()) {
+                    throw new IOException("Unexpected Triton embedding shape");
+                }
                 List<float[]> vectors = new ArrayList<float[]>();
-                if (data.isArray() && cols > 0) {
-                    for (int r = 0; r < rows && r * cols < data.size(); r++) {
-                        int len = Math.min(cols, data.size() - r * cols);
-                        float[] vec = new float[len];
-                        for (int c = 0; c < len; c++) {
-                            vec[c] = (float) data.get(r * cols + c).asDouble();
+                for (int r = 0; r < rows; r++) {
+                    float[] vec = new float[cols];
+                    for (int c = 0; c < cols; c++) {
+                        JsonNode value = data.get(r * cols + c);
+                        if (!value.isNumber() || !Float.isFinite(value.floatValue())) {
+                            throw new IOException("Invalid Triton embedding value");
                         }
-                        vectors.add(vec);
+                        vec[c] = value.floatValue();
                     }
+                    vectors.add(vec);
                 }
                 return new EmbeddingResponse(vectors);
             } catch (IOException e) {
@@ -294,8 +275,8 @@ public final class TritonRuntime implements ModelRuntime {
 
         private InferenceResponse inferTensor(List<String> inputs) {
             Map<String, Object> payload = kserveV2BytesRequest(inputs);
-            try {
-                TritonHttpClient.Response response = client.post(
+            try (ModelOperations.Call call = operations.begin()) {
+                TritonHttpClient.Response response = client.post(call,
                         baseUrl, "/v2/models/" + encodedModel + "/infer", client.toJson(payload), apiKey);
                 if (!response.isOk()) {
                     throw new InferenceException(ErrorCode.INFERENCE_FAILED,
@@ -303,6 +284,9 @@ public final class TritonRuntime implements ModelRuntime {
                             "Verify model '" + modelName + "' is ready on the Triton server.");
                 }
                 JsonNode root = client.fromJson(response.body, JsonNode.class);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from triton");
+                }
                 JsonNode data = root.path("outputs").path(0).path("data");
                 List<String> out = new ArrayList<String>();
                 if (data.isArray()) {
@@ -318,13 +302,11 @@ public final class TritonRuntime implements ModelRuntime {
         }
 
         private void streamSse(TokenStreamPublisher publisher, Map<String, Object> payload,
-                               AtomicBoolean cancelled, AtomicReference<HttpURLConnection> active) {
-            HttpURLConnection conn = null;
+                               ModelOperations.Call call) {
             try {
-                conn = client.openStreamPost(
+                HttpURLConnection conn = client.openStreamPost(call,
                         baseUrl, "/v2/models/" + encodedModel + "/generate_stream", client.toJson(payload), apiKey);
-                active.set(conn);
-                liveStreams.add(conn);
+                call.checkCancelled();
                 int status = conn.getResponseCode();
                 if (status < 200 || status >= 300) {
                     String err = TritonHttpClient.readBounded(conn.getErrorStream());
@@ -337,44 +319,53 @@ public final class TritonRuntime implements ModelRuntime {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
                 try {
                     String line;
-                    while (!cancelled.get() && !modelClosed && !closed.get() && (line = reader.readLine()) != null) {
+                    boolean received = false;
+                    while (!call.isCancelled() && !modelClosed.get() && !closed.get() && (line = StreamFrames.readLine(reader)) != null) {
                         String trimmed = line.trim();
                         if (!trimmed.startsWith("data:")) {
                             continue;
                         }
                         String data = trimmed.substring(5).trim();
-                        if (data.isEmpty() || "[DONE]".equals(data)) {
+                        if ("[DONE]".equals(data)) {
+                            break;
+                        }
+                        if (data.isEmpty()) {
                             continue;
                         }
                         JsonNode node = client.fromJson(data, JsonNode.class);
+                        if (node == null || !node.isObject() || node.hasNonNull("error")) {
+                            throw new IOException("Invalid response or inference error from triton");
+                        }
+                        if (!node.path("text_output").isTextual()) {
+                            throw new IOException("Missing Triton stream text_output");
+                        }
+                        received = true;
                         String chunk = node.path("text_output").asText("");
                         if (!chunk.isEmpty()) {
                             publisher.publish(chunk);
                         }
                     }
+                    if (!received && !call.isCancelled()) {
+                        throw new IOException("Empty Triton stream");
+                    }
                 } finally {
                     reader.close();
                 }
-                if (cancelled.get()) {
+                if (call.isCancelled()) {
                     return;
                 }
-                if (modelClosed || closed.get()) {
+                if (modelClosed.get() || closed.get()) {
                     publisher.fail(new InferenceException(ErrorCode.INFERENCE_CANCELLED,
                             "Triton model closed during streaming", "Re-open the model and retry."));
                     return;
                 }
                 publisher.complete(FinishReason.STOP, -1L, -1L);
             } catch (Exception e) {
-                if (cancelled.get()) {
+                if (call.isCancelled()) {
                     return;
                 }
                 publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
                         "Triton stream failed: " + e.getMessage(), e));
-            } finally {
-                if (conn != null) {
-                    liveStreams.remove(conn);
-                    disconnectAsync(conn);
-                }
             }
         }
 
@@ -416,7 +407,7 @@ public final class TritonRuntime implements ModelRuntime {
         }
 
         private void requireOpen(String op) {
-            if (modelClosed || closed.get()) {
+            if (modelClosed.get() || closed.get()) {
                 throw new InferenceException(ErrorCode.INFERENCE_FAILED,
                         "Cannot call " + op + " on a closed Triton model",
                         "Load the model again before invoking inference.");
@@ -425,7 +416,10 @@ public final class TritonRuntime implements ModelRuntime {
 
         @Override
         public void close() {
-            modelClosed = true;
+            if (modelClosed.compareAndSet(false, true)) {
+                models.remove(this);
+                operations.close(null);
+            }
         }
     }
 }

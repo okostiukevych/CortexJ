@@ -4,15 +4,15 @@ public enum ArtifactFormat {
     GGUF(".gguf"),
     ONNX(".onnx"),
     SAFETENSORS(".safetensors"),
-    LITERT(".litertlm"),
-    EXECUTORCH(".pte"),
-    OPENVINO_IR(".xml"),
     TOKENIZER(".tokenizer.json"),
     PROCESSOR(".processor.json"),
     CONFIG(".json"),
     REMOTE(".remote"),
     RUNTIME_NATIVE(".native"),
-    UNKNOWN("");
+    UNKNOWN(""),
+    LITERT(".litertlm"),
+    EXECUTORCH(".pte"),
+    OPENVINO_IR(".xml");
 
     private final String typicalExtension;
 
@@ -44,7 +44,9 @@ public enum ArtifactFormat {
         if (lower.endsWith(".pte")) {
             return EXECUTORCH;
         }
-        if (lower.endsWith("openvino_model.xml") || lower.endsWith(".openvino.xml") || lower.endsWith(".ov.xml")) {
+        if (lower.equals("openvino_model.xml") || lower.endsWith("/openvino_model.xml")
+                || lower.endsWith("\\openvino_model.xml") || lower.endsWith(".openvino.xml")
+                || lower.endsWith(".ov.xml")) {
             return OPENVINO_IR;
         }
         if (lower.endsWith("tokenizer.json") || lower.endsWith("tokenizer_config.json") || lower.endsWith(".model") || lower.endsWith(".vocab")) {

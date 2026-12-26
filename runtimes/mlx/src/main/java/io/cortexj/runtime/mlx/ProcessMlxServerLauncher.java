@@ -1,5 +1,7 @@
 package io.cortexj.runtime.mlx;
 
+import io.cortexj.stream.internal.ManagedProcess;
+
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.ServerSocket;
@@ -29,8 +31,16 @@ final class ProcessMlxServerLauncher implements MlxServerLauncher {
         cmd.add(String.valueOf(port));
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
+        // Never leave the long-running server blocked on an unread log pipe.
         pb.redirectErrorStream(true);
         final Process process = pb.start();
+        try {
+            ManagedProcess.drainDiagnostics(process.getInputStream());
+            process.getOutputStream().close();
+        } catch (IOException e) {
+            process.destroyForcibly();
+            throw e;
+        }
         final String baseUrl = "http://127.0.0.1:" + port;
 
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1000L, startupTimeoutMillis));
@@ -84,6 +94,7 @@ final class ProcessMlxServerLauncher implements MlxServerLauncher {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(baseUrl + "/v1/models").openConnection();
+            conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(500);
             conn.setReadTimeout(500);
             int code = conn.getResponseCode();

@@ -135,4 +135,19 @@ class LiteRtProviderTckTest extends RuntimeProviderContract {
             runtime.close();
         }
     }
+
+    @Test
+    void cliOutputDoesNotEchoPromptOrDiagnostics() throws Exception {
+        StringBuilder tokens = new StringBuilder();
+        String text = ProcessLiteRtRunner.decode(
+                new java.io.StringReader("input_prompt: prompt\nanswer\n\nBenchmarkInfo:\n  Init Phases (1):"), "prompt", tokens::append);
+        assertEquals("answer", text);
+        assertEquals(text, tokens.toString());
+    }
+
+    @Test
+    void cliErrorIsNotReturnedAsGeneratedText() {
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () ->
+                ProcessLiteRtRunner.decode(new java.io.StringReader("input_prompt: x\nError: failed"), "x", null));
+    }
 }

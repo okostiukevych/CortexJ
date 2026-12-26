@@ -36,11 +36,7 @@ public final class OpenVinoProvider implements RuntimeProvider {
     private final RuntimeDescriptor descriptor = RuntimeDescriptor.builder(id)
             .version("2025.0")
             .format(ArtifactFormat.OPENVINO_IR)
-            .format(ArtifactFormat.GGUF)
             .format(ArtifactFormat.REMOTE)
-            .device(DeviceType.CPU)
-            .device(DeviceType.GPU)
-            .device(DeviceType.NPU)
             .device(DeviceType.REMOTE)
             .task(TaskCapability.TEXT_GENERATION)
             .task(TaskCapability.EMBEDDING)
@@ -80,7 +76,7 @@ public final class OpenVinoProvider implements RuntimeProvider {
         }
         String redacted = HttpGuards.redactUrlForLogging(baseUrl);
         if (context.isOffline()) {
-            return RuntimeProbeResult.degraded("OpenVINO endpoint configured (" + redacted
+            return RuntimeProbeResult.unavailable("OpenVINO endpoint configured (" + redacted
                     + ") but unreachable in offline mode");
         }
         try {
@@ -111,16 +107,20 @@ public final class OpenVinoProvider implements RuntimeProvider {
                     io.cortexj.planner.ReasonCode.FORMAT_UNSUPPORTED, "no artifact selected"));
         }
         ArtifactFormat format = request.artifact().format();
-        if (format != ArtifactFormat.OPENVINO_IR && format != ArtifactFormat.GGUF && format != ArtifactFormat.REMOTE) {
+        if (format != ArtifactFormat.OPENVINO_IR && format != ArtifactFormat.REMOTE) {
             return RuntimeSupport.unsupported(io.cortexj.planner.PlanReason.negative(
                     io.cortexj.planner.ReasonCode.FORMAT_UNSUPPORTED,
-                    "openvino runtime expects OPENVINO_IR, GGUF, or REMOTE, got " + format));
+                    "openvino runtime expects OPENVINO_IR or REMOTE, got " + format));
         }
-        return RuntimeSupport.full(format == ArtifactFormat.REMOTE ? DeviceType.REMOTE : DeviceType.CPU);
+        return RuntimeSupport.full(DeviceType.REMOTE);
     }
 
     @Override
     public ModelRuntime open(RuntimeOpenRequest request) {
+        if (Boolean.parseBoolean(request.platformConfiguration().get("offline"))) {
+            throw new RuntimeCompatibilityException(ErrorCode.RUNTIME_UNAVAILABLE,
+                    "HTTP inference is disabled in offline mode", "Use a local runtime.");
+        }
         String baseUrl = firstNonEmpty(
                 request.platformConfiguration().get(CONFIG_BASE_URL),
                 System.getProperty("cortexj.openvino.url"),

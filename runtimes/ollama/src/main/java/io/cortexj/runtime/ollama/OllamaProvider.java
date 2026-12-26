@@ -32,9 +32,6 @@ public final class OllamaProvider implements RuntimeProvider {
     private final RuntimeDescriptor descriptor = RuntimeDescriptor.builder(id)
             .version("1.0")
             .format(ArtifactFormat.REMOTE)
-            .format(ArtifactFormat.GGUF)
-            .device(DeviceType.CPU)
-            .device(DeviceType.GPU)
             .device(DeviceType.REMOTE)
             .task(TaskCapability.TEXT_GENERATION)
             .task(TaskCapability.EMBEDDING)
@@ -60,8 +57,8 @@ public final class OllamaProvider implements RuntimeProvider {
     public RuntimeProbeResult probe(RuntimeProbeContext context) {
         String baseUrl = resolveBaseUrl(context.configurationValue(CONFIG_BASE_URL));
         String redacted = HttpGuards.redactUrlForLogging(baseUrl);
-        if (context.isOffline() && !OllamaHttpClient.isLoopbackHttp(baseUrl)) {
-            return RuntimeProbeResult.degraded("Ollama endpoint configured (" + redacted
+        if (context.isOffline()) {
+            return RuntimeProbeResult.unavailable("Ollama endpoint configured (" + redacted
                     + ") but unreachable in offline mode");
         }
         try {
@@ -93,16 +90,20 @@ public final class OllamaProvider implements RuntimeProvider {
                     io.cortexj.planner.ReasonCode.FORMAT_UNSUPPORTED, "no artifact selected"));
         }
         ArtifactFormat format = request.artifact().format();
-        if (format != ArtifactFormat.REMOTE && format != ArtifactFormat.GGUF) {
+        if (format != ArtifactFormat.REMOTE) {
             return RuntimeSupport.unsupported(io.cortexj.planner.PlanReason.negative(
                     io.cortexj.planner.ReasonCode.FORMAT_UNSUPPORTED,
-                    "ollama runtime expects REMOTE or GGUF models, got " + format));
+                    "ollama runtime expects REMOTE models, got " + format));
         }
-        return RuntimeSupport.full(format == ArtifactFormat.REMOTE ? DeviceType.REMOTE : DeviceType.CPU);
+        return RuntimeSupport.full(DeviceType.REMOTE);
     }
 
     @Override
     public ModelRuntime open(RuntimeOpenRequest request) {
+        if (Boolean.parseBoolean(request.platformConfiguration().get("offline"))) {
+            throw new RuntimeCompatibilityException(ErrorCode.RUNTIME_UNAVAILABLE,
+                    "HTTP inference is disabled in offline mode", "Use a local runtime.");
+        }
         String baseUrl = resolveBaseUrl(request.platformConfiguration().get(CONFIG_BASE_URL));
         return new OllamaRuntime(id, baseUrl, request.executor(), new OllamaHttpClient());
     }

@@ -21,6 +21,8 @@ import io.cortexj.spi.runtime.ModelRuntime;
 import io.cortexj.spi.runtime.RuntimeModel;
 import io.cortexj.spi.runtime.RuntimeModelRequest;
 import io.cortexj.stream.TokenStream;
+import io.cortexj.stream.internal.ModelOperations;
+import io.cortexj.stream.internal.StreamFrames;
 import io.cortexj.stream.internal.TokenStreamPublisher;
 
 import java.io.BufferedReader;
@@ -38,16 +40,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class MlxRuntime implements ModelRuntime {
 
@@ -93,8 +92,15 @@ public final class MlxRuntime implements ModelRuntime {
         try {
             MlxServerLauncher.Endpoint endpoint = launcher.launch(modelRef, MlxProvider.DEFAULT_STARTUP_TIMEOUT_MILLIS);
             MlxModel model = new MlxModel(modelRef, endpoint);
-            models.add(model);
-            return model;
+            synchronized (models) {
+                if (!closed.get()) {
+                    models.add(model);
+                    return model;
+                }
+            }
+            model.close();
+            throw new ModelLoadException(ErrorCode.LOAD_FAILED,
+                    "Runtime closed while opening model", "Open a new runtime session.");
         } catch (IOException e) {
             throw new ModelLoadException(ErrorCode.LOAD_FAILED,
                     "Failed to launch Apple MLX server for " + modelRef + ": " + e.getMessage(), e);
@@ -103,13 +109,17 @@ public final class MlxRuntime implements ModelRuntime {
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
+        MlxModel[] snapshot;
+        synchronized (models) {
+            if (!closed.compareAndSet(false, true)) {
+                return;
+            }
+            snapshot = models.toArray(new MlxModel[0]);
+            models.clear();
         }
-        for (MlxModel m : models) {
-            m.close();
+        for (MlxModel model : snapshot) {
+            model.close();
         }
-        models.clear();
         if (ownsExecutor) {
             executor.shutdownNow();
         }
@@ -130,6 +140,7 @@ public final class MlxRuntime implements ModelRuntime {
 
         private final String modelRef;
         private final MlxServerLauncher.Endpoint endpoint;
+        private final ModelOperations operations = new ModelOperations();
         private final AtomicBoolean modelClosed = new AtomicBoolean(false);
 
         MlxModel(String modelRef, MlxServerLauncher.Endpoint endpoint) {
@@ -151,28 +162,15 @@ public final class MlxRuntime implements ModelRuntime {
 
         @Override
         public CompletionStage<InferenceResponse> executeAsync(final InferenceRequest request) {
-            try {
-                return CompletableFuture.supplyAsync(new java.util.function.Supplier<InferenceResponse>() {
-                    @Override
-                    public InferenceResponse get() {
-                        return execute(request);
-                    }
-                }, executor);
-            } catch (RejectedExecutionException saturated) {
-                CompletableFuture<InferenceResponse> failed = new CompletableFuture<InferenceResponse>();
-                failed.completeExceptionally(new InferenceException(ErrorCode.INFERENCE_FAILED,
-                        "MLX IO executor saturated", saturated));
-                return failed;
-            }
+            return operations.submit(executor, () -> execute(request));
         }
 
         @Override
         public GenerationResponse generate(GenerationRequest request) {
             requireOpen("generate");
-            HttpURLConnection conn = null;
-            try {
+            try (ModelOperations.Call call = operations.begin()) {
                 String json = mapper.writeValueAsString(chatPayload(request, false));
-                conn = openPost(endpoint.baseUrl() + "/v1/chat/completions", json, "application/json");
+                HttpURLConnection conn = openPost(call, endpoint.baseUrl() + "/v1/chat/completions", json, "application/json");
                 int status = conn.getResponseCode();
                 InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
                 String body = readBounded(in);
@@ -182,6 +180,12 @@ public final class MlxRuntime implements ModelRuntime {
                             "Check mlx_lm.server logs for model " + modelRef + ".");
                 }
                 JsonNode root = mapper.readTree(body);
+                if (root == null || !root.isObject() || root.hasNonNull("error")) {
+                    throw new IOException("Invalid response or inference error from mlx");
+                }
+                if (!root.path("choices").path(0).path("message").path("content").isTextual()) {
+                    throw new IOException("Missing chat completion content");
+                }
                 String text = root.path("choices").path(0).path("message").path("content").asText("");
                 int prompt = root.path("usage").path("prompt_tokens").asInt(0);
                 int completion = root.path("usage").path("completion_tokens").asInt(0);
@@ -191,10 +195,6 @@ public final class MlxRuntime implements ModelRuntime {
             } catch (IOException e) {
                 throw new InferenceException(ErrorCode.INFERENCE_FAILED,
                         "MLX generation failed: " + e.getMessage(), e);
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
-                }
             }
         }
 
@@ -202,50 +202,16 @@ public final class MlxRuntime implements ModelRuntime {
         public TokenStream stream(GenerationRequest request) {
             requireOpen("stream");
             final Map<String, Object> payload = chatPayload(request, true);
-            final TokenStreamPublisher publisher = new TokenStreamPublisher();
-            final AtomicBoolean cancelled = new AtomicBoolean(false);
-            final AtomicReference<HttpURLConnection> active = new AtomicReference<HttpURLConnection>();
-            publisher.onCancel(new Runnable() {
-                @Override
-                public void run() {
-                    cancelled.set(true);
-                    final HttpURLConnection c = active.get();
-                    if (c != null) {
-                        Thread t = new Thread(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    c.disconnect();
-                                } catch (RuntimeException ignored) {
-                                }
-                            }
-                        }, "cortexj-mlx-disconnect");
-                        t.setDaemon(true);
-                        t.start();
-                    }
-                }
-            });
-            try {
-                executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        streamSse(publisher, payload, cancelled, active);
-                    }
-                });
-            } catch (RejectedExecutionException saturated) {
-                publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
-                        "MLX stream rejected: executor saturated", saturated));
-            }
-            return publisher.stream();
+            return operations.stream(executor, (publisher, call) ->
+                    streamSse(publisher, payload, call));
         }
 
         private void streamSse(TokenStreamPublisher publisher, Map<String, Object> payload,
-                               AtomicBoolean cancelled, AtomicReference<HttpURLConnection> active) {
-            HttpURLConnection conn = null;
+                               ModelOperations.Call call) {
             try {
                 String json = mapper.writeValueAsString(payload);
-                conn = openPost(endpoint.baseUrl() + "/v1/chat/completions", json, "text/event-stream");
-                active.set(conn);
+                HttpURLConnection conn = openPost(call, endpoint.baseUrl() + "/v1/chat/completions", json, "text/event-stream");
+                call.checkCancelled();
                 int status = conn.getResponseCode();
                 if (status < 200 || status >= 300) {
                     publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
@@ -254,37 +220,52 @@ public final class MlxRuntime implements ModelRuntime {
                 }
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                FinishReason finish = FinishReason.STOP;
                 try {
                     String line;
-                    while (!cancelled.get() && !modelClosed.get() && (line = reader.readLine()) != null) {
+                    boolean terminal = false;
+                    while (!call.isCancelled() && !modelClosed.get() && (line = StreamFrames.readLine(reader)) != null) {
                         String trimmed = line.trim();
                         if (!trimmed.startsWith("data:")) {
                             continue;
                         }
                         String data = trimmed.substring(5).trim();
-                        if (data.isEmpty() || "[DONE]".equals(data)) {
+                        if ("[DONE]".equals(data)) {
+                            terminal = true;
+                            break;
+                        }
+                        if (data.isEmpty()) {
                             continue;
                         }
                         JsonNode node = mapper.readTree(data);
+                        if (node == null || !node.isObject() || node.hasNonNull("error")) {
+                            throw new IOException("Invalid response or inference error from mlx");
+                        }
+                        JsonNode reason = node.path("choices").path(0).path("finish_reason");
+                        if (reason.isTextual() && !reason.asText().isEmpty()) {
+                            terminal = true;
+                            if ("length".equals(reason.asText())) {
+                                finish = FinishReason.LENGTH;
+                            }
+                        }
                         String delta = node.path("choices").path(0).path("delta").path("content").asText("");
                         if (!delta.isEmpty()) {
                             publisher.publish(delta);
                         }
                     }
+                    if (!terminal && !call.isCancelled()) {
+                        throw new IOException("Incomplete SSE response: missing terminal event");
+                    }
                 } finally {
                     reader.close();
                 }
-                if (!cancelled.get()) {
-                    publisher.complete(FinishReason.STOP, -1L, -1L);
+                if (!call.isCancelled()) {
+                    publisher.complete(finish, -1L, -1L);
                 }
-            } catch (Exception e) {
-                if (!cancelled.get()) {
+            } catch (IOException | RuntimeException e) {
+                if (!call.isCancelled()) {
                     publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
                             "MLX stream failed: " + e.getMessage(), e));
-                }
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
                 }
             }
         }
@@ -326,19 +307,21 @@ public final class MlxRuntime implements ModelRuntime {
 
         @Override
         public void close() {
-            if (!modelClosed.compareAndSet(false, true)) {
-                return;
-            }
-            models.remove(this);
-            try {
-                endpoint.close();
-            } catch (IOException ignored) {
+            if (modelClosed.compareAndSet(false, true)) {
+                models.remove(this);
+                operations.close(null);
+                try {
+                    endpoint.close();
+                } catch (IOException ignored) {
+                    // Cleanup is best effort after cancellation.
+                }
             }
         }
     }
 
-    private static HttpURLConnection openPost(String url, String json, String accept) throws IOException {
+    private static HttpURLConnection openPost(ModelOperations.Call call, String url, String json, String accept) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        call.attach(conn);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(10_000);

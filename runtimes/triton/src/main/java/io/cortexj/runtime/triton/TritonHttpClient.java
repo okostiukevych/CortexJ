@@ -3,6 +3,7 @@ package io.cortexj.runtime.triton;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.cortexj.spi.support.HttpGuards;
+import io.cortexj.stream.internal.ModelOperations;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,17 +51,18 @@ final class TritonHttpClient {
     }
 
     Response get(String baseUrl, String path, String apiKey) throws IOException {
-        return exchange("GET", baseUrl, path, null, apiKey, 5_000, 15_000);
+        return exchange(null, "GET", baseUrl, path, null, apiKey, 5_000, 15_000);
     }
 
-    Response post(String baseUrl, String path, String jsonBody, String apiKey) throws IOException {
-        return exchange("POST", baseUrl, path, jsonBody, apiKey, 15_000, 120_000);
+    Response post(ModelOperations.Call call, String baseUrl, String path, String jsonBody, String apiKey) throws IOException {
+        return exchange(call, "POST", baseUrl, path, jsonBody, apiKey, 15_000, 120_000);
     }
 
-    HttpURLConnection openStreamPost(String baseUrl, String path, String jsonBody, String apiKey) throws IOException {
+    HttpURLConnection openStreamPost(ModelOperations.Call call, String baseUrl, String path, String jsonBody, String apiKey) throws IOException {
         String target = trimSlash(baseUrl) + path;
         HttpGuards.requirePublicHttpUrl(target);
         HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
+        call.attach(conn);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(15_000);
@@ -81,35 +83,43 @@ final class TritonHttpClient {
         return conn;
     }
 
-    private Response exchange(String method, String baseUrl, String path, String jsonBody,
+    private Response exchange(ModelOperations.Call call, String method, String baseUrl, String path, String jsonBody,
                               String apiKey, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         String target = trimSlash(baseUrl) + path;
         HttpGuards.requirePublicHttpUrl(target);
         HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
-        conn.setInstanceFollowRedirects(false);
-        conn.setRequestMethod(method);
-        conn.setConnectTimeout(connectTimeoutMs);
-        conn.setReadTimeout(readTimeoutMs);
-        conn.setRequestProperty("Accept", "application/json");
-        if (apiKey != null && !apiKey.isEmpty()) {
-            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-        }
-        if (jsonBody != null) {
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            conn.setDoOutput(true);
-            byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
-            OutputStream out = conn.getOutputStream();
-            try {
-                out.write(bytes);
-            } finally {
-                out.close();
+        try {
+            if (call != null) {
+                call.attach(conn);
+            }
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setRequestProperty("Accept", "application/json");
+            if (apiKey != null && !apiKey.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+            }
+            if (jsonBody != null) {
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                conn.setDoOutput(true);
+                byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+                OutputStream out = conn.getOutputStream();
+                try {
+                    out.write(bytes);
+                } finally {
+                    out.close();
+                }
+            }
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String body = readBounded(stream);
+            return new Response(status, body);
+        } finally {
+            if (call == null) {
+                conn.disconnect();
             }
         }
-        int status = conn.getResponseCode();
-        InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        String body = readBounded(stream);
-        conn.disconnect();
-        return new Response(status, body);
     }
 
     static String readBounded(InputStream in) throws IOException {

@@ -3,6 +3,7 @@ package io.cortexj.runtime.triton;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import io.cortexj.inference.EmbeddingCapability;
 import io.cortexj.inference.EmbeddingRequest;
 import io.cortexj.inference.EmbeddingResponse;
 import io.cortexj.inference.GenerationRequest;
@@ -38,7 +39,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,7 +52,6 @@ class TritonProviderTckTest extends RuntimeProviderContract {
     @BeforeAll
     static void startStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Executors.newFixedThreadPool(4));
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
         server.createContext("/v2/health/ready", new HttpHandler() {
@@ -64,6 +63,11 @@ class TritonProviderTckTest extends RuntimeProviderContract {
         server.createContext("/v2/models/ensemble/generate_stream", new HttpHandler() {
             @Override
             public void handle(HttpExchange exchange) throws IOException {
+                String body = TritonHttpClient.readBounded(exchange.getRequestBody());
+                if (body.contains("fail-after-token")) {
+                    respond(exchange, 200, "text/event-stream", "data: {\"text_output\":\"partial\"}\n\ndata: {\"error\":\"backend failed\"}\n\n");
+                    return;
+                }
                 String sse = "data: {\"text_output\":\"Hello \"}\n\n"
                         + "data: {\"text_output\":\"Triton\"}\n\n";
                 respond(exchange, 200, "text/event-stream", sse);
@@ -148,6 +152,8 @@ class TritonProviderTckTest extends RuntimeProviderContract {
     private static String collect(TokenStream stream) throws InterruptedException {
         final StringBuilder sb = new StringBuilder();
         final CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<io.cortexj.error.CortexJException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         stream.subscribe(new TokenConsumer() {
             @Override
             public void onToken(Token token) {
@@ -161,10 +167,14 @@ class TritonProviderTckTest extends RuntimeProviderContract {
 
             @Override
             public void onError(io.cortexj.error.CortexJException error) {
+                failure.set(error);
                 done.countDown();
             }
         });
         assertTrue(done.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw failure.get();
+        }
         return sb.toString();
     }
 
@@ -189,8 +199,10 @@ class TritonProviderTckTest extends RuntimeProviderContract {
 
                 TokenStream stream = triton.stream(GenerationRequest.prompt("hi"));
                 assertEquals("Hello Triton", collect(stream));
+                org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                        () -> collect(triton.stream(GenerationRequest.prompt("fail-after-token"))));
 
-                EmbeddingResponse emb = triton.embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
+                EmbeddingResponse emb = ((EmbeddingCapability) model).embed(EmbeddingRequest.texts(Collections.singletonList("hi")));
                 assertEquals(1, emb.vectors().size());
                 assertEquals(3, emb.vectors().get(0).length);
 
@@ -205,5 +217,16 @@ class TritonProviderTckTest extends RuntimeProviderContract {
         } finally {
             runtime.close();
         }
+    }
+
+    @Test
+    void httpInferenceRespectsRemoteAndOfflinePolicy() {
+        RuntimeProvider http = provider();
+        assertEquals(DeviceType.REMOTE, http.evaluate(evaluationRequest(ArtifactFormat.REMOTE)).proposedDevice());
+        assertTrue(!http.evaluate(evaluationRequest(ArtifactFormat.GGUF)).isSupported());
+        RuntimeOpenRequest offline = new RuntimeOpenRequest(null, null, null, DeviceType.REMOTE,
+                null, Collections.singletonMap("offline", "true"), testEnvironment(), testHardware(false), null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.RuntimeCompatibilityException.class,
+                () -> http.open(offline));
     }
 }

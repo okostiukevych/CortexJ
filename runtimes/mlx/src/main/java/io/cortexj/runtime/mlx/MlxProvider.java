@@ -51,8 +51,8 @@ public final class MlxProvider implements RuntimeProvider {
         this.overrideLauncher = null;
     }
 
-    MlxProvider(MlxServerLauncher testLauncher) {
-        this.overrideLauncher = testLauncher;
+    public MlxProvider(MlxServerLauncher launcher) {
+        this.overrideLauncher = launcher;
     }
 
     @Override

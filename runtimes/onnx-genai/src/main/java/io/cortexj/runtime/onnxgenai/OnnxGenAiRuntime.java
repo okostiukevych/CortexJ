@@ -18,18 +18,16 @@ import io.cortexj.spi.runtime.ModelRuntime;
 import io.cortexj.spi.runtime.RuntimeModel;
 import io.cortexj.spi.runtime.RuntimeModelRequest;
 import io.cortexj.stream.TokenStream;
-import io.cortexj.stream.internal.TokenStreamPublisher;
+import io.cortexj.stream.internal.ModelOperations;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -79,8 +77,15 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
             OnnxGenAiBackend.Session session = backend.openSession(modelDir);
             String label = request.model() == null ? "onnx-genai" : request.model().canonicalId();
             OnnxGenAiModel model = new OnnxGenAiModel(label, session);
-            models.add(model);
-            return model;
+            synchronized (models) {
+                if (!closed.get()) {
+                    models.add(model);
+                    return model;
+                }
+            }
+            model.close();
+            throw new ModelLoadException(ErrorCode.LOAD_FAILED,
+                    "Runtime closed while opening model", "Open a new runtime session.");
         } catch (IOException e) {
             throw new ModelLoadException(ErrorCode.LOAD_FAILED,
                     "Failed to open ONNX Runtime GenAI model: " + e.getMessage(), e);
@@ -89,13 +94,17 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
+        OnnxGenAiModel[] snapshot;
+        synchronized (models) {
+            if (!closed.compareAndSet(false, true)) {
+                return;
+            }
+            snapshot = models.toArray(new OnnxGenAiModel[0]);
+            models.clear();
         }
-        for (OnnxGenAiModel m : models) {
-            m.close();
+        for (OnnxGenAiModel model : snapshot) {
+            model.close();
         }
-        models.clear();
         if (ownsExecutor) {
             executor.shutdownNow();
         }
@@ -105,6 +114,7 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
 
         private final String modelId;
         private final OnnxGenAiBackend.Session session;
+        private final ModelOperations operations = new ModelOperations();
         private final AtomicBoolean modelClosed = new AtomicBoolean(false);
 
         OnnxGenAiModel(String modelId, OnnxGenAiBackend.Session session) {
@@ -126,26 +136,14 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
 
         @Override
         public CompletionStage<InferenceResponse> executeAsync(final InferenceRequest request) {
-            try {
-                return CompletableFuture.supplyAsync(new java.util.function.Supplier<InferenceResponse>() {
-                    @Override
-                    public InferenceResponse get() {
-                        return execute(request);
-                    }
-                }, executor);
-            } catch (RejectedExecutionException saturated) {
-                CompletableFuture<InferenceResponse> failed = new CompletableFuture<InferenceResponse>();
-                failed.completeExceptionally(new InferenceException(ErrorCode.INFERENCE_FAILED,
-                        "ONNX GenAI executor saturated", saturated));
-                return failed;
-            }
+            return operations.submit(executor, () -> execute(request));
         }
 
         @Override
         public GenerationResponse generate(GenerationRequest request) {
             requireOpen("generate");
-            try {
-                String text = session.generate(request, null, new AtomicBoolean(false));
+            try (ModelOperations.Call call = operations.begin()) {
+                String text = call.generate(cancelled -> session.generate(request, null, cancelled));
                 return new GenerationResponse(text == null ? "" : text, FinishReason.STOP, TokenUsage.unknown(),
                         Collections.singletonMap("onnxGenAiModel", modelId));
             } catch (IOException e) {
@@ -157,43 +155,16 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
         @Override
         public TokenStream stream(final GenerationRequest request) {
             requireOpen("stream");
-            final TokenStreamPublisher publisher = new TokenStreamPublisher();
-            final AtomicBoolean cancelled = new AtomicBoolean(false);
-            publisher.onCancel(new Runnable() {
-                @Override
-                public void run() {
-                    cancelled.set(true);
+            return operations.stream(executor, (publisher, call) -> {
+                call.generate(cancelled -> session.generate(request, text -> {
+                    if (!cancelled.get() && text != null && !text.isEmpty()) {
+                        publisher.publish(text);
+                    }
+                }, cancelled));
+                if (!call.isCancelled()) {
+                    publisher.complete(FinishReason.STOP, -1L, -1L);
                 }
             });
-            try {
-                executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            session.generate(request, new OnnxGenAiBackend.TokenSink() {
-                                @Override
-                                public void onToken(String text) {
-                                    if (!cancelled.get() && !modelClosed.get() && text != null && !text.isEmpty()) {
-                                        publisher.publish(text);
-                                    }
-                                }
-                            }, cancelled);
-                            if (!cancelled.get()) {
-                                publisher.complete(FinishReason.STOP, -1L, -1L);
-                            }
-                        } catch (Exception e) {
-                            if (!cancelled.get()) {
-                                publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
-                                        "ONNX GenAI stream failed: " + e.getMessage(), e));
-                            }
-                        }
-                    }
-                });
-            } catch (RejectedExecutionException saturated) {
-                publisher.fail(new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
-                        "ONNX GenAI stream rejected: executor saturated", saturated));
-            }
-            return publisher.stream();
         }
 
         private void requireOpen(String op) {
@@ -205,13 +176,15 @@ public final class OnnxGenAiRuntime implements ModelRuntime {
 
         @Override
         public void close() {
-            if (!modelClosed.compareAndSet(false, true)) {
-                return;
-            }
-            models.remove(this);
-            try {
-                session.close();
-            } catch (IOException ignored) {
+            if (modelClosed.compareAndSet(false, true)) {
+                models.remove(this);
+                operations.close(() -> {
+                    try {
+                        session.close();
+                    } catch (IOException ignored) {
+                        // Cleanup is best effort after cancellation.
+                    }
+                });
             }
         }
     }

@@ -36,7 +36,6 @@ public final class LiteRtProvider implements RuntimeProvider {
             .device(DeviceType.GPU)
             .device(DeviceType.NPU)
             .task(TaskCapability.TEXT_GENERATION)
-            .task(TaskCapability.CLASSIFICATION)
             .minJavaFeatureVersion(8)
             .streamingSupported(true)
             .nativeRuntime(true)

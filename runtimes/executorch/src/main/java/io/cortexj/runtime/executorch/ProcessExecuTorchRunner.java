@@ -2,14 +2,13 @@ package io.cortexj.runtime.executorch;
 
 import io.cortexj.inference.GenerationRequest;
 
-import java.io.BufferedReader;
+import io.cortexj.stream.internal.ManagedProcess;
+
+import java.io.Reader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ProcessExecuTorchRunner implements ExecuTorchRunner {
@@ -26,69 +25,59 @@ final class ProcessExecuTorchRunner implements ExecuTorchRunner {
         if (modelPath == null) {
             throw new IOException("ExecuTorch runner requires a local .pte model path");
         }
-        StringBuilder prompt = new StringBuilder();
-        if (request.isChat()) {
-            for (io.cortexj.model.ChatMessage msg : request.messages()) {
-                if (prompt.length() > 0) {
-                    prompt.append('\n');
-                }
-                prompt.append(msg.content());
-            }
-        } else {
-            prompt.append(request.prompt());
+        if (request.isChat() || !request.tools().isEmpty()) {
+            throw new IOException("This CLI requires a preformatted prompt; use a custom runner for chat or tools");
         }
+        String prompt = request.prompt();
         List<String> cmd = new ArrayList<String>();
         cmd.add(binaryPath);
         cmd.add("--model_path=" + modelPath.toAbsolutePath());
         if (tokenizerPath != null && !tokenizerPath.isEmpty()) {
             cmd.add("--tokenizer_path=" + tokenizerPath);
         }
-        cmd.add("--prompt=" + prompt.toString());
+        cmd.add("--prompt=" + prompt);
         if (request.maxTokens() != null && request.maxTokens().intValue() > 0) {
-            cmd.add("--seq_len=" + request.maxTokens());
+            cmd.add("--max_new_tokens=" + request.maxTokens());
         }
         if (request.temperature() != null && request.temperature().doubleValue() >= 0.0) {
             cmd.add("--temperature=" + request.temperature());
         }
 
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(false);
-        Process process = pb.start();
-        StringBuilder output = new StringBuilder();
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        try {
-            char[] buf = new char[256];
-            int n;
-            while (!cancelled.get() && (n = reader.read(buf)) != -1) {
-                String chunk = new String(buf, 0, n);
-                output.append(chunk);
-                if (sink != null) {
-                    sink.onToken(chunk);
+        return ManagedProcess.run(cmd, cancelled, reader -> decode(reader, prompt, sink), 300_000L);
+    }
+
+    // llama_main may echo the input before the first generated token.
+    static String decode(Reader reader, String prompt, TokenSink sink) throws IOException {
+        StringBuilder text = new StringBuilder();
+        StringBuilder prefix = new StringBuilder();
+        char[] buf = new char[1024];
+        boolean checkEcho = !prompt.isEmpty();
+        int n;
+        while ((n = reader.read(buf)) != -1) {
+            String piece = new String(buf, 0, n);
+            if (checkEcho) {
+                prefix.append(piece);
+                if (prefix.length() < prompt.length() && prompt.startsWith(prefix.toString())) {
+                    continue;
                 }
+                piece = prefix.indexOf(prompt) == 0 ? prefix.substring(prompt.length()) : prefix.toString();
+                checkEcho = false;
             }
-        } finally {
-            reader.close();
-            if (cancelled.get()) {
-                process.destroyForcibly();
-            }
+            emit(text, piece, sink);
         }
-        if (cancelled.get()) {
-            return output.toString();
+        if (checkEcho) {
+            emit(text, prefix.toString(), sink);
         }
-        try {
-            if (!process.waitFor(300, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("ExecuTorch process timed out");
-            }
-            if (process.exitValue() != 0) {
-                throw new IOException("ExecuTorch process exited with code " + process.exitValue());
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            process.destroyForcibly();
-            throw new IOException("Interrupted waiting for ExecuTorch process", e);
+        return text.toString();
+    }
+
+    private static void emit(StringBuilder output, String piece, TokenSink sink) throws IOException {
+        if (output.length() + piece.length() > 16 * 1024 * 1024) {
+            throw new IOException("Native inference response too large");
         }
-        return output.toString();
+        output.append(piece);
+        if (sink != null && !piece.isEmpty()) {
+            sink.onToken(piece);
+        }
     }
 }
