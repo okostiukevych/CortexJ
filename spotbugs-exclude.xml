@@ -234,4 +234,12 @@
     <Class name="io.cortexj.train.djl.models.GenericDecoderBlock"/>
   </Match>
 
+  <!-- EvalRunner must use the same caller-owned store to read the baseline
+       and publish the new run. Copying this provider would break persistence. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+    <Class name="io.cortexj.eval.runner.EvalRunner"/>
+    <Field name="experimentStore"/>
+  </Match>
+
 </FindBugsFilter>

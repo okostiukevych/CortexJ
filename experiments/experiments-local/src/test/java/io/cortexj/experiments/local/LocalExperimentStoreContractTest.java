@@ -121,7 +121,7 @@ class LocalExperimentStoreContractTest extends ExperimentStoreContract {
     void lockedRunsMatchAfterExcludingRunTimeAndHardware() throws Exception {
         ExperimentStore store = newStore();
         ModelLockfile lock = ModelLockfile.builder("m").revision("rev1").runtimeId("local")
-                .runtimeVersion("7").platformVersion("1.0.3").build();
+                .runtimeVersion("7").platformVersion("locked-platform").build();
         var first = ExperimentAutoCapture.captureLocked(store, "training", 17L, "fp", lock,
                 "gpu-1", "tok1", "processor1", null, Map.of("epochs", "4"), Map.of());
         var second = ExperimentAutoCapture.captureLocked(store, "training", 17L, "fp", lock,
@@ -129,7 +129,13 @@ class LocalExperimentStoreContractTest extends ExperimentStoreContract {
         var a = first.provenance();
         var b = second.provenance();
         assertEquals("2", a.schemaVersion());
-        assertEquals("1.0.3", a.platformVersion());
+        assertFalse(a.platformVersion().isBlank());
+        assertFalse(a.platformVersion().contains("$"));
+        assertEquals(a.platformVersion(), b.platformVersion());
+        assertEquals(lock.platformVersion(), a.parameters().get("cortexj.lockfile.platform"));
+        assertEquals(lock.runtimeVersion(), a.parameters().get("cortexj.runtime.version"));
+        assertEquals("tok1", a.parameters().get("cortexj.tokenizer"));
+        assertEquals("processor1", a.parameters().get("cortexj.processor"));
         assertEquals(a.model(), b.model());
         assertEquals(a.datasetFingerprint(), b.datasetFingerprint());
         assertEquals(a.backend(), b.backend());
