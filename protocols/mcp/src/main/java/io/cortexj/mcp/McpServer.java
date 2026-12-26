@@ -1,5 +1,6 @@
 package io.cortexj.mcp;
 
+import io.cortexj.protocol.internal.Rpc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -8,12 +9,9 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.cortexj.model.ToolDefinition;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.net.InetSocketAddress;
@@ -32,10 +30,31 @@ public final class McpServer implements AutoCloseable {
     private final String name;
     private final String version;
     private final int maxPayloadBytes;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = Rpc.mapper();
     private final Map<String, RegisteredTool> tools = new ConcurrentHashMap<>();
     private final Map<String, RegisteredResource> resources = new ConcurrentHashMap<>();
+    private final Map<String, Supplier<String>> prompts = new ConcurrentHashMap<>();
     private volatile HttpServer httpServer;
+
+    public McpServer registerPrompt(String name, Supplier<String> handler) {
+        if (name == null || name.isBlank() || handler == null) throw new IllegalArgumentException("Invalid prompt");
+        prompts.put(name, handler);
+        return this;
+    }
+
+    public McpServer registerModel(String name, io.cortexj.inference.TextGenerationCapability model) {
+        return registerTool(ToolDefinition.function(name, "Generate text",
+                "{\"type\":\"object\",\"properties\":{\"prompt\":{\"type\":\"string\"}},\"required\":[\"prompt\"]}"),
+                args -> {
+                    try {
+                        String prompt = mapper.readTree(args).path("prompt").textValue();
+                        if (prompt == null) throw new IllegalArgumentException("Missing prompt");
+                        return model.generate(io.cortexj.inference.GenerationRequest.prompt(prompt)).text();
+                    } catch (IOException invalid) {
+                        throw new IllegalArgumentException(invalid);
+                    }
+                });
+    }
 
     public McpServer(String name, String version) {
         this(name, version, HttpMcpTransport.DEFAULT_MAX_PAYLOAD_BYTES);
@@ -43,8 +62,9 @@ public final class McpServer implements AutoCloseable {
 
     public McpServer(String name, String version, int maxPayloadBytes) {
         this.name = (name == null || name.trim().isEmpty()) ? "cortexj-mcp-server" : name.trim();
-        this.version = (version == null || version.trim().isEmpty()) ? "1.0.3" : version.trim();
-        this.maxPayloadBytes = maxPayloadBytes > 0 ? maxPayloadBytes : HttpMcpTransport.DEFAULT_MAX_PAYLOAD_BYTES;
+        this.version = (version == null || version.trim().isEmpty()) ? Rpc.implementationVersion() : version.trim();
+        if (maxPayloadBytes <= 0) throw new IllegalArgumentException("Expected positive payload limit");
+        this.maxPayloadBytes = maxPayloadBytes;
     }
 
     public McpServer registerTool(ToolDefinition definition, Function<String, String> handler) {
@@ -67,7 +87,16 @@ public final class McpServer implements AutoCloseable {
      * Dispatches one JSON-RPC 2.0 request and returns the serialized JSON-RPC response.
      */
     public String handleJsonRpc(String requestJson) throws IOException {
-        JsonNode req = mapper.readTree(requestJson);
+        Rpc.checkSize(requestJson, maxPayloadBytes);
+        JsonNode req;
+        try {
+            req = mapper.readTree(requestJson);
+        } catch (IOException malformed) {
+            return Rpc.error(mapper, null, -32700, "Parse error").toString();
+        }
+        if (req != null && "2.0".equals(req.path("jsonrpc").textValue()) && !req.has("id")
+                && req.path("method").asText().startsWith("notifications/")) return "";
+        if (!Rpc.validRequest(req)) return Rpc.error(mapper, null, -32600, "Invalid request").toString();
         JsonNode id = req.get("id");
         String method = req.path("method").asText("");
         JsonNode params = req.path("params");
@@ -89,6 +118,19 @@ public final class McpServer implements AutoCloseable {
                     ObjectNode caps = result.putObject("capabilities");
                     caps.putObject("tools");
                     caps.putObject("resources");
+                    caps.putObject("prompts");
+                    break;
+                }
+                case "prompts/list": {
+                    ArrayNode list = resp.putObject("result").putArray("prompts");
+                    prompts.keySet().forEach(prompt -> list.addObject().put("name", prompt));
+                    break;
+                }
+                case "prompts/get": {
+                    var prompt = prompts.get(params.path("name").asText());
+                    if (prompt == null) setError(resp, -32602, "Unknown prompt");
+                    else resp.putObject("result").putArray("messages").addObject().put("role", "user")
+                            .putObject("content").put("type", "text").put("text", prompt.get());
                     break;
                 }
                 case "ping": {
@@ -112,7 +154,11 @@ public final class McpServer implements AutoCloseable {
                     if (rt == null) {
                         setError(resp, -32602, "Unknown tool: " + toolName);
                     } else {
-                        String argsJson = mapper.writeValueAsString(params.path("arguments"));
+                        if (params.has("arguments") && !params.get("arguments").isObject()) {
+                            setError(resp, -32602, "Expected arguments object");
+                            break;
+                        }
+                        String argsJson = params.has("arguments") ? params.get("arguments").toString() : "{}";
                         String out = rt.handler.apply(argsJson);
                         ObjectNode result = resp.putObject("result");
                         ArrayNode content = result.putArray("content");
@@ -153,23 +199,26 @@ public final class McpServer implements AutoCloseable {
                     setError(resp, -32601, "Method not found: " + method);
             }
         } catch (RuntimeException ex) {
-            setError(resp, -32000, ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+            setError(resp, -32603, "Handler failed");
         }
-        return mapper.writeValueAsString(resp);
+        String reply = mapper.writeValueAsString(resp);
+        Rpc.checkSize(reply, maxPayloadBytes);
+        return reply;
     }
 
     /**
      * Serves newline-delimited JSON-RPC 2.0 messages until EOF.
      */
     public void serveStdio(InputStream in, OutputStream out) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        InputStream reader = new java.io.BufferedInputStream(in);
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
         String line;
-        while ((line = reader.readLine()) != null) {
+        while ((line = Rpc.line(reader, maxPayloadBytes)) != null) {
             if (line.trim().isEmpty()) {
                 continue;
             }
             String reply = handleJsonRpc(line);
+            if (reply.isEmpty()) continue;
             writer.write(reply);
             writer.newLine();
             writer.flush();
@@ -180,7 +229,8 @@ public final class McpServer implements AutoCloseable {
      * Starts an embedded Streamable HTTP endpoint at {@code http://127.0.0.1:<port>/mcp}.
      * Pass {@code port = 0} to bind an ephemeral port; returns the bound port.
      */
-    public int startHttp(int port) throws IOException {
+    public synchronized int startHttp(int port) throws IOException {
+        if (httpServer != null) throw new IllegalStateException("MCP server already running");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/mcp", this::handleHttpExchange);
         server.start();
@@ -190,41 +240,40 @@ public final class McpServer implements AutoCloseable {
 
     private void handleHttpExchange(HttpExchange exchange) throws IOException {
         try {
+            if (!Rpc.accepts(exchange, "/mcp")) return;
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendHttp(exchange, 405, "application/json", "{\"error\":\"Method Not Allowed\"}");
                 return;
             }
-            byte[] bodyBytes = readBounded(exchange.getRequestBody(), maxPayloadBytes);
-            String reqJson = new String(bodyBytes, StandardCharsets.UTF_8);
-            String replyJson = handleJsonRpc(reqJson);
+            String replyJson;
+            try {
+                byte[] bodyBytes = Rpc.readBounded(exchange.getRequestBody(), maxPayloadBytes);
+                replyJson = handleJsonRpc(new String(bodyBytes, StandardCharsets.UTF_8));
+            } catch (IOException tooLarge) {
+                exchange.sendResponseHeaders(413, -1);
+                return;
+            }
+            if (replyJson.isEmpty()) {
+                exchange.sendResponseHeaders(202, -1);
+                return;
+            }
             String accept = exchange.getRequestHeaders().getFirst("Accept");
-            if (accept != null && accept.contains("text/event-stream") && !accept.contains("application/json")) {
+            if (accept != null && accept.contains("text/event-stream")) {
                 String sse = "event: message\ndata: " + replyJson + "\n\n";
+                if (sse.getBytes(StandardCharsets.UTF_8).length > maxPayloadBytes) {
+                    exchange.sendResponseHeaders(413, -1);
+                    return;
+                }
                 sendHttp(exchange, 200, "text/event-stream", sse);
             } else {
                 sendHttp(exchange, 200, "application/json", replyJson);
             }
-        } catch (IOException tooLarge) {
-            sendHttp(exchange, 413, "application/json", "{\"error\":\"Payload too large\"}");
+
         } finally {
             exchange.close();
         }
     }
 
-    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int total = 0;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            total += n;
-            if (total > maxBytes) {
-                throw new IOException("Request payload exceeds limit");
-            }
-            out.write(buf, 0, n);
-        }
-        return out.toByteArray();
-    }
 
     private static void sendHttp(HttpExchange exchange, int status, String contentType, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -236,13 +285,14 @@ public final class McpServer implements AutoCloseable {
     }
 
     private static void setError(ObjectNode resp, int code, String message) {
+        resp.remove("result");
         ObjectNode err = resp.putObject("error");
         err.put("code", code);
         err.put("message", message);
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         HttpServer s = httpServer;
         if (s != null) {
             httpServer = null;

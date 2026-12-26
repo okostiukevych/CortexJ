@@ -10,26 +10,29 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-experiments</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Train Experiments</name>
   <description>Training metrics stream into the experiment store (ADR-021). Thin bridge, no engine. Java 17.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.train.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.train.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-local</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

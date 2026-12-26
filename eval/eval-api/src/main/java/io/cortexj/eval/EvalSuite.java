@@ -14,9 +14,12 @@ public final class EvalSuite {
             throw new IllegalArgumentException("EvalSuite name must not be empty");
         }
         this.name = name.trim();
-        this.cases = cases == null
-                ? Collections.<EvalCase>emptyList()
-                : Collections.unmodifiableList(new ArrayList<EvalCase>(cases));
+        if (cases == null || cases.isEmpty()) throw new IllegalArgumentException("Empty eval suite");
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (EvalCase item : cases) {
+            if (!ids.add(item.id())) throw new IllegalArgumentException("Duplicate case id: " + item.id());
+        }
+        this.cases = List.copyOf(cases);
     }
 
     public String name() {

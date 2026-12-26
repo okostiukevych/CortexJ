@@ -32,13 +32,17 @@ class McpProtocolTest {
             server.registerResource(
                     new McpResource("cortexj://docs/readme", "README", "text/markdown"),
                     () -> "# CortexJ MCP");
+            server.registerPrompt("summary", () -> "Summarize this.");
             int port = server.startHttp(0);
+            assertThrows(IllegalStateException.class, () -> server.startHttp(0));
 
             // Default opt-in guard: remote tool execution disabled unless explicitly enabled
             try (McpClient readOnlyClient = new McpClient(
                     new HttpMcpTransport("http://127.0.0.1:" + port + "/mcp", true,
                             HttpMcpTransport.DEFAULT_MAX_PAYLOAD_BYTES, Duration.ofSeconds(5)))) {
                 assertEquals("test-mcp", readOnlyClient.initialize());
+                assertEquals(List.of("summary"), readOnlyClient.listPrompts());
+                assertEquals("Summarize this.", readOnlyClient.getPrompt("summary"));
                 List<ToolDefinition> defs = readOnlyClient.toToolDefinitions();
                 assertEquals(1, defs.size());
                 assertEquals("add", defs.get(0).name());
@@ -126,6 +130,103 @@ class McpProtocolTest {
             assertEquals(Collections.singletonMap("CORTEXJ_SAFE", "1"), proc.effectiveEnvironment());
             assertFalse(proc.effectiveEnvironment().containsKey("PATH"));
             assertTrue(proc.effectiveEnvironment().containsKey("CORTEXJ_SAFE"));
+        }
+    }
+
+    @Test
+    void rejectsInvalidEnvelopesAndBoundsServerStdio() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        try (var server = new McpServer("strict", "1", 192)) {
+            server.registerTool(ToolDefinition.function("t", "", "{}"), arg -> {
+                calls.incrementAndGet();
+                return "ok";
+            });
+            assertTrue(server.handleJsonRpc("{").contains("-32700"));
+            assertTrue(server.handleJsonRpc("{\"method\":\"tools/call\",\"params\":{\"name\":\"t\"}}")
+                    .contains("-32600"));
+            assertEquals(0, calls.get());
+            var oversized = new java.io.ByteArrayInputStream("€".repeat(80)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertThrows(IOException.class, () -> server.serveStdio(oversized, new java.io.ByteArrayOutputStream()));
+        }
+        try (var client = new McpClient(new McpTransport() {
+            public String send(String message) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":99,\"result\":{\"tools\":[]}}";
+            }
+            public void close() { }
+        })) {
+            assertThrows(IOException.class, client::listTools);
+        }
+    }
+
+    @Test
+    void sessionNotificationThenMultilineSseWithoutWaitingForEof() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var initialized = new java.util.concurrent.atomic.AtomicBoolean();
+        var release = new java.util.concurrent.CountDownLatch(1);
+        server.createContext("/mcp", exchange -> {
+            try (exchange) {
+                var json = io.cortexj.protocol.internal.Rpc.mapper().readTree(exchange.getRequestBody());
+                String method = json.path("method").asText();
+                boolean connected = "abc".equals(exchange.getRequestHeaders().getFirst("Mcp-Session-Id"));
+                if (method.equals("notifications/initialized")) {
+                    initialized.set(connected && !json.has("id"));
+                    exchange.sendResponseHeaders(202, -1);
+                    return;
+                }
+                if (method.equals("initialize")) {
+                    exchange.getResponseHeaders().set("Mcp-Session-Id", "abc");
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, 0);
+                    exchange.getResponseBody().write(("""
+                            {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"mock","version":"1"},
+                            "capabilities":{},"protocolVersion":"2025-03-26"}}
+                            """).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    return;
+                }
+                if (!connected || !initialized.get()) {
+                    exchange.sendResponseHeaders(400, -1);
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write("""
+                        data: {"jsonrpc":"2.0","method":"notifications/progress"}
+
+                        data: {"jsonrpc":"2.0","id":2,
+                        data: "result":{"tools":[]}}
+
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                exchange.getResponseBody().flush();
+                try {
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        server.start();
+        try (var client = new McpClient(new HttpMcpTransport("http://127.0.0.1:"
+                + server.getAddress().getPort() + "/mcp", true, 2048, Duration.ofSeconds(3)))) {
+            assertEquals("mock", client.initialize());
+            assertTrue(client.listTools().isEmpty());
+            assertTrue(initialized.get());
+        } finally {
+            release.countDown();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void loopbackServerRefusesBrowserOrigin() throws Exception {
+        try (var server = new McpServer("local", "1")) {
+            int port = server.startHttp(0);
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/mcp"))
+                    .header("Origin", "https://example.org")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}")).build();
+            var result = java.net.http.HttpClient.newHttpClient().send(request,
+                    java.net.http.HttpResponse.BodyHandlers.discarding());
+            assertEquals(403, result.statusCode());
         }
     }
 }

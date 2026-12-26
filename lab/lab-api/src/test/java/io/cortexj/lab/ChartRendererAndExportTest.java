@@ -70,6 +70,12 @@ class ChartRendererAndExportTest {
             assertTrue(json.contains("\"protocol\": \"jupyter-5.3\""));
 
             Path projectDir = tempDir.resolve("exported-demo");
+            assertTrue(manifest.trackVersions().containsKey("lab"));
+            assertEquals(manifest.environment().timestampMillis(), session.captureManifest().environment().timestampMillis());
+            assertTrue(!session.eval("int count = 3; count + 2").hasErrors());
+            session.exportProjectSkeleton(Path.of("target", "export-smoke"), "export-smoke");
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> session.exportProjectSkeleton(projectDir, "test", "<invalid>", List.of()));
             session.exportProjectSkeleton(projectDir, "demo-lab", "1.0.3",
                     Arrays.asList("int x = 2 + 2", "System.out.println(x)"));
 
@@ -88,10 +94,29 @@ class ChartRendererAndExportTest {
             Path outDir = tempDir.resolve("classes");
             Files.createDirectories(outDir);
             int rc = compiler.run(null, null, null,
-                    "-d", outDir.toString(),
+                    "-classpath", System.getProperty("java.class.path"), "-d", outDir.toString(),
                     projectDir.resolve("src/main/java/mylab/Main.java").toString(),
                     projectDir.resolve("src/test/java/mylab/MainSmokeTest.java").toString());
             assertEquals(0, rc, "Exported notebook project must compile cleanly");
         }
+    }
+
+    @Test
+    void capturesRunManifestAndRendersPersistedMetrics(@TempDir Path root) throws Exception {
+        var store = new io.cortexj.experiments.local.LocalExperimentStore(root);
+        String id;
+        try (var run = store.start("training", 7L, "fp", io.cortexj.meta.ModelIdentity.of("model", "rev"), "cpu");
+             LabSession session = LabSession.create(run)) {
+            id = run.id();
+            run.metric("accuracy", "0.91");
+            run.metric("label", "pass");
+            assertTrue(session.captureManifest().toJson().contains("cortexj-experiments-api"));
+        }
+        var record = store.get(id);
+        assertTrue(record.provenance().checksums().containsKey("environment-manifest.json"));
+        assertTrue(Files.readString(Path.of(record.artifacts().get(0))).contains("jdk-jshell"));
+        assertTrue(ChartRenderer.experimentChartSvg(record).content().contains("accuracy"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                ChartRenderer.metricsChartSvg("missing", java.util.Collections.singletonMap("metric", null)));
     }
 }

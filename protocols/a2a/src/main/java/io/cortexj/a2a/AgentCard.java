@@ -28,7 +28,7 @@ public final class AgentCard {
         this.name = name.trim();
         this.description = description == null ? "" : description;
         this.url = url == null ? "" : url.trim();
-        this.version = (version == null || version.trim().isEmpty()) ? "1.0.3" : version.trim();
+        this.version = (version == null || version.trim().isEmpty()) ? io.cortexj.protocol.internal.Rpc.implementationVersion() : version.trim();
         this.streaming = streaming;
         this.skills = skills == null
                 ? Collections.emptyList()

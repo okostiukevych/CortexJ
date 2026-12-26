@@ -78,7 +78,8 @@ public final class ArrowFrame {
         }
     }
 
-    private static Frame readBatches(org.apache.arrow.vector.ipc.ArrowReader reader)
+    /** Materialize the remaining batches without closing the caller-owned reader. */
+    public static Frame readBatches(org.apache.arrow.vector.ipc.ArrowReader reader)
             throws IOException {
         List<String> names = new ArrayList<String>();
         List<ColType> types = new ArrayList<ColType>();

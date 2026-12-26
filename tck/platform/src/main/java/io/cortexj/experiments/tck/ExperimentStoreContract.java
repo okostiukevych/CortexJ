@@ -37,6 +37,9 @@ public abstract class ExperimentStoreContract {
             Files.writeString(artifact, "weights", StandardCharsets.UTF_8);
             exp.artifact(artifact);
             exp.close();
+            exp.close();
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> exp.metric("loss", "0"));
+
             ExperimentRecord finished = store.get(exp.id());
             assertNotNull(finished);
             assertNotNull(finished.id());
@@ -54,7 +57,11 @@ public abstract class ExperimentStoreContract {
             assertEquals("0.42", loaded.metrics().get("loss"));
 
             List<ExperimentRecord> all = store.list();
-            assertTrue(all.stream().anyMatch(r -> r.id().equals(finished.id())));
+            assertEquals(1L, all.stream().filter(r -> r.id().equals(finished.id())).count());
+            assertTrue(store.delete(exp.id()));
+            assertNull(store.get(exp.id()));
+            org.junit.jupiter.api.Assertions.assertFalse(store.delete(exp.id()));
+            assertTrue(store.list().stream().noneMatch(r -> r.id().equals(finished.id())));
         } finally {
             Files.deleteIfExists(artifact);
         }
@@ -79,5 +86,14 @@ public abstract class ExperimentStoreContract {
         assertEquals(1337L, rerun.seed());
         assertEquals("sha256:def", rerun.datasetFingerprint());
         assertEquals("3", rerun.parameters().get("epochs"));
+    }
+
+    @Test
+    void errorsDoNotPublishAnActiveRun() throws Exception {
+        ExperimentStore store = newStore();
+        try (Experiment run = store.start("active", 1L, "fp", ModelIdentity.of("m", "r"), "cpu")) {
+            assertNull(store.get(run.id()));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> run.artifact(null));
+        }
     }
 }

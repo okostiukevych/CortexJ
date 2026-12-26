@@ -19,41 +19,128 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class LabSession implements AutoCloseable {
 
-    private static final String DEFAULT_CORTEXJ_VERSION = "1.0.3";
+    private static final java.util.Properties VERSIONS = versions();
+    private static final String DEFAULT_CORTEXJ_VERSION = VERSIONS.getProperty("runtime");
+    private final EnvironmentDescriptor environment;
+    private final CellOutput stdout = new CellOutput();
+    private final CellOutput stderr = new CellOutput();
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+    private final List<String> history = new ArrayList<>();
+
+    private static java.util.Properties versions() {
+        java.util.Properties versions = new java.util.Properties();
+        try (var in = LabSession.class.getResourceAsStream("versions.properties")) {
+            if (in == null) throw new IllegalStateException("Lab versions missing");
+            versions.load(in);
+            return versions;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static final class CellOutput extends java.io.OutputStream {
+        private final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        private static final int LIMIT = 1024 * 1024;
+        private boolean truncated;
+
+        @Override public synchronized void write(int value) {
+            if (buffer.size() < LIMIT) buffer.write(value);
+            else truncated = true;
+        }
+
+        synchronized String take() {
+            String result = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
+            buffer.reset();
+            if (truncated) result += "[output truncated]";
+            truncated = false;
+            return result;
+        }
+    }
 
     private final JShell shell;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final ConcurrentLinkedQueue<Displayable> pendingDisplays = new ConcurrentLinkedQueue<>();
 
-    private LabSession(JShell shell) {
-        this.shell = shell;
+    private LabSession() {
+        this.environment = describeHost();
+        this.shell = JShell.builder()
+                .out(new java.io.PrintStream(stdout, true, java.nio.charset.StandardCharsets.UTF_8))
+                .err(new java.io.PrintStream(stderr, true, java.nio.charset.StandardCharsets.UTF_8))
+                .build();
+        // JShell executes snippets in a separate JVM, including under Surefire.
+        shell.addToClasspath(System.getProperty("java.class.path"));
     }
 
     public static LabSession create() {
-        return new LabSession(JShell.create());
+        return new LabSession();
     }
 
-    public SnippetResult eval(String code) {
+    /** Copy the environment into a managed run before returning the session. */
+    public static LabSession create(io.cortexj.experiments.Experiment run) throws java.io.IOException {
+        java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("cortexj-env-");
+        java.nio.file.Path manifest = directory.resolve("environment-manifest.json");
+        LabSession session = create();
+        try {
+            try {
+                run.artifact(session.captureManifest().writeTo(manifest));
+            } finally {
+                java.nio.file.Files.deleteIfExists(manifest);
+                java.nio.file.Files.deleteIfExists(directory);
+            }
+            return session;
+        } catch (java.io.IOException | RuntimeException failure) {
+            session.close();
+            throw failure;
+        }
+    }
+
+    public synchronized SnippetResult eval(String code) {
         if (closed.get()) {
             throw new IllegalStateException("LabSession is closed");
         }
         if (code == null || code.trim().isEmpty()) {
             throw new IllegalArgumentException("code must not be empty");
         }
-        List<SnippetEvent> events = shell.eval(code);
-        StringBuilder value = new StringBuilder();
-        List<String> errors = new ArrayList<String>();
-        for (SnippetEvent event : events) {
-            if (event.value() != null && !event.value().isEmpty()) {
-                value.append(event.value());
+        cancelled.set(false);
+        stdout.take();
+        stderr.take();
+        String value = "";
+        List<String> errors = new ArrayList<>();
+        List<String> cells = new ArrayList<>();
+        String rest = code;
+        while (!rest.isBlank() && !cancelled.get()) {
+            var part = shell.sourceCodeAnalysis().analyzeCompletion(rest);
+            if (part.source() == null || part.remaining().equals(rest)) {
+                errors.add("Incomplete snippet");
+                break;
             }
-            if (event.exception() != null) {
-                errors.add(String.valueOf(event.exception().getMessage()));
-            } else if (event.status() != jdk.jshell.Snippet.Status.VALID) {
-                errors.add("snippet status: " + event.status());
+            rest = part.remaining();
+            value = "";
+            if (cancelled.get()) break;
+            for (SnippetEvent event : shell.eval(part.source())) {
+                if (event.causeSnippet() != null) continue;
+                if (event.value() != null) value = event.value();
+                String source = part.source().strip();
+                if (event.snippet().subKind() == jdk.jshell.Snippet.SubKind.TEMP_VAR_EXPRESSION_SUBKIND
+                        || event.snippet().kind() == jdk.jshell.Snippet.Kind.EXPRESSION) {
+                    if (source.endsWith(";")) source = source.substring(0, source.length() - 1);
+                    source = "System.out.println(" + source + ");";
+                }
+                cells.add(source);
+                if (event.exception() != null) {
+                    errors.add(String.valueOf(event.exception().getMessage()));
+                } else if (event.status() != jdk.jshell.Snippet.Status.VALID) {
+                    errors.add("snippet status: " + event.status());
+                }
             }
+            if (!errors.isEmpty()) break;
         }
-        return new SnippetResult(value.toString(), Collections.unmodifiableList(errors));
+        if (cancelled.get()) {
+            errors.clear();
+            errors.add("Execution interrupted");
+        }
+        if (errors.isEmpty()) history.addAll(cells);
+        return new SnippetResult(value, errors, stdout.take(), stderr.take(), cancelled.get());
     }
 
     /**
@@ -61,6 +148,7 @@ public final class LabSession implements AutoCloseable {
      */
     public void cancel() {
         if (!closed.get()) {
+            cancelled.set(true);
             shell.stop();
         }
     }
@@ -77,6 +165,7 @@ public final class LabSession implements AutoCloseable {
         if (item == null) {
             throw new IllegalArgumentException("item must not be null");
         }
+        if (closed.get()) throw new IllegalStateException("LabSession is closed");
         pendingDisplays.add(item);
     }
 
@@ -97,11 +186,14 @@ public final class LabSession implements AutoCloseable {
      * {@link SourceCodeAnalysis}.
      */
     public List<String> complete(String code, int cursor) {
+        return complete(code, cursor, new int[1]);
+    }
+
+    public synchronized List<String> complete(String code, int cursor, int[] anchor) {
         if (closed.get() || code == null) {
             return Collections.emptyList();
         }
         int clamped = Math.max(0, Math.min(cursor, code.length()));
-        int[] anchor = new int[1];
         List<SourceCodeAnalysis.Suggestion> suggestions =
                 shell.sourceCodeAnalysis().completionSuggestions(code, clamped, anchor);
         List<String> matches = new ArrayList<>(suggestions.size());
@@ -114,8 +206,11 @@ public final class LabSession implements AutoCloseable {
     }
 
     public EnvironmentDescriptor describeEnvironment() {
-        String version = LabSession.class.getPackage() == null
-                ? null : LabSession.class.getPackage().getImplementationVersion();
+        return environment;
+    }
+
+    private static EnvironmentDescriptor describeHost() {
+        String version = DEFAULT_CORTEXJ_VERSION;
         return new EnvironmentDescriptor(
                 System.getProperty("java.version"),
                 System.getProperty("java.vm.vendor"),
@@ -141,16 +236,21 @@ public final class LabSession implements AutoCloseable {
         if (kernelSettings != null) {
             defaults.putAll(kernelSettings);
         }
-        return EnvironmentManifest.capture(describeEnvironment(), trackVersions, defaults);
+        Map<String, String> tracks = new LinkedHashMap<>();
+        for (String track : List.of("runtime", "lab", "experiments", "data")) {
+            tracks.put(track, VERSIONS.getProperty(track));
+        }
+        if (trackVersions != null) tracks.putAll(trackVersions);
+        return EnvironmentManifest.capture(describeEnvironment(), tracks, defaults);
     }
 
     /**
      * Exports the cells of this session into a runnable Maven project
      * skeleton (starter-java17 based) with an {@code environment-manifest.json}.
      */
-    public void exportProjectSkeleton(java.nio.file.Path target, String projectId)
+    public synchronized void exportProjectSkeleton(java.nio.file.Path target, String projectId)
             throws java.io.IOException {
-        exportProjectSkeleton(target, projectId, DEFAULT_CORTEXJ_VERSION, Collections.emptyList());
+        exportProjectSkeleton(target, projectId, DEFAULT_CORTEXJ_VERSION, List.copyOf(history));
     }
 
     public void exportProjectSkeleton(java.nio.file.Path target,
@@ -162,6 +262,9 @@ public final class LabSession implements AutoCloseable {
         }
         String bomVersion = (cortexjVersion == null || cortexjVersion.trim().isEmpty())
                 ? DEFAULT_CORTEXJ_VERSION : cortexjVersion.trim();
+        if (!bomVersion.matches("[a-zA-Z0-9][a-zA-Z0-9._+-]*")) {
+            throw new IllegalArgumentException("Invalid BOM version");
+        }
         java.nio.file.Path sourceRoot = target.resolve("src/main/java/mylab");
         java.nio.file.Path testRoot = target.resolve("src/test/java/mylab");
         java.nio.file.Files.createDirectories(sourceRoot);
@@ -193,13 +296,25 @@ public final class LabSession implements AutoCloseable {
                 + "      <groupId>io.cortexj</groupId>\n"
                 + "      <artifactId>cortexj-starter-java17</artifactId>\n"
                 + "    </dependency>\n"
+                + "    <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-lab-api</artifactId></dependency>\n"
+                + "    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>"
+                + "<version>" + VERSIONS.getProperty("junit") + "</version><scope>test</scope></dependency>\n"
                 + "  </dependencies>\n"
+                + "  <build><plugins>\n"
+                + "    <plugin><artifactId>maven-compiler-plugin</artifactId><version>"
+                + VERSIONS.getProperty("compiler") + "</version></plugin>\n"
+                + "    <plugin><artifactId>maven-surefire-plugin</artifactId><version>"
+                + VERSIONS.getProperty("surefire") + "</version><configuration><failIfNoTests>true</failIfNoTests>"
+                + "</configuration></plugin>\n"
+                + "  </plugins></build>\n"
                 + "</project>\n";
         java.nio.file.Files.writeString(target.resolve("pom.xml"), pom);
-        captureManifest().writeTo(target.resolve("environment-manifest.json"));
+        captureManifest(Map.of(), Map.of("exportBomVersion", bomVersion))
+                .writeTo(target.resolve("environment-manifest.json"));
         java.nio.file.Files.writeString(target.resolve("README.md"),
                 "# " + artifactId + "\n\nExported from a CortexJ lab session.\n\n"
-                        + "Run: `mvn compile exec:java -Dexec.mainClass=mylab.Main`\n");
+                        + "Review exported code before running mvn test.\n");
+        StringBuilder imports = new StringBuilder();
         StringBuilder mainBody = new StringBuilder();
         mainBody.append("        System.out.println(\"Hello from ").append(artifactId).append("\");\n");
         if (cells != null) {
@@ -211,13 +326,18 @@ public final class LabSession implements AutoCloseable {
                     if (!stmt.endsWith(";") && !stmt.endsWith("}")) {
                         stmt = stmt + ";";
                     }
+                    if (stmt.startsWith("import ")) {
+                        imports.append(stmt).append('\n');
+                        continue;
+                    }
                     mainBody.append("        ").append(stmt).append('\n');
                 }
             }
         }
         java.nio.file.Files.writeString(sourceRoot.resolve("Main.java"),
                 "package mylab;\n\n"
-                        + "public final class Main {\n\n"
+                        + imports
+                + "public final class Main {\n\n"
                         + "    public static void main(String[] args) {\n"
                         + mainBody
                         + "    }\n"
@@ -225,7 +345,7 @@ public final class LabSession implements AutoCloseable {
         java.nio.file.Files.writeString(testRoot.resolve("MainSmokeTest.java"),
                 "package mylab;\n\n"
                         + "public final class MainSmokeTest {\n\n"
-                        + "    public static void run() {\n"
+                        + "    @org.junit.jupiter.api.Test\n    void run() {\n"
                         + "        Main.main(new String[0]);\n"
                         + "    }\n"
                         + "}\n");
@@ -234,6 +354,8 @@ public final class LabSession implements AutoCloseable {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
+            cancelled.set(true);
+            shell.stop();
             pendingDisplays.clear();
             shell.close();
         }

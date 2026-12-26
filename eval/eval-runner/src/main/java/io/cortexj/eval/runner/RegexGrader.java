@@ -28,4 +28,6 @@ public final class RegexGrader implements Grader {
                 ? GradeResult.pass(name(), 1.0d, "matched pattern")
                 : GradeResult.fail(name(), 0.0d, "output did not match " + pattern.pattern());
     }
+
+    public String configuration() { return name() + ":" + pattern.pattern(); }
 }

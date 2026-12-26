@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-peft</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Train PEFT</name>
   <description>LoRA adapter artifacts: config, low-rank matrices, merge math and safetensors container (ADR-022). Java 17, pure Java.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.train.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.train.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
   </dependencies>
 </project>

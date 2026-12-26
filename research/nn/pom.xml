@@ -10,21 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-nn</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ NN</name>
   <description>Neural module authoring over the Tensor API and autograd: Module contract, parameters, state dict, serialization, inspection (ADR-026/028). Java 21.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.research.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.research.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-autograd</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
   </dependencies>
 </project>

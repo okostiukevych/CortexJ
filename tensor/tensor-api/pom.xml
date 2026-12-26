@@ -10,9 +10,12 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Tensor API</name>
   <description>Engine-neutral tensor programming model: Tensor/Shape/DType/Device plus backend SPI (ADR-024/025). Java 21, no backend deps.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.tensor.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.tensor.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
 </project>

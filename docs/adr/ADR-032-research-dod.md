@@ -1,6 +1,6 @@
 # ADR-032: Definition of Done — CortexJ Research 1.0
 
-- **Status:** Proposed for Maintainer Ratification (Phase 1 / G0-5, [#194](https://github.com/okostiukevych/CortexJ/issues/194))
+- **Status:** Accepted by maintainer (Phase 1 / G0-5, [#194](https://github.com/okostiukevych/CortexJ/issues/194))
 - **Date:** 2026-12-08
 - **Related:** #189, #225, #226, #227, #232, ADR-016, ADR-028, ADR-031
 
@@ -10,7 +10,9 @@ The technical specification defines explicit Definitions of Done for Lab (§154)
 Train (§155), and Tensor/Autograd (§156), but omitted a Definition of Done for
 the **Research** track. Research cannot honestly graduate to `1.0` without one.
 
-## §157 Definition of Done — CortexJ Research 1.0
+The following section mirrors §161 of the internal v3.0 specification.
+
+## §161 Definition of Done — CortexJ Research 1.0
 
 CortexJ Research graduates from `0.x` to `1.0.0` when all ten criteria below are
 closed and CI-verified:

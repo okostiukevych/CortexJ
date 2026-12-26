@@ -23,7 +23,7 @@
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
-      <artifactId>cortexj-spi</artifactId>
+      <artifactId>cortexj-protocol-common</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>

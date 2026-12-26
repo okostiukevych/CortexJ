@@ -77,4 +77,31 @@ class DatasetTransformsTest {
             Files.deleteIfExists(dir);
         }
     }
+
+    @Test
+    void lazyCorpusOrdersFilesAndDefersUnconsumedReads(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("b.txt"), "third");
+        Files.writeString(dir.resolve("a.txt"), "first\nsecond");
+        Files.writeString(dir.resolve("skip.csv"), "other");
+        Files.write(dir.resolve("z.txt"), new byte[] {(byte) 0xff});
+        FilesystemCorpusDataSource source = new FilesystemCorpusDataSource(dir, ".txt");
+        try (var lines = source.lines()) {
+            assertEquals(List.of("first", "second", "third"), lines.limit(3).toList());
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, source::read);
+    }
+
+    @Test
+    void transformBoundsAndIdentity() {
+        var source = new FrameDataset(sampleFrame());
+        assertEquals(1, DatasetTransforms.window(source, 2, Integer.MAX_VALUE).size());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> DatasetTransforms.trainValTestSplit(source, Double.NaN, 0, 1));
+        assertEquals(5L, DatasetTransforms.filter(source, row -> row.get(1) != null).count());
+        var split = DatasetTransforms.stratifiedSplit(source, row -> Integer.parseInt(row.get(0)) % 2, 0.5, 8);
+        assertEquals(4L, split.train().count());
+        assertEquals(2L, split.test().count());
+        assertNotEquals(DatasetTransforms.snapshot(List.of(List.of("a, b"))).fingerprint(),
+                DatasetTransforms.snapshot(List.of(List.of("a", "b"))).fingerprint());
+    }
 }

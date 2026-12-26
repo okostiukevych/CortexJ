@@ -1,10 +1,9 @@
 package io.cortexj.mcp;
 
-import java.io.BufferedReader;
+import io.cortexj.protocol.internal.Rpc;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
@@ -28,7 +27,7 @@ public final class StdioMcpTransport implements McpTransport {
 
     private final Process process;
     private final BufferedWriter writer;
-    private final BufferedReader reader;
+    private final InputStream reader;
     private final int maxPayloadBytes;
     private final Map<String, String> effectiveEnv;
 
@@ -61,9 +60,10 @@ public final class StdioMcpTransport implements McpTransport {
             env.putAll(explicitEnv);
         }
         this.effectiveEnv = Collections.unmodifiableMap(new LinkedHashMap<>(env));
+        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         this.process = pb.start();
         this.writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
-        this.reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+        this.reader = new java.io.BufferedInputStream(process.getInputStream());
     }
 
     /**
@@ -80,7 +80,7 @@ public final class StdioMcpTransport implements McpTransport {
         this.maxPayloadBytes = maxPayloadBytes;
         this.effectiveEnv = Collections.emptyMap();
         this.writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
-        this.reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        this.reader = new java.io.BufferedInputStream(input);
     }
 
     /**
@@ -91,7 +91,7 @@ public final class StdioMcpTransport implements McpTransport {
     }
 
     @Override
-    public synchronized String send(String jsonRpcRequest) throws IOException {
+    public synchronized void notifyServer(String jsonRpcRequest) throws IOException {
         if (jsonRpcRequest == null || jsonRpcRequest.trim().isEmpty()) {
             throw new IllegalArgumentException("jsonRpcRequest must not be blank");
         }
@@ -104,45 +104,30 @@ public final class StdioMcpTransport implements McpTransport {
         writer.newLine();
         writer.flush();
 
-        String line = readBoundedLine();
-        if (line == null) {
-            throw new IOException("MCP stdio server closed stream before responding");
-        }
-        return line;
     }
 
-    private String readBoundedLine() throws IOException {
-        StringBuilder sb = new StringBuilder();
-        int ch;
-        int byteCount = 0;
-        while ((ch = reader.read()) != -1) {
-            if (ch == '\n') {
-                return sb.toString();
-            }
-            if (ch == '\r') {
-                continue;
-            }
-            byteCount += (ch < 0x80) ? 1 : (ch < 0x800 ? 2 : 3);
-            if (byteCount > maxPayloadBytes) {
-                throw new IOException("MCP response payload exceeds limit (" + maxPayloadBytes + " bytes)");
-            }
-            sb.append((char) ch);
+    @Override
+    public synchronized String send(String jsonRpcRequest) throws IOException {
+        notifyServer(jsonRpcRequest);
+        int remaining = maxPayloadBytes;
+        var mapper = Rpc.mapper();
+        while (remaining > 0) {
+            String line = Rpc.line(reader, remaining);
+            if (line == null) throw new IOException("MCP stdio closed before responding");
+            var frame = mapper.readTree(line);
+            if (frame.has("id") || !frame.has("method")) return line;
+            remaining -= line.getBytes(StandardCharsets.UTF_8).length + 1;
         }
-        return sb.length() == 0 ? null : sb.toString();
+        throw new IOException("MCP notification budget exhausted");
     }
 
     @Override
     public void close() throws IOException {
+        if (process != null) process.destroyForcibly();
         try {
             writer.close();
         } finally {
-            try {
-                reader.close();
-            } finally {
-                if (process != null) {
-                    process.destroyForcibly();
-                }
-            }
+            reader.close();
         }
     }
 }

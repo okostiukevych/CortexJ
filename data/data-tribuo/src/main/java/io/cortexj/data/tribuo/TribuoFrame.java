@@ -19,7 +19,7 @@ import java.util.TreeMap;
 
 /**
  * Tribuo adapter (ADR-019): reads a Tribuo dataset as a CortexJ frame.
- * Features become DOUBLE columns (sparse features fill with 0.0), the
+ * Features become DOUBLE columns (absent features stay missing), the
  * output becomes a trailing STRING column. The library never leaks
  * into data-api signatures.
  */
@@ -71,10 +71,7 @@ public final class TribuoFrame {
             }
             for (int i = 0; i < featureNames.size(); i++) {
                 Double value = values.get(featureNames.get(i));
-                // audit 2026-10-10 (SpotBugs BX_UNBOXING_IMMEDIATELY_REBOXED):
-                // both branches stay Double - the primitive 0.0 forced an
-                // unbox-rebox of every present value
-                featureColumns.get(i).add(value != null ? value : Double.valueOf(0.0));
+                featureColumns.get(i).add(value);
             }
             outputs.add(String.valueOf(example.getOutput()));
         }
