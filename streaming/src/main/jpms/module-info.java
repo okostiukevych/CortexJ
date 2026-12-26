@@ -1,7 +1,13 @@
 module io.cortexj.streaming {
     requires transitive io.cortexj.api;
-    // audit 2026-10-08 (#148 follow-up): internal is not public API -
-    // qualified to the in-repo runtime that needs PushTokenStream on the
-    // module path; everyone else uses io.cortexj.stream.TokenStream
-    exports io.cortexj.stream.internal to io.cortexj.runtime.remote;
+    // Provider implementation helpers are not part of the consumer API.
+    exports io.cortexj.stream.internal to
+            io.cortexj.runtime.remote,
+            io.cortexj.runtime.ollama,
+            io.cortexj.runtime.triton,
+            io.cortexj.runtime.mlx,
+            io.cortexj.runtime.openvino,
+            io.cortexj.runtime.onnxgenai,
+            io.cortexj.runtime.litert,
+            io.cortexj.runtime.executorch;
 }

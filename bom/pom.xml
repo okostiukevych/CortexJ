@@ -82,8 +82,15 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java21</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java25</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-onnx</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-onnx-genai</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-llamacpp</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-remote-openai</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-ollama</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-triton</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-mlx</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-openvino</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-litert</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-executorch</artifactId><version>${project.version}</version></dependency>
       <!-- audit #107: every shipped module from the README table must be
            managed here so BOM consumers can align versions -->
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-djl</artifactId><version>${project.version}</version></dependency>
