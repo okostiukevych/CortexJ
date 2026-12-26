@@ -19,11 +19,17 @@ class DuckDbInteropTest {
     void lockedDefaultsAndPreparedValues(@TempDir Path root) throws Exception {
         Path path = Files.writeString(root.resolve("private.csv"), "id\n1\n");
         try (var db = DuckDbFrame.openSafeInMemory(); var st = db.createStatement()) {
-            for (String setting : List.of("enable_external_access", "autoinstall_known_extensions",
-                    "autoload_known_extensions", "allow_unsigned_extensions", "allow_community_extensions")) {
-                try (var rs = st.executeQuery("select current_setting('" + setting + "')")) {
-                    assertTrue(rs.next());
-                    assertFalse(rs.getBoolean(1));
+            try (var rs = st.executeQuery("""
+                    SELECT current_setting('enable_external_access'),
+                           current_setting('autoinstall_known_extensions'),
+                           current_setting('autoload_known_extensions'),
+                           current_setting('allow_unsigned_extensions'),
+                           current_setting('allow_community_extensions')
+                    """)) {
+                assertTrue(rs.next());
+                for (int column = 1; column <= 5; column++) {
+                    assertFalse(rs.getBoolean(column), rs.getMetaData().getColumnLabel(column));
+                    assertFalse(rs.wasNull());
                 }
             }
             assertThrows(java.sql.SQLException.class, () -> st.execute("SET enable_external_access=true"));
