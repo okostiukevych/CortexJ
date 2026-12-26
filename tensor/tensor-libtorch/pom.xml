@@ -10,21 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-libtorch</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Tensor LibTorch</name>
   <description>LibTorch tensor backend over a versioned C ABI shim (ADR-023): explicit op allowlist, differential tests, typed failures. Optional; core never depends on it. Java 25 (FFM).</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.tensor.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.tensor.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>25</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-cpu</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
   </dependencies>
   <build>

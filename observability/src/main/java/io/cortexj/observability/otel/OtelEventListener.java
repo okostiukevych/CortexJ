@@ -13,6 +13,9 @@ import io.cortexj.observability.PlatformEvent;
 import io.cortexj.observability.PlatformEventListener;
 
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.context.Context;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class OtelEventListener implements PlatformEventListener {
@@ -22,6 +25,25 @@ public final class OtelEventListener implements PlatformEventListener {
     private static final AttributeKey<String> RUNTIME = AttributeKey.stringKey("cortexj.runtime");
     private static final AttributeKey<String> MODEL = AttributeKey.stringKey("cortexj.model");
 
+    // OpenTelemetry GenAI Semantic Conventions (#271)
+    public static final AttributeKey<String> GEN_AI_SYSTEM = AttributeKey.stringKey("gen_ai.system");
+    public static final AttributeKey<String> GEN_AI_OPERATION_NAME = AttributeKey.stringKey("gen_ai.operation.name");
+    public static final AttributeKey<String> GEN_AI_REQUEST_MODEL = AttributeKey.stringKey("gen_ai.request.model");
+    public static final AttributeKey<Long> GEN_AI_USAGE_INPUT_TOKENS = AttributeKey.longKey("gen_ai.usage.input_tokens");
+    public static final AttributeKey<Long> GEN_AI_USAGE_OUTPUT_TOKENS = AttributeKey.longKey("gen_ai.usage.output_tokens");
+    public static final AttributeKey<java.util.List<String>> GEN_AI_RESPONSE_FINISH_REASONS = AttributeKey.stringArrayKey("gen_ai.response.finish_reasons");
+    public static final AttributeKey<String> GEN_AI_TOOL_NAME = AttributeKey.stringKey("gen_ai.tool.name");
+    public static final AttributeKey<String> GEN_AI_TOOL_CALL_ID = AttributeKey.stringKey("gen_ai.tool.call.id");
+    public static final AttributeKey<String> GEN_AI_TOKEN_TYPE = AttributeKey.stringKey("gen_ai.token.type");
+    public static final AttributeKey<String> GEN_AI_PROMPT = AttributeKey.stringKey("gen_ai.prompt");
+    public static final AttributeKey<String> GEN_AI_COMPLETION = AttributeKey.stringKey("gen_ai.completion");
+    public static final AttributeKey<String> CORTEXJ_EXPERIMENT_RUN_ID = AttributeKey.stringKey("cortexj.experiment.run_id");
+    public static final AttributeKey<String> CORTEXJ_EVAL_CASE_ID = AttributeKey.stringKey("cortexj.eval.case_id");
+
+    private static final AttributeKey<String> PROVIDER = AttributeKey.stringKey("gen_ai.provider.name");
+    private static final AttributeKey<String> DEVICE = AttributeKey.stringKey("cortexj.device.type");
+    private final io.opentelemetry.api.metrics.DoubleHistogram genAiFirstChunk;
+    private final boolean recordContent;
     private final Meter meter;
     private final Tracer tracer;
     private final LongCounter eventCounter;
@@ -34,6 +56,8 @@ public final class OtelEventListener implements PlatformEventListener {
     // audit 2026-10-07 (#148): first-token latency gets its own histogram -
     // mixing it into the duration histogram made p95-first-token unbuildable
     private final io.opentelemetry.api.metrics.DoubleHistogram firstTokenHistogram;
+    private final io.opentelemetry.api.metrics.LongHistogram genAiTokenUsageHistogram;
+    private final io.opentelemetry.api.metrics.DoubleHistogram genAiOperationDurationHistogram;
     // audit 2026-10-07 (#148): a per-key span *stack* instead of a single
     // slot - concurrent loads of the same model:artifact used to collapse
     // onto one span (losers discarded unclosed pre-#101, then attributed to
@@ -58,10 +82,20 @@ public final class OtelEventListener implements PlatformEventListener {
     }
 
     public OtelEventListener() {
-        this(io.opentelemetry.api.GlobalOpenTelemetry.get());
+        this(io.opentelemetry.api.GlobalOpenTelemetry.get(), false);
     }
 
     public OtelEventListener(OpenTelemetry telemetry) {
+        this(telemetry, false);
+    }
+
+    /**
+     * @param telemetry     OpenTelemetry SDK / API instance
+     * @param recordContent whether to record prompt/completion bodies on GenAI
+     *                      spans (disabled by default to protect PII/secrets)
+     */
+    public OtelEventListener(OpenTelemetry telemetry, boolean recordContent) {
+        this.recordContent = recordContent;
         this.meter = telemetry.getMeter("io.cortexj");
         this.tracer = telemetry.getTracer("io.cortexj");
         this.eventCounter = meter.counterBuilder("cortexj.platform.events")
@@ -90,6 +124,17 @@ public final class OtelEventListener implements PlatformEventListener {
                 .setDescription("Time to first token for streaming inference")
                 .setUnit("ms")
                 .build();
+        this.genAiTokenUsageHistogram = meter.histogramBuilder("gen_ai.client.token.usage")
+                .ofLongs()
+                .setDescription("Measures number of input and output tokens used")
+                .setUnit("{token}")
+                .build();
+        this.genAiFirstChunk = meter.histogramBuilder("gen_ai.client.operation.time_to_first_chunk")
+                .setUnit("s").build();
+        this.genAiOperationDurationHistogram = meter.histogramBuilder("gen_ai.client.operation.duration")
+                .setDescription("GenAI operation duration")
+                .setUnit("s")
+                .build();
     }
 
     @Override
@@ -100,7 +145,14 @@ public final class OtelEventListener implements PlatformEventListener {
         // value must not drop the event counter, the sibling histogram, the
         // type-switched counters below, or the span lifecycle
         recordLong(event.attributes().get("durationMillis"), inferenceHistogram, attributes);
-        recordLong(event.attributes().get("firstTokenMillis"), firstTokenHistogram, attributes);
+        Map<String, String> attrs = event.attributes();
+        if (!"true".equals(attrs.get("firstTokenReported"))) {
+            recordLong(attrs.get("firstTokenMillis"), firstTokenHistogram, attributes);
+            if (event.type() == PlatformEvent.Type.INFERENCE_FIRST_TOKEN
+                    || event.type() == PlatformEvent.Type.INFERENCE_COMPLETED) {
+                recordSeconds(attrs.get("firstTokenMillis"), genAiFirstChunk, dimensions(attrs));
+            }
+        }
         switch (event.type()) {
             case MODEL_RESOLUTION_STARTED:
                 startSpan(event, "cortexj.model.resolution");
@@ -130,7 +182,9 @@ public final class OtelEventListener implements PlatformEventListener {
                 endSpan(event);
                 break;
             case INFERENCE_COMPLETED:
+                if (attrs.containsKey("queueWaitMillis") && !attrs.containsKey("durationMillis")) break;
                 inferenceCounter.add(1, attributes);
+                recordGenAiInference(event);
                 break;
             default:
                 break;
@@ -262,6 +316,108 @@ public final class OtelEventListener implements PlatformEventListener {
             builder.put(RUNTIME, runtime);
         }
         return builder.build();
+    }
+
+    private static Attributes dimensions(Map<String, String> attrs) {
+        String runtime = attrs.getOrDefault("runtime", "cortexj");
+        AttributesBuilder builder = Attributes.builder().put(GEN_AI_SYSTEM, runtime)
+                .put(PROVIDER, runtime).put(RUNTIME, runtime)
+                .put(GEN_AI_OPERATION_NAME, attrs.getOrDefault("operation", "chat"));
+        if (attrs.get("device") != null) builder.put(DEVICE, attrs.get("device"));
+        return builder.build();
+    }
+
+    private static double recordSeconds(String raw, io.opentelemetry.api.metrics.DoubleHistogram histogram,
+                                        Attributes dimensions) {
+        if (raw != null) {
+            try {
+                double ms = Double.parseDouble(raw);
+                if (Double.isFinite(ms) && ms >= 0) {
+                    histogram.record(ms / 1000d, dimensions);
+                    return ms;
+                }
+            } catch (NumberFormatException ignored) {
+                // Other measurements are still useful.
+            }
+        }
+        return 0d;
+    }
+
+    private void recordGenAiInference(PlatformEvent event) {
+        Map<String, String> attrs = event.attributes();
+        Attributes labels = dimensions(attrs);
+        String operation = attrs.getOrDefault("operation", "chat");
+        String model = attrs.getOrDefault("model", "unknown");
+        double ms = recordSeconds(attrs.get("durationMillis"), genAiOperationDurationHistogram, labels);
+        long end = TimeUnit.MILLISECONDS.toNanos(event.epochMillis() > 0
+                ? event.epochMillis() : System.currentTimeMillis());
+        long start = Math.max(1L, end - (long) (ms * 1_000_000d));
+        Span span = tracer.spanBuilder(operation + " " + model)
+                .setSpanKind(SpanKind.CLIENT).setStartTimestamp(start, TimeUnit.NANOSECONDS)
+                .setAllAttributes(labels).setAttribute(GEN_AI_REQUEST_MODEL, model).startSpan();
+        try {
+            recordTokens(span, labels, GEN_AI_USAGE_INPUT_TOKENS, "input", attrs.get("inputTokens"));
+            recordTokens(span, labels, GEN_AI_USAGE_OUTPUT_TOKENS, "output", attrs.get("outputTokens"));
+            String reason = attrs.get("finishReason");
+            if (reason != null && !reason.isEmpty()) {
+                span.setAttribute(GEN_AI_RESPONSE_FINISH_REASONS, java.util.Collections.singletonList(reason));
+            }
+            setOptionalAttr(span, CORTEXJ_EXPERIMENT_RUN_ID, attrs.get("experimentRunId"));
+            setOptionalAttr(span, CORTEXJ_EVAL_CASE_ID, attrs.get("evalCaseId"));
+            if (recordContent) {
+                setOptionalAttr(span, GEN_AI_PROMPT, attrs.get("prompt"));
+                setOptionalAttr(span, GEN_AI_COMPLETION, attrs.get("completion"));
+            }
+            if (event.level() == PlatformEvent.Level.ERROR) span.setStatus(StatusCode.ERROR);
+            if (attrs.get("toolName") != null) {
+                toolSpan(span, "execute_tool", attrs.get("toolName"), attrs.get("toolCallId"), end);
+            }
+            for (int i = 0; attrs.get("toolName." + i) != null; i++) {
+                toolSpan(span, "tool_call", attrs.get("toolName." + i), attrs.get("toolCallId." + i), end);
+            }
+        } finally {
+            span.end(end, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private void recordTokens(Span span, Attributes labels, AttributeKey<Long> key, String type, String raw) {
+        Long value = parseNonNegativeLong(raw);
+        if (value != null) {
+            span.setAttribute(key, value);
+            genAiTokenUsageHistogram.record(value, labels.toBuilder().put(GEN_AI_TOKEN_TYPE, type).build());
+        }
+    }
+
+    private void toolSpan(Span parent, String operation, String name, String id, long timestamp) {
+        if (name.isEmpty()) return;
+        Span child = tracer.spanBuilder(operation + " " + name)
+                .setParent(Context.current().with(parent))
+                .setStartTimestamp(timestamp, TimeUnit.NANOSECONDS)
+                .setAttribute(GEN_AI_OPERATION_NAME, operation)
+                .setAttribute(GEN_AI_TOOL_NAME, name).startSpan();
+        try {
+            setOptionalAttr(child, GEN_AI_TOOL_CALL_ID, id);
+        } finally {
+            child.end(timestamp, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private static void setOptionalAttr(Span span, AttributeKey<String> key, String value) {
+        if (value != null && !value.isEmpty()) {
+            span.setAttribute(key, value);
+        }
+    }
+
+    private static Long parseNonNegativeLong(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            long v = Long.parseLong(raw.trim());
+            return v >= 0L ? Long.valueOf(v) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private static Attributes runtimeAttributes(PlatformEvent event) {

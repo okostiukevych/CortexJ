@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-djl</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Train DJL</name>
   <description>TrainingBackend wrapping DJL training capability (ADR-021). Honest unavailability when no training engine is installed. Core never depends on this module.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.train.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.train.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>ai.djl</groupId>
@@ -30,29 +33,29 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-peft</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <!-- checkpoint save/resume needs the distributed module -->
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-distributed</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <!-- the LLM LoRA path: datasets, model blocks, exact tokenization -->
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-data</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl-models</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl-models</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
@@ -61,7 +64,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
@@ -75,13 +78,13 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-lora</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-runtime-llamacpp</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

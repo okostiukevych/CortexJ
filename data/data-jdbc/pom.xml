@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-data-jdbc</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Data JDBC</name>
   <description>JDBC adapter over the Data API (ADR-019). Zero third-party dependencies; the test database is test-scope only.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.data.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.data.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
       <groupId>com.h2database</groupId>

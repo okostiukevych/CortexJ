@@ -10,21 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-vector</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Tensor Vector</name>
   <description>Accelerated tensor backend over the JDK Vector API (ADR-025): SIMD matmul/reductions behind the same API. Java 21, incubator module isolated here.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.tensor.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.tensor.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-cpu</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
   </dependencies>
   <build>

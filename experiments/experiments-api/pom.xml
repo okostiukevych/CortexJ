@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-experiments-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Experiments API</name>
   <description>Experiment lifecycle contracts with embedded provenance (ADR-020). Java 17, Properties-based, no Jackson.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.experiments.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.experiments.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-provenance</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
   </dependencies>
 </project>
