@@ -10,7 +10,8 @@ public final class GradeResult {
     public GradeResult(String graderName, boolean passed, double score, String reason) {
         this.graderName = graderName == null ? "grader" : graderName;
         this.passed = passed;
-        this.score = Math.max(0.0d, Math.min(1.0d, score));
+        if (!Double.isFinite(score) || score < 0 || score > 1) throw new IllegalArgumentException("Invalid score");
+        this.score = score;
         this.reason = reason == null ? "" : reason;
     }
 

@@ -10,9 +10,12 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-data-duckdb</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Data DuckDB</name>
   <description>Embedded DuckDB analytical SQL adapter over Parquet/CSV/JSONL and in-memory tables (#270).</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.data.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.data.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
     <duckdb.version>2.0.1.0</duckdb.version>
   </properties>
@@ -20,12 +23,12 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-jdbc</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
       <groupId>org.duckdb</groupId>
@@ -35,9 +38,62 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-tck</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-arrow</artifactId>
+      <version>${cortexj.data.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-c-data</artifactId>
+      <version>19.0.0</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-parquet</artifactId>
+      <version>${cortexj.data.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-parquet</artifactId>
+      <version>${cortexj.data.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-csv</artifactId>
+      <version>${cortexj.data.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-json</artifactId>
+      <version>${cortexj.data.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- Arrow memory requires reflective access to java.nio buffers -->
+          <argLine>@{argLine} --add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

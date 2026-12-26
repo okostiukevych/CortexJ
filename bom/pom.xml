@@ -16,12 +16,13 @@
        can publish independent 1.0.0 lines without coupling to Runtime versions -->
   <properties>
     <cortexj.runtime.version>${project.version}</cortexj.runtime.version>
-    <cortexj.data.version>${project.version}</cortexj.data.version>
-    <cortexj.experiments.version>${project.version}</cortexj.experiments.version>
-    <cortexj.lab.version>${project.version}</cortexj.lab.version>
-    <cortexj.train.version>${project.version}</cortexj.train.version>
-    <cortexj.tensor.version>${project.version}</cortexj.tensor.version>
-    <cortexj.research.version>${project.version}</cortexj.research.version>
+    <cortexj.eval.version>1.0.3</cortexj.eval.version>
+    <cortexj.data.version>1.0.3</cortexj.data.version>
+    <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
+    <cortexj.lab.version>1.0.3</cortexj.lab.version>
+    <cortexj.train.version>1.0.3</cortexj.train.version>
+    <cortexj.tensor.version>1.0.3</cortexj.tensor.version>
+    <cortexj.research.version>1.0.3</cortexj.research.version>
   </properties>
 
   <licenses>
@@ -50,89 +51,97 @@
 
   <dependencyManagement>
     <dependencies>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spi</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-core</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-model</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-model-metadata</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-provenance</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-csv</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-parquet</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-jdbc</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-tablesaw</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-arrow</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-json</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-tribuo</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-experiments-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-experiments-local</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-lab-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-notebook</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-data</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-peft</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl-models</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-remote</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-multinode</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-experiments</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-cpu</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-vector</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-autograd</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-libtorch</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-nn</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-research</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-distributed</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-hardware</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-cache</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-streaming</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-planner</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java8</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java11</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java17</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java21</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java25</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-onnx</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-llamacpp</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-remote-openai</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-api</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spi</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-core</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-model</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-model-metadata</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-provenance</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-api</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-csv</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-parquet</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-jdbc</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-tablesaw</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-arrow</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-json</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-tribuo</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-experiments-api</artifactId><version>${cortexj.experiments.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-experiments-local</artifactId><version>${cortexj.experiments.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-lab-api</artifactId><version>${cortexj.lab.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-notebook</artifactId><version>${cortexj.lab.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-api</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-data</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-peft</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-djl-models</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-remote</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-multinode</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-experiments</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-api</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-cpu</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-vector</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-autograd</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-libtorch</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-nn</artifactId><version>${cortexj.research.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-research</artifactId><version>${cortexj.research.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-distributed</artifactId><version>${cortexj.train.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-hardware</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-cache</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-streaming</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-planner</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java8</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java11</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java17</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java21</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-java25</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-onnx</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-onnx-genai</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-llamacpp</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-remote-openai</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-ollama</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-triton</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-mlx</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-openvino</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-litert</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-executorch</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <!-- audit #107: every shipped module from the README table must be
            managed here so BOM consumers can align versions -->
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-djl</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-jinfer</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-isolated</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-worker</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-http</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-observability</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-guardrails</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-streaming-flow</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-gguf</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-safetensors</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-lora</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-declarative</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-server</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-maven-plugin</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-cli</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-local</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-huggingface</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-djl</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-jinfer</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-runtime-isolated</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-worker</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-http</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-observability</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-guardrails</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-streaming-flow</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-gguf</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-safetensors</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-lora</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-declarative</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-server</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-maven-plugin</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-cli</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-local</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-repository-huggingface</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <!-- audit 2026-10-08: the two shipped integrations were the only
            artifacts missing from management -->
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-ai</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-langchain4j</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-ai</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-langchain4j</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-starter-java8</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.runtime.version}</version>
     </dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java11</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java17</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java21</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java25</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-boot-starter</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tck</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java11</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java17</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java21</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java25</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-boot-starter</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-duckdb</artifactId><version>${cortexj.data.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-api</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-api</artifactId><version>${cortexj.eval.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${cortexj.eval.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
   <profiles>

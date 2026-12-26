@@ -117,6 +117,10 @@ class ModelHandleCloseRaceTest {
             return RuntimeSupport.full(DeviceType.CPU);
         }
 
+        CountingRuntimeModel createModel() {
+            return new CountingRuntimeModel();
+        }
+
         @Override
         public ModelRuntime open(RuntimeOpenRequest request) {
             return new ModelRuntime() {
@@ -127,7 +131,7 @@ class ModelHandleCloseRaceTest {
 
                 @Override
                 public RuntimeModel load(RuntimeModelRequest loadRequest) {
-                    CountingRuntimeModel model = new CountingRuntimeModel();
+                    CountingRuntimeModel model = createModel();
                     models.add(model);
                     return model;
                 }

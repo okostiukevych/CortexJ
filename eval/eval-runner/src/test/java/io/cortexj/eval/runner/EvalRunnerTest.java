@@ -24,7 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class EvalRunnerTest {
+class EvalRunnerTest extends io.cortexj.eval.tck.EvalContract {
+
+    protected Grader equalityGrader() { return new ExactMatchGrader(false); }
+
 
     @TempDir
     Path tempDir;
@@ -128,5 +131,57 @@ class EvalRunnerTest {
         EvalReport report = runner.run(new EvalSuite("tools", Collections.singletonList(tc)), "agent-1", agent);
         assertEquals(1.0d, report.passRate(), 1e-9);
         assertFalse(report.diffAgainst(report).hasRegression());
+    }
+
+    private TextGenerationCapability replies(String... answers) {
+        return new TextGenerationCapability() {
+            private int index;
+            public GenerationResponse generate(GenerationRequest request) {
+                return new GenerationResponse(answers[index++], FinishReason.STOP, new TokenUsage(1, 2), null);
+            }
+            public TokenStream stream(GenerationRequest request) { throw new UnsupportedOperationException(); }
+        };
+    }
+
+    @Test
+    void strictJudgeSchemaAndTokenAccounting() {
+        EvalCase item = EvalCase.of("id", "ask", "answer");
+        for (String bad : Arrays.asList("{\"pass\":true}", "{\"pass\":true,\"score\":1,\"reason\":\"ok\"} {}",
+                "{\"pass\":true,\"score\":2,\"reason\":\"ok\"}", "{\"pass\":\"true\",\"score\":1,\"reason\":\"\"}")) {
+            assertFalse(new LlmJudgeGrader(replies(bad), null).grade(item, "a", null, 1).passed());
+        }
+        JsonValidityGrader schema = JsonValidityGrader.fromSchema(
+                "{\"type\":\"object\",\"required\":[\"ok\"],\"properties\":{\"ok\":{\"type\":\"boolean\"}}}");
+        assertFalse(schema.grade(item, "{\"ok\":\"true\"}", null, 1).passed());
+        assertTrue(schema.grade(item, "{\"ok\":true}", null, 1).passed());
+        assertFalse(new TokenBudgetGrader(3).grade(item,
+                new GenerationResponse("answer", null, TokenUsage.unknown(), null), 1).passed());
+        assertTrue(new RegexGrader("^ans").grade(item, "answer", null, 1).passed());
+        assertFalse(new LatencyBudgetGrader(1).grade(item, "answer", null, 2).passed());
+    }
+
+    @Test
+    void passAtKAndBaselineEvidenceSurviveReload(@TempDir Path directory) throws Exception {
+        LocalExperimentStore store = new LocalExperimentStore(directory);
+        EvalSuite suite = new EvalSuite("suite", Arrays.asList(EvalCase.of("one", "private question", "yes")));
+        EvalRunner runner = new EvalRunner(Arrays.asList(new ExactMatchGrader(false), new TokenBudgetGrader(2)), store);
+        var model = io.cortexj.meta.ModelIdentity.of("m", "r");
+        EvalReport first = runner.run(suite, model, "cpu", replies("no", "yes"), 2, null);
+        assertEquals(1.0, first.passAtK());
+        EvalReport second = runner.run(suite, model, "cpu", replies("no", "no"), 2, first.runId());
+        var record = store.get(second.runId());
+        assertEquals("true", record.metrics().get("regression"));
+        assertEquals("-1.0", record.metrics().get("pass_rate_delta"));
+        assertEquals(2, record.provenance().checksums().size());
+        for (String artifact : record.artifacts()) {
+            String report = java.nio.file.Files.readString(Path.of(artifact));
+            assertTrue(report.contains(second.runId()));
+            assertFalse(report.contains("private question"));
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                runner.run(suite, model, "cpu", replies("yes"), 1, first.runId()));
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () ->
+                runner.run(suite, model, "cpu", replies(), 1, null));
+        assertEquals(2, store.list().size());
     }
 }

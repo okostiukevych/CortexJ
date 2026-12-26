@@ -29,4 +29,6 @@ public final class ExactMatchGrader implements Grader {
                 ? GradeResult.pass(name(), 1.0d, "matched expected output")
                 : GradeResult.fail(name(), 0.0d, "expected '" + expected + "' but got '" + actual + "'");
     }
+
+    public String configuration() { return name() + ":" + ignoreCase; }
 }

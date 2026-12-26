@@ -17,6 +17,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LocalExperimentStoreTest {
 
     @Test
+    void guardDecisionsSurviveReloadWithoutContent(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        ExperimentStore store = new LocalExperimentStore(root);
+        String id;
+        try (Experiment run = store.start("guard", 1L, "dataset", ModelIdentity.of("m", "r"), "cpu")) {
+            id = run.id();
+            io.cortexj.inference.TextGenerationCapability delegate = new io.cortexj.inference.TextGenerationCapability() {
+                public io.cortexj.inference.GenerationResponse generate(io.cortexj.inference.GenerationRequest request) {
+                    return new io.cortexj.inference.GenerationResponse(request.prompt(), null, null, null);
+                }
+                public io.cortexj.stream.TokenStream stream(io.cortexj.inference.GenerationRequest request) {
+                    throw new AssertionError();
+                }
+            };
+            io.cortexj.guardrails.GuardedTextGeneration.wrap(delegate)
+                    .inputGuard(new io.cortexj.guardrails.PiiRedactionGuard())
+                    .auditParameters(run::parameter).build()
+                    .generate(io.cortexj.inference.GenerationRequest.prompt("alice@example.com"));
+        }
+        ExperimentRecord record = store.get(id);
+        assertEquals(1, record.parameters().size());
+        assertTrue(record.parameters().containsValue("input/pii-redaction/REDACT"));
+        assertEquals(record.parameters(), record.provenance().parameters());
+    }
+
+    @Test
     void doubleRunCapturesIdenticalProvenance() throws Exception {
         Path root = Files.createTempDirectory("cortexj-experiments");
         try {

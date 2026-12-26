@@ -4,6 +4,13 @@ import io.cortexj.ErrorCode;
 import io.cortexj.error.CortexJException;
 import io.cortexj.error.InferenceException;
 import io.cortexj.inference.InferenceRequest;
+import io.cortexj.inference.GenerationRequest;
+import io.cortexj.inference.GenerationResponse;
+import io.cortexj.inference.TokenUsage;
+import io.cortexj.inference.FinishReason;
+import io.cortexj.model.ToolCall;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import io.cortexj.inference.InferenceResponse;
 import io.cortexj.model.ModelCapabilities;
 import io.cortexj.model.ModelDescriptor;
@@ -197,11 +204,51 @@ public final class DefaultModelHandle implements ModelHandle {
         return null;
     }
 
-    private void publishInferenceCompleted(long startNanos, String detail, Long outputTokens) {
+    private Map<String, String> inferenceAttributes(GenerationRequest request) {
+        Map<String, String> attrs = new LinkedHashMap<>();
+        attrs.put("runtime", candidate.runtimeId());
+        attrs.put("device", candidate.device().name());
+        attrs.put("model", descriptor.canonicalId());
+        attrs.put("operation", request == null ? "embeddings" : request.isChat() ? "chat" : "text_completion");
+        if (request != null) {
+            if (request.experimentRunId() != null) attrs.put("experimentRunId", request.experimentRunId());
+            if (request.evalCaseId() != null) attrs.put("evalCaseId", request.evalCaseId());
+        }
+        return attrs;
+    }
+
+    private static void addUsage(Map<String, String> attrs, TokenUsage usage, FinishReason finish) {
+        if (usage != null && usage.inputTokens() >= 0) {
+            attrs.put("inputTokens", String.valueOf(usage.inputTokens()));
+        }
+        if (finish != null) {
+            attrs.put("finishReason", finish == FinishReason.TOOL_CALL ? "tool_calls"
+                    : finish.name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    // Tool calls are proposals, never evidence that a tool was executed.
+    private static void addTools(Map<String, String> attrs, java.util.List<ToolCall> calls) {
+        int index = 0;
+        for (ToolCall call : calls) {
+            if (call == null) continue;
+            while (attrs.containsKey("toolName." + index)) index++;
+            attrs.put("toolName." + index, call.name());
+            attrs.put("toolCallId." + index, call.id());
+            index++;
+        }
+    }
+
+    private void publishInferenceCompleted(long startNanos, String detail, GenerationRequest request,
+                                           GenerationResponse response) {
         long durationMillis = (System.nanoTime() - startNanos) / 1_000_000L;
-        java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-        attributes.put("runtime", candidate.runtimeId());
-        attributes.put("model", descriptor.canonicalId());
+        Map<String, String> attributes = inferenceAttributes(request);
+        Long outputTokens = null;
+        if (response != null) {
+            addUsage(attributes, response.usage(), response.finishReason());
+            addTools(attributes, response.toolCalls());
+            if (response.usage().outputTokens() >= 0) outputTokens = response.usage().outputTokens();
+        }
         attributes.put("durationMillis", String.valueOf(durationMillis));
         if (detail != null) {
             attributes.put("detail", detail);
@@ -245,9 +292,7 @@ public final class DefaultModelHandle implements ModelHandle {
                 io.cortexj.inference.GenerationRequest request) {
             long start = System.nanoTime();
             io.cortexj.inference.GenerationResponse response = delegate.generate(request);
-            io.cortexj.inference.TokenUsage usage = response == null ? null : response.usage();
-            publishInferenceCompleted(start, "generate",
-                    usage != null && usage.isKnown() ? Long.valueOf(usage.outputTokens()) : null);
+            publishInferenceCompleted(start, "generate", request, response);
             return response;
         }
 
@@ -271,9 +316,19 @@ public final class DefaultModelHandle implements ModelHandle {
             Runnable lease = acquireAsyncLease("stream");
             try {
                 io.cortexj.stream.TokenStream upstream = delegate.stream(request);
-                FirstTokenTimingStream wrapped = new FirstTokenTimingStream(upstream, startedNanos, lease);
-                activeStreams.add(wrapped);
-                return wrapped;
+                FirstTokenTimingStream wrapped = new FirstTokenTimingStream(upstream, startedNanos, lease, inferenceAttributes(request));
+                // Registration and beginClose share a monitor. Either close sees
+                // this stream, or the creator owns cleanup of the late result.
+                synchronized (inFlightMonitor) {
+                    if (state.get() != ModelLifecycleState.CLOSING) {
+                        activeStreams.add(wrapped);
+                        return wrapped;
+                    }
+                }
+                // Never invoke provider code while holding the lease monitor.
+                upstream.close();
+                throw new InferenceException(ErrorCode.INFERENCE_CANCELLED,
+                        "Model handle closed while creating the stream.");
             } catch (Throwable failure) {
                 lease.run();
                 if (failure instanceof RuntimeException) {
@@ -295,8 +350,11 @@ public final class DefaultModelHandle implements ModelHandle {
         private final java.util.concurrent.atomic.AtomicLong tokensSeen =
                 new java.util.concurrent.atomic.AtomicLong();
         private volatile Long firstTokenMillis;
+        private final Map<String, String> metadata;
 
-        FirstTokenTimingStream(io.cortexj.stream.TokenStream upstream, long startedNanos, Runnable lease) {
+        FirstTokenTimingStream(io.cortexj.stream.TokenStream upstream, long startedNanos, Runnable lease,
+                               Map<String, String> metadata) {
+            this.metadata = metadata;
             this.upstream = upstream;
             this.startedNanos = startedNanos;
             this.lease = lease;
@@ -325,45 +383,47 @@ public final class DefaultModelHandle implements ModelHandle {
 
                     @Override
                     public void onToolCalls(java.util.List<io.cortexj.model.ToolCall> toolCalls) {
+                        if (toolCalls != null) addTools(metadata, toolCalls);
                         consumer.onToolCalls(toolCalls);
                     }
 
                     @Override
                     public void onComplete(io.cortexj.stream.StreamCompletion completion) {
-                        try {
-                            long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
-                            long outputTokens = tokensSeen.get();
-                            java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-                            attributes.put("runtime", candidate.runtimeId());
-                            attributes.put("model", descriptor.canonicalId());
-                            attributes.put("durationMillis", String.valueOf(durationMillis));
-                            attributes.put("outputTokens", String.valueOf(outputTokens));
-                            // audit 2026-10-08: never publish the string "null" - an
-                            // empty stream has no first token, and the listener must
-                            // not choke the whole INFERENCE_COMPLETED event on it
-                            if (firstTokenMillis != null) {
-                                attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
+                        // Event listeners and consumers may synchronously start
+                        // the next request on this serialized session.
+                        releaseLease();
+                        long durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
+                        Map<String, String> attributes = new LinkedHashMap<>(metadata);
+                        long outputTokens = tokensSeen.get();
+                        if (completion != null) {
+                            addUsage(attributes, completion.usage(), completion.finishReason());
+                            if (completion.usage().outputTokens() >= 0) {
+                                outputTokens = completion.usage().outputTokens();
                             }
-                            if (durationMillis > 0 && outputTokens > 0) {
-                                attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
-                                        "%.1f", outputTokens * 1000.0 / durationMillis));
-                            }
-                            platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
-                                    io.cortexj.observability.PlatformEvent.Level.INFO,
-                                    "stream completed via " + candidate.runtimeId(), attributes);
-                            consumer.onComplete(completion);
-                        } finally {
-                            releaseLease();
                         }
+                        attributes.put("durationMillis", String.valueOf(durationMillis));
+                        attributes.put("outputTokens", String.valueOf(outputTokens));
+                        // audit 2026-10-08: never publish the string "null" - an
+                        // empty stream has no first token, and the listener must
+                        // not choke the whole INFERENCE_COMPLETED event on it
+                        if (firstTokenMillis != null) {
+                            attributes.put("firstTokenMillis", String.valueOf(firstTokenMillis));
+                            attributes.put("firstTokenReported", "true");
+                        }
+                        if (durationMillis > 0 && outputTokens > 0) {
+                            attributes.put("tokensPerSecond", String.format(java.util.Locale.ROOT,
+                                    "%.1f", outputTokens * 1000.0 / durationMillis));
+                        }
+                        platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_COMPLETED,
+                                io.cortexj.observability.PlatformEvent.Level.INFO,
+                                "stream completed via " + candidate.runtimeId(), attributes);
+                        consumer.onComplete(completion);
                     }
 
                     @Override
                     public void onError(io.cortexj.error.CortexJException error) {
-                        try {
-                            consumer.onError(error);
-                        } finally {
-                            releaseLease();
-                        }
+                        releaseLease();
+                        consumer.onError(error);
                     }
                 });
             } catch (Throwable failure) {
@@ -403,9 +463,7 @@ public final class DefaultModelHandle implements ModelHandle {
         }
 
         private void publishFirstToken(long millis) {
-            java.util.Map<String, String> attributes = new java.util.LinkedHashMap<String, String>();
-            attributes.put("runtime", candidate.runtimeId());
-            attributes.put("model", descriptor.canonicalId());
+            Map<String, String> attributes = new LinkedHashMap<>(metadata);
             attributes.put("firstTokenMillis", String.valueOf(millis));
             platform.events().publish(io.cortexj.observability.PlatformEvent.Type.INFERENCE_FIRST_TOKEN,
                     io.cortexj.observability.PlatformEvent.Level.INFO,
@@ -440,7 +498,7 @@ public final class DefaultModelHandle implements ModelHandle {
             long start = System.nanoTime();
             io.cortexj.inference.EmbeddingResponse response = delegate.embed(request);
             publishInferenceCompleted(start,
-                    response == null ? null : "embed:" + response.vectors().size(), null);
+                    response == null ? null : "embed:" + response.vectors().size(), null, null);
             return response;
         }
     }
@@ -687,8 +745,10 @@ public final class DefaultModelHandle implements ModelHandle {
 
     @Override
     public void close() {
-        if (!beginClose()) {
-            return;
+        synchronized (inFlightMonitor) {
+            if (!beginClose()) {
+                return;
+            }
         }
         // Cancel any active streams so they stop promptly and release their
         // in-flight leases before draining and tearing down native resources.

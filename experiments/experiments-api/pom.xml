@@ -10,33 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-experiments-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Experiments API</name>
   <description>Experiment lifecycle contracts with embedded provenance (ADR-020). Java 17, Properties-based, no Jackson.</description>
   <properties>
-    <cortexj.shared.release>17</cortexj.shared.release>
-    <cortexj.api.baseline>${cortexj.experiments.baseline}</cortexj.api.baseline>
+    <cortexj.compat.baseline>${cortexj.experiments.baseline}</cortexj.compat.baseline>
     <cortexj.compat.module.skip>${cortexj.compat.experiments.skip}</cortexj.compat.module.skip>
+    <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-provenance</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-api</artifactId>
+      <version>${project.parent.version}</version>
     </dependency>
   </dependencies>
-  <build>
-    <plugins>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-jar-plugin</artifactId>
-        <executions>
-          <execution>
-            <goals>
-              <goal>test-jar</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-    </plugins>
-  </build>
 </project>

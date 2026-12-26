@@ -331,7 +331,7 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                             + " from llama-server streaming endpoint");
                 }
                 TokenUsage usage = TokenUsage.unknown();
-                FinishReason finishReason = FinishReason.STOP;
+                FinishReason finishReason = null;
                 java.io.InputStream bodyStream = chunked
                         ? new ChunkedInputStream(rawIn, cancelled, closed)
                         : rawIn;
@@ -358,9 +358,16 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                         }
                         String data = line.substring(5).trim();
                         if (data.equals("[DONE]")) {
+                            if (finishReason == null) {
+                                finishReason = FinishReason.STOP;
+                            }
                             break;
                         }
                         JsonNode chunk = mapper.readTree(data);
+                        if (chunk.hasNonNull("error")) {
+                            throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
+                                    "llama-server reported a streaming error.");
+                        }
                         JsonNode delta = chunk.path("choices").path(0).path("delta").path("content");
                         if (!delta.isMissingNode() && !delta.isNull()) {
                             String token = delta.asText("");
@@ -371,7 +378,7 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                             }
                         }
                         JsonNode stop = chunk.path("choices").path(0).path("finish_reason");
-                        if (stop.isTextual()) {
+                        if (stop.isTextual() && !stop.asText().trim().isEmpty()) {
                             finishReason = finishReasonOf(stop.asText());
                         }
                         JsonNode chunkUsage = chunk.path("usage");
@@ -389,6 +396,10 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                 }
                 if (cancelled.get()) {
                     return;
+                }
+                if (finishReason == null) {
+                    throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
+                            "llama-server stream ended before a completion marker.");
                 }
                 consumer.onComplete(new StreamCompletion(finishReason, usage));
             } catch (java.io.IOException | RuntimeException e) {

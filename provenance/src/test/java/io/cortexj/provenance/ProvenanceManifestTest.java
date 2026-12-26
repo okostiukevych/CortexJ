@@ -29,7 +29,7 @@ class ProvenanceManifestTest {
                 .checksum("adapter.gguf", "sha256:out")
                 .createdAtMillis(123L)
                 .build();
-        assertEquals("1", manifest.schemaVersion());
+        assertEquals("2", manifest.schemaVersion());
         assertEquals("cortexj-train/0.1.0", manifest.producer());
         assertEquals("7f62", manifest.model().revision());
         assertEquals("sha256:abc", manifest.datasetFingerprint());
@@ -48,7 +48,7 @@ class ProvenanceManifestTest {
         ProvenanceManifest manifest = ProvenanceManifest.builder()
                 .model(ModelIdentity.of("a", null))
                 .build();
-        assertEquals("1", manifest.schemaVersion());
+        assertEquals("2", manifest.schemaVersion());
         assertEquals("", manifest.datasetFingerprint());
         assertTrue(manifest.parameters().isEmpty());
         assertTrue(manifest.parentArtifacts().isEmpty());

@@ -30,4 +30,6 @@ public final class LatencyBudgetGrader implements Grader {
         }
         return GradeResult.fail(name(), 0.0d, latencyMillis + "ms > " + maxLatencyMillis + "ms");
     }
+
+    public String configuration() { return name() + ":" + maxLatencyMillis; }
 }

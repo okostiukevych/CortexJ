@@ -14,6 +14,12 @@ public final class TokenStreams {
 
     /** Text-only in-memory stream that also carries proposed tool calls (nonStreaming providers). */
     public static TokenStream single(final String text, final java.util.List<io.cortexj.model.ToolCall> toolCalls) {
+        return single(text, toolCalls, new StreamCompletion(FinishReason.STOP, null));
+    }
+
+    /** A buffered response retaining the original finish reason and usage. */
+    public static TokenStream single(String text, java.util.List<io.cortexj.model.ToolCall> toolCalls,
+                                     StreamCompletion completion) {
         return new TokenStream() {
             private final java.util.concurrent.atomic.AtomicBoolean subscribed =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -35,7 +41,7 @@ public final class TokenStreams {
                     if (toolCalls != null && !toolCalls.isEmpty()) {
                         consumer.onToolCalls(toolCalls);
                     }
-                    consumer.onComplete(new StreamCompletion(FinishReason.STOP, null));
+                    consumer.onComplete(completion);
                 }
                 return new StreamSubscription() {
                     @Override

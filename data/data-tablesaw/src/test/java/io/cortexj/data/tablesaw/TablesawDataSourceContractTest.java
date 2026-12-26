@@ -1,53 +1,39 @@
 package io.cortexj.data.tablesaw;
 
-import io.cortexj.data.DataSource;
 import io.cortexj.data.Frame;
-import io.cortexj.data.FrameDataset;
 import io.cortexj.data.tck.DataSourceContract;
+import io.cortexj.tck.TrackContractRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 
-class TablesawDataSourceContractTest extends DataSourceContract {
+public class TablesawDataSourceContractTest implements DataSourceContract.Adapter {
 
-    private static Path samplePath() throws Exception {
-        URL resource = TablesawDataSourceContractTest.class.getResource("/reviews.csv");
-        return Paths.get(resource.toURI());
+    @Test
+    void registeredAdapters(@TempDir Path root) throws Exception {
+        TrackContractRunner.verifyAll(DataSourceContract.Adapter.class,
+                adapter -> DataSourceContract.verify(adapter, Files.createTempDirectory(root, "fixture")));
     }
 
     @Override
-    protected DataSource<List<String>> sampleSource() throws Exception {
-        Path p = samplePath();
-        return () -> new FrameDataset(TablesawFrame.readCsv(p));
-    }
-
-    @Override
-    protected Frame sampleFrame() throws Exception {
-        return TablesawFrame.readCsv(samplePath());
-    }
-
-    @Override
-    protected Frame emptyFrame() throws Exception {
-        Path tmp = Files.createTempFile("cortexj-ts-empty-", ".csv");
-        try {
-            Files.writeString(tmp, "id,text\n", StandardCharsets.UTF_8);
-            return TablesawFrame.readCsv(tmp);
-        } finally {
-            Files.deleteIfExists(tmp);
+    public void write(Path path, List<List<String>> rows) throws IOException {
+        StringBuilder csv = new StringBuilder("id,text\n");
+        for (List<String> row : rows) {
+            if (row.get(1) == null) {
+                csv.append(row.get(0)).append(",\n");
+                continue;
+            }
+            csv.append(row.get(0)).append(",\"").append(row.get(1).replace("\"", "\"\"")).append("\"\n");
         }
+        Files.writeString(path, csv);
     }
 
     @Override
-    protected Frame readMissingPath(Path missingPath) throws IOException {
-        try {
-            return TablesawFrame.readCsv(missingPath);
-        } catch (RuntimeException e) {
-            throw new IOException("Tablesaw read failed: " + e.getMessage(), e);
-        }
+    public Frame read(Path path) throws IOException {
+        return TablesawFrame.readCsv(path);
     }
 }

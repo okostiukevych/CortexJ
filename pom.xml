@@ -54,12 +54,24 @@
              mvn verify -Pcompat -Dcortexj.compat.skip=false \
                         -Dcortexj.api.baseline=<released-version> -->
         <cortexj.api.baseline>none</cortexj.api.baseline>
+        <cortexj.compat.baseline>${cortexj.api.baseline}</cortexj.compat.baseline>
+        <cortexj.compat.repository>https://okostiukevych.github.io/CortexJ-maven</cortexj.compat.repository>
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
+        <!-- ADR-030: track versions are independent of Runtime. -->
+        <cortexj.data.version>1.0.3</cortexj.data.version>
+        <cortexj.eval.version>1.0.3</cortexj.eval.version>
+        <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
+        <cortexj.lab.version>1.0.3</cortexj.lab.version>
+        <cortexj.train.version>1.0.3</cortexj.train.version>
+        <cortexj.tensor.version>1.0.3</cortexj.tensor.version>
+        <cortexj.research.version>1.0.3</cortexj.research.version>
         <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
              Flip a graduated track independently without forcing baselines on
              other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
         <cortexj.data.baseline>none</cortexj.data.baseline>
+        <cortexj.eval.baseline>none</cortexj.eval.baseline>
+        <cortexj.compat.eval.skip>true</cortexj.compat.eval.skip>
         <cortexj.compat.data.skip>true</cortexj.compat.data.skip>
         <cortexj.experiments.baseline>none</cortexj.experiments.baseline>
         <cortexj.compat.experiments.skip>true</cortexj.compat.experiments.skip>
@@ -82,7 +94,7 @@
         <junit.version>5.14.4</junit.version>
         <onnxruntime.version>1.31.0</onnxruntime.version>
         <jinfer.version>0.3.1</jinfer.version>
-        <opentelemetry.version>1.67.0</opentelemetry.version>
+        <opentelemetry.version>1.68.0</opentelemetry.version>
 
     <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
@@ -119,7 +131,14 @@
     <module>repositories/huggingface</module>
     <module>repositories/http</module>
     <module>runtimes/remote-openai</module>
+    <module>runtimes/ollama</module>
+    <module>runtimes/triton</module>
+    <module>runtimes/mlx</module>
+    <module>runtimes/openvino</module>
     <module>runtimes/onnx</module>
+    <module>runtimes/onnx-genai</module>
+    <module>runtimes/litert</module>
+    <module>runtimes/executorch</module>
     <module>runtimes/llamacpp</module>
     <module>runtimes/djl</module>
     <module>runtimes/isolated</module>
@@ -191,6 +210,7 @@
         <module>experiments/experiments-api</module>
         <module>experiments/experiments-local</module>
         <module>eval/eval-api</module>
+        <module>tck/platform</module>
         <module>eval/eval-runner</module>
         <module>lab/lab-api</module>
         <module>lab/notebook</module>
@@ -310,28 +330,26 @@
       <plugins>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
-          <artifactId>maven-dependency-plugin</artifactId>
-          <version>3.6.1</version>
+          <!-- Maven artifact resolution can select the current reactor JAR
+               when its GAV matches the release. Fetch the published bytes
+               independently, even after a local install of the same version. -->
+          <artifactId>maven-antrun-plugin</artifactId>
+          <version>3.2.0</version>
           <executions>
             <execution>
-              <id>copy-compat-baseline</id>
+              <id>fetch-compat-baseline</id>
               <phase>verify</phase>
               <goals>
-                <goal>copy</goal>
+                <goal>run</goal>
               </goals>
               <configuration>
                 <skip>${cortexj.compat.module.skip}</skip>
-                <artifactItems>
-                  <artifactItem>
-                    <groupId>io.cortexj</groupId>
-                    <artifactId>${cortexj.compat.artifact}</artifactId>
-                    <version>${cortexj.api.baseline}</version>
-                    <type>jar</type>
-                    <overWrite>true</overWrite>
-                    <outputDirectory>${project.build.directory}/japicmp-baseline</outputDirectory>
-                    <destFileName>baseline.jar</destFileName>
-                  </artifactItem>
-                </artifactItems>
+                <target>
+                  <mkdir dir="${project.build.directory}/japicmp-baseline"/>
+                  <get src="${cortexj.compat.repository}/io/cortexj/${cortexj.compat.artifact}/${cortexj.compat.baseline}/${cortexj.compat.artifact}-${cortexj.compat.baseline}.jar"
+                       dest="${project.build.directory}/japicmp-baseline/baseline.jar"
+                       retries="3" maxtime="60"/>
+                </target>
               </configuration>
             </execution>
           </executions>
@@ -589,9 +607,8 @@
   </profile>
 </profiles>
 
-  <!-- Baseline repository for the japicmp compat profile (the binary-compatibility gate): the
-       GitHub Pages Maven repository publishes released versions; resolution
-       requires this declaration (Central remains a future channel). -->
+  <!-- Published CortexJ artifacts. The compat profile fetches its baseline
+       directly to bypass reactor and local repository resolution. -->
   <repositories>
     <repository>
       <id>cortexj-maven</id>
@@ -620,7 +637,7 @@
       <dependency>
         <groupId>tools.jackson.core</groupId>
         <artifactId>jackson-core</artifactId>
-        <version>3.2.4</version>
+        <version>3.3.1</version>
       </dependency>
       <dependency>
         <groupId>tools.jackson.core</groupId>

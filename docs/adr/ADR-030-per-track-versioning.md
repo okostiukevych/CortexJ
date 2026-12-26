@@ -7,8 +7,8 @@
 ## Context
 
 CortexJ ships a stable Runtime (`1.0.x`) alongside six incubating platform tracks
-(`Data`, `Experiments`, `Lab`, `Tensor/Autograd`, `Train/PEFT`, `Research`). Today
-all modules inherit the reactor root version (`1.0.3`), which couples track maturity
+(`Data`, `Experiments`, `Lab`, `Tensor/Autograd`, `Train/PEFT`, `Research`). Before this change
+all modules inherited the reactor root version (`1.0.3`), which couples track maturity
 to Runtime releases.
 
 ## Options Considered
@@ -17,32 +17,40 @@ to Runtime releases.
    - Pros: single property edit on release.
    - Cons: `flatten-maven-plugin` rewrites POMs during build, complicates multi-track
      independent release trains, and adds build-plugin surface area to every module.
-2. **Per-track version properties in `cortexj-bom` + explicit track `<version>` headers on graduation (Chosen).**
+2. **Per-track version properties in `cortexj-bom` + explicit track `<version>` headers now (Chosen).**
    - Pros: zero build-plugin magic; `cortexj-bom` is already detached from `cortexj-parent`;
-     consumers can pin tracks independently via BOM properties (`cortexj.data.version`,
+     each managed dependency references its track property (`cortexj.data.version`,
      `cortexj.experiments.version`, `cortexj.lab.version`, `cortexj.train.version`,
      `cortexj.tensor.version`, `cortexj.research.version`) while reactor root stays
      unchanged (`1.0.3` / Runtime line).
-   - Cons: bumping a graduated track touches that track's POMs + one property in `bom/pom.xml`.
+   - Cons: bumping a graduated track touches that track's POMs + the matching property in both the parent and the detached BOM.
 
 ## Decision
 
-1. `bom/pom.xml` declares explicit per-track version properties:
-   - `cortexj.runtime.version`
-   - `cortexj.data.version`
-   - `cortexj.experiments.version`
-   - `cortexj.lab.version`
-   - `cortexj.train.version`
-   - `cortexj.tensor.version`
-   - `cortexj.research.version`
-   Defaulting to `${project.version}` until a track promotes on its own clock.
-2. When a track graduates, its modules declare `<version>1.0.0</version>` (no longer
-   inheriting the Runtime root version), its BOM property flips to `1.0.0`, and its
-   per-track `japicmp` baseline (`cortexj.<track>.baseline`) is activated in `-Pcompat`.
+Each of the six tracks starts at its existing Maven coordinate `1.0.3`.
+The maintainer chose explicit module versions without flattening. This preserves
+existing dependency resolution. These inherited historical numbers do **not**
+certify maturity. All six tracks remain incubating until the gates in ADR-031 pass.
+
+- Keep the Runtime parent at `1.0.3`. Runtime dependencies of track modules use
+  `${project.parent.version}`. A Runtime-only release updates the parent
+  references but leaves the track module versions alone. Do not republish
+  unchanged track coordinates.
+- For a track release, update its explicit module versions and the matching
+  `cortexj.<track>.version` in both parent and detached BOM. Use that property
+  for all dependencies on that track, including in examples, bridges and CLI.
+  Tracks are `data`, `experiments`, `lab`, `train`, `tensor` and `research`.
+  Publish a new BOM version when the managed set changes.
+- An importing consumer can override the relevant managed dependencies in
+  its own dependency management. Importing a BOM does not import its properties.
+- Do not overwrite or downgrade a published artifact to give it a graduation
+  label. For coordinates already published at 1.0.x choose a fresh higher
+  release at promotion and use its actual version for the baseline and tag.
+  The campaign's 1.0.0 denotes the first stable contract.
 
 ## Graduation Bump Rules & Freeze Protocol
 
-- **During incubating `0.x`:** minor/patch changes may evolve public SPIs; breaking
+- **During incubating `0.x`:** patch releases preserve contracts, minor releases may evolve public SPIs; breaking
   changes must be noted in PR descriptions and ADR updates.
 - **Pre-1.0 Freeze:** once all track TCK & DoD issues are green, no `experimental.*`
   packages remain in public contracts, and a freeze PR removes remaining `@Deprecated`

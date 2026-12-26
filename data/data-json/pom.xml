@@ -10,22 +10,31 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-data-json</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Data JSON</name>
   <description>JSON Lines adapter over the Data API (ADR-019): flat-object records with type inference. Zero third-party dependencies, no Jackson.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.data.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.data.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-data-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.data.version}</version>
       <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-tck</artifactId>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
