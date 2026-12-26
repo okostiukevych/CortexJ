@@ -3,7 +3,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 NS = {"": "http://maven.apache.org/POM/4.0.0"}
-TRACKS = ("data", "experiments", "lab", "train", "tensor", "research")
+TRACKS = ("data", "experiments", "lab", "train", "tensor", "research", "eval")
 
 
 def value(node, path):
@@ -48,7 +48,9 @@ for module in modules:
 # without a JUnit entry point must not silently pass the reactor.
 service = "src/test/resources/META-INF/services/io.cortexj.data.tck.DataSourceContract$Adapter"
 adapters = {path.parents[5] for path in Path("data").glob("*/" + service)}
-require({Path("data/data-csv"), Path("data/data-parquet")} <= adapters, "Missing reference adapter")
+required = {Path("data/data-" + name) for name in
+            ("csv", "parquet", "json", "duckdb", "arrow", "tablesaw", "tribuo", "jdbc")}
+require(required <= adapters, "Missing reference adapter")
 for adapter in adapters:
     reports = (adapter / "target/surefire-reports").glob("TEST-*.xml")
     require(any(case.get("name", "").startswith("registeredAdapters(") and

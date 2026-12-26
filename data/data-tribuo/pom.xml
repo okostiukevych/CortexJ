@@ -25,6 +25,13 @@
       <version>${cortexj.data.version}</version>
     </dependency>
     <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-api</artifactId>
+      <version>${cortexj.data.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.tribuo</groupId>
       <artifactId>tribuo-core</artifactId>
       <version>4.3.2</version>
@@ -35,6 +42,12 @@
       <artifactId>tribuo-core</artifactId>
       <version>4.3.2</version>
       <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-tck</artifactId>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

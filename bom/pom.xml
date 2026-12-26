@@ -16,6 +16,7 @@
        can publish independent 1.0.0 lines without coupling to Runtime versions -->
   <properties>
     <cortexj.runtime.version>${project.version}</cortexj.runtime.version>
+    <cortexj.eval.version>1.0.3</cortexj.eval.version>
     <cortexj.data.version>1.0.3</cortexj.data.version>
     <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
     <cortexj.lab.version>1.0.3</cortexj.lab.version>
@@ -137,6 +138,10 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-starter-java25</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-spring-boot-starter</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-duckdb</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-api</artifactId><version>${cortexj.eval.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${cortexj.eval.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
   <profiles>

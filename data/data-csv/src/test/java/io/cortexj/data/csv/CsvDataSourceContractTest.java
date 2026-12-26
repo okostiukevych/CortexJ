@@ -28,6 +28,10 @@ public class CsvDataSourceContractTest implements DataSourceContract.Adapter {
     public void write(Path path, List<List<String>> rows) throws IOException {
         StringBuilder csv = new StringBuilder("id,text\n");
         for (List<String> row : rows) {
+            if (row.get(1) == null) {
+                csv.append(row.get(0)).append(",\n");
+                continue;
+            }
             csv.append(row.get(0)).append(",\"").append(row.get(1).replace("\"", "\"\"")).append("\"\n");
         }
         Files.writeString(path, csv);

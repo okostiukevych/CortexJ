@@ -34,7 +34,7 @@ public class ParquetDataSourceContractTest implements DataSourceContract.Adapter
     }
 
     private static final MessageType SCHEMA = MessageTypeParser.parseMessageType(
-            "message review { required int64 id; required binary text (UTF8); }");
+            "message review { required int64 id; optional binary text (UTF8); }");
 
     @Override
     public void write(Path target, List<List<String>> rows) throws IOException {
@@ -43,7 +43,7 @@ public class ParquetDataSourceContractTest implements DataSourceContract.Adapter
             for (List<String> row : rows) {
                 Group group = factory.newGroup();
                 group.append("id", Long.parseLong(row.get(0)));
-                group.append("text", row.get(1));
+                if (row.get(1) != null) group.append("text", row.get(1));
                 writer.write(group);
             }
         }

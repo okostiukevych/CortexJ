@@ -24,6 +24,13 @@
       <artifactId>cortexj-data-api</artifactId>
       <version>${cortexj.data.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-api</artifactId>
+      <version>${cortexj.data.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
     <!-- fingerprint cross-adapter consistency check -->
     <dependency>
       <groupId>io.cortexj</groupId>
@@ -35,6 +42,12 @@
       <groupId>tech.tablesaw</groupId>
       <artifactId>tablesaw-core</artifactId>
       <version>0.44.4</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-tck</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 </project>

@@ -257,7 +257,7 @@ jobs:
       - name: japicmp against the published baseline
         run: |
           modules=api,spi,model,planner
-          for pom in {data,experiments,lab,train,tensor,research}/*/pom.xml; do
+          for pom in {data,experiments,lab,train,tensor,research,eval}/*/pom.xml; do
             modules+=",${pom%/pom.xml}"
           done
           mvn -B verify -pl "$modules" -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests

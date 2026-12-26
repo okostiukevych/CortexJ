@@ -38,8 +38,8 @@ public final class TablesawFrame {
     }
 
     public static Frame readCsv(java.nio.file.Path path) throws IOException {
-        return read(Table.read().csv(
-                CsvReadOptions.builder(path.toFile())));
+        if (!java.nio.file.Files.isRegularFile(path)) throw new IOException("Missing CSV: " + path);
+        return read(Table.read().csv(CsvReadOptions.builder(path.toFile()).missingValueIndicator("")));
     }
 
     private static ColType columnType(ColumnType type) {

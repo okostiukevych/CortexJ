@@ -50,3 +50,4 @@ decision.
 | [ADR-030](ADR-030-per-track-versioning.md) | Per-track versioning and graduation bump policy |
 | [ADR-031](ADR-031-graduation-runbook.md) | Track graduation runbook (0.x to 1.0) |
 | [ADR-032](ADR-032-research-dod.md) | Definition of Done — CortexJ Research 1.0 (§161) |
+| [ADR-033](ADR-033-provenance-v2.md) | Provenance v2, managed capture and retention |

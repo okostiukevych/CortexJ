@@ -28,6 +28,20 @@ public final class JsonLinesFrame {
     }
 
     public static Frame read(Path path) throws IOException {
+        return read(path, null);
+    }
+
+    /** Supply the schema when an empty export has no row from which to infer it. */
+    public static Frame read(Path path, Schema emptySchema) throws IOException {
+        return read(path, emptySchema, true);
+    }
+
+    /** Preserve leading zeroes and other textual payloads when loading a text-only suite. */
+    public static Frame readText(Path path) throws IOException {
+        return read(path, null, false);
+    }
+
+    private static Frame read(Path path, Schema emptySchema, boolean infer) throws IOException {
         List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
         List<Map<String, String>> records = new ArrayList<>();
         for (String line : lines) {
@@ -38,7 +52,12 @@ public final class JsonLinesFrame {
             records.add(parseObject(trimmed, path));
         }
         if (records.isEmpty()) {
-            throw new IOException("JSONL file has no records: " + path);
+            if (emptySchema == null) throw new IOException("JSONL file has no records: " + path);
+            List<Column<?>> columns = new ArrayList<>();
+            for (int i = 0; i < emptySchema.size(); i++) {
+                columns.add(typedColumn(emptySchema.names().get(i), emptySchema.types().get(i), records));
+            }
+            return new SimpleFrame(emptySchema, columns);
         }
         java.util.LinkedHashSet<String> nameSet = new java.util.LinkedHashSet<>();
         for (Map<String, String> record : records) {
@@ -47,7 +66,7 @@ public final class JsonLinesFrame {
         List<String> names = new ArrayList<>(nameSet);
         List<ColType> types = new ArrayList<>();
         for (String name : names) {
-            types.add(inferType(records, name));
+            types.add(infer ? inferType(records, name) : ColType.STRING);
         }
         List<Column<?>> columns = new ArrayList<>();
         for (int c = 0; c < names.size(); c++) {
@@ -186,14 +205,20 @@ public final class JsonLinesFrame {
                 throw new IOException("nested values are not flat frames (" + path + "): "
                         + abbrev(line));
             }
+            if (record.containsKey(key.toString())) throw new IOException("Duplicate key in " + path);
+            if (!quoted && !value.matches("null|true|false|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([Ee][+-]?[0-9]+)?")) {
+                throw new IOException("Invalid JSON scalar in " + path);
+            }
             if (!quoted && "null".equals(value)) {
                 record.put(key.toString(), null);
             } else {
                 record.put(key.toString(), value);
             }
             i = skipWhitespace(trimmed, i);
-            if (i < end && trimmed.charAt(i) == ',') {
-                i++;
+            if (i < end) {
+                expect(trimmed, i, ',', path, line);
+                i = skipWhitespace(trimmed, i + 1);
+                if (i >= end) throw new IOException("Trailing comma in " + path);
             }
         }
         return record;
@@ -263,15 +288,14 @@ public final class JsonLinesFrame {
                         i += 6;
                         break;
                     default:
-                        current.append(next);
-                        i += 2;
-                        break;
+                        throw new IOException("Invalid escape in JSON string");
                 }
                 continue;
             }
             if (ch == '"') {
                 return i + 1;
             }
+            if (ch < 32) throw new IOException("Control character in JSON string");
             current.append(ch);
             i++;
         }

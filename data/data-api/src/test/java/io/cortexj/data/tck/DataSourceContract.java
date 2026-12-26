@@ -31,12 +31,21 @@ public abstract class DataSourceContract {
     public interface Adapter {
         void write(Path path, List<List<String>> rows) throws IOException;
         Frame read(Path path) throws IOException;
+        default String id(int value) { return Integer.toString(value); }
+
+        default void verifyMissing(Path path) throws IOException {
+            List<List<String>> rows = List.of(List.of(id(1), "text"),
+                    java.util.Arrays.asList(id(2), null), List.of(id(3), "0"));
+            write(path, rows);
+            assertEquals(rows, read(path).rows());
+        }
     }
 
     public static void verify(Adapter adapter, Path directory) throws Exception {
         Path sample = directory.resolve("sample");
         Path empty = directory.resolve("empty");
-        List<List<String>> rows = List.of(List.of("1", "alpha"), List.of("2", "beta"), List.of("3", "gamma"));
+        List<List<String>> rows = List.of(List.of(adapter.id(1), "alpha"), List.of(adapter.id(2), "beta"),
+                List.of(adapter.id(3), "gamma"));
         adapter.write(sample, rows);
         adapter.write(empty, List.of());
         assertEquals(List.of("id", "text"), adapter.read(sample).schema().names());
@@ -54,6 +63,40 @@ public abstract class DataSourceContract {
         contract.emptyFrameIsHandledWithoutCrashing();
         contract.batchingAndSeededSplitAreDeterministic();
         contract.missingPathThrowsIoException();
+        adapter.verifyMissing(directory.resolve("missing-value"));
+        // Literal NaN in a text column is data. It must not turn into a numeric zero.
+        for (int seed = 0; seed < 3; seed++) {
+            Path edges = directory.resolve("edges-" + seed);
+            List<List<String>> values = new java.util.ArrayList<>();
+            for (String text : List.of("alpha", "NaN", "0", "")) {
+                values.add(List.of(adapter.id(values.size() + 1), text));
+            }
+            java.util.Collections.shuffle(values, new java.util.Random(seed));
+            for (int i = 0; i < values.size(); i++) values.set(i, List.of(adapter.id(i + 1), values.get(i).get(1)));
+            adapter.write(edges, values);
+            Frame actual = adapter.read(edges);
+            for (int i = 0; i < values.size(); i++) {
+                String expected = values.get(i).get(1);
+                String observed = actual.rows().get(i).get(1);
+                if (expected.isEmpty()) assertTrue(observed == null || observed.isEmpty());
+                else assertEquals(expected, observed);
+            }
+        }
+        Dataset<List<String>> source = contract.sampleSource().read();
+        for (long seed : new long[]{0, 1, -1, Long.MAX_VALUE}) {
+            var shuffled = io.cortexj.data.DatasetTransforms.shuffle(source, seed);
+            var split = io.cortexj.data.DatasetTransforms.trainValTestSplit(source, 0.34, 0.33, seed);
+            java.util.List<List<String>> joined = new java.util.ArrayList<>();
+            split.train().forEach(joined::add);
+            split.validation().forEach(joined::add);
+            split.test().forEach(joined::add);
+            java.util.List<List<String>> expected = new java.util.ArrayList<>();
+            shuffled.forEach(expected::add);
+            assertEquals(expected, joined);
+            assertEquals(expected.get(0), io.cortexj.data.DatasetTransforms.sample(source, 1, seed).iterator().next());
+            assertEquals(List.of(rows.subList(0, 2), rows.subList(1, 3)),
+                    io.cortexj.data.DatasetTransforms.window(source, 2, 1));
+        }
     }
 
     protected abstract DataSource<List<String>> sampleSource() throws Exception;

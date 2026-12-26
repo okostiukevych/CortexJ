@@ -152,6 +152,16 @@
       <version>1.4.0</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-eval-runner</artifactId>
+      <version>${cortexj.eval.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-local</artifactId>
+      <version>${cortexj.experiments.version}</version>
+    </dependency>
   </dependencies>
   <build>
     <plugins>

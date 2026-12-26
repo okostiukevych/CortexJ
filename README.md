@@ -303,6 +303,10 @@ Only a custom event producer supplying `prompt` or `completion` together with
 
 ### Platform track contracts
 
+See the [Data contracts](data/README.md), [experiment capture and retention](docs/adr/ADR-033-provenance-v2.md)
+and [Eval CLI guide](eval/README.md). Eval is incubating. Run
+`cortexj eval suite.yaml --model <ref> [--baseline <runId>]` on JDK 17+.
+
 See [versioning](docs/adr/ADR-030-per-track-versioning.md) and the
 [graduation runbook](docs/adr/ADR-031-graduation-runbook.md). To run an
 adapter through the Data TCK, depend on the Data API test JAR and

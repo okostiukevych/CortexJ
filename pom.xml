@@ -60,6 +60,7 @@
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
         <!-- ADR-030: track versions are independent of Runtime. -->
         <cortexj.data.version>1.0.3</cortexj.data.version>
+        <cortexj.eval.version>1.0.3</cortexj.eval.version>
         <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
         <cortexj.lab.version>1.0.3</cortexj.lab.version>
         <cortexj.train.version>1.0.3</cortexj.train.version>
@@ -69,6 +70,8 @@
              Flip a graduated track independently without forcing baselines on
              other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
         <cortexj.data.baseline>none</cortexj.data.baseline>
+        <cortexj.eval.baseline>none</cortexj.eval.baseline>
+        <cortexj.compat.eval.skip>true</cortexj.compat.eval.skip>
         <cortexj.compat.data.skip>true</cortexj.compat.data.skip>
         <cortexj.experiments.baseline>none</cortexj.experiments.baseline>
         <cortexj.compat.experiments.skip>true</cortexj.compat.experiments.skip>
@@ -203,8 +206,12 @@
         <module>data/data-arrow</module>
         <module>data/data-json</module>
         <module>data/data-tribuo</module>
+        <module>data/data-duckdb</module>
         <module>experiments/experiments-api</module>
         <module>experiments/experiments-local</module>
+        <module>eval/eval-api</module>
+        <module>tck/platform</module>
+        <module>eval/eval-runner</module>
         <module>lab/lab-api</module>
         <module>lab/notebook</module>
         <module>train/train-api</module>
