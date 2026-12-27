@@ -52,3 +52,4 @@ decision.
 | [ADR-032](ADR-032-research-dod.md) | Definition of Done — CortexJ Research 1.0 (§161) |
 | [ADR-033](ADR-033-provenance-v2.md) | Provenance v2, managed capture and retention |
 | [ADR-034](ADR-034-babylon-hat-gpu-kernel-spike.md) | Babylon and HAT feasibility for Tensor |
+| [ADR-035](ADR-035-tensor-autograd-promotion.md) | Tensor and Autograd promotion contract |
