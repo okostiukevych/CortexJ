@@ -226,6 +226,14 @@ Layering rules (enforced by module boundaries):
 | `cortexj-worker` | Worker host main: NDJSON stdio protocol bridging a RuntimeProvider inside a child JVM |
 | `cortexj-guardrails` | Optional text generation policies, redaction, structured responses and decision events |
 | `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
+| `cortexj-data-*` | Data track (8 adapters: CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo, **DuckDB**), `DataSourceContract` TCK, deterministic transforms |
+| `cortexj-experiments-*` | Experiment tracking (`ExperimentStoreContract` TCK, schema versioning, `RetentionPolicy`, `ExperimentAutoCapture`) |
+| `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
+| `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
+| `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
+| `cortexj-tensor-*` / `cortexj-autograd` / `cortexj-nn` | Tensor/Autograd stack (`TensorBackendContract` on CPU & JDK Vector API, `StateDictCodec`, full nn autograd, 2-layer MLP demo, ADR-034 Babylon/HAT feasibility review) |
+| `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
+| `cortexj-research` | [Research workflows](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |
 | `cortexj-convert-safetensors` | Deterministic Safetensors→GGUF re-containerization (config.json metadata, Level C) |

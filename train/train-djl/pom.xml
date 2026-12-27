@@ -25,6 +25,12 @@
       <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-train-tck</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>ai.djl</groupId>
       <artifactId>api</artifactId>
       <version>0.39.0</version>

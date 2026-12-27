@@ -18,9 +18,17 @@ public final class TrainingResult {
     private final String artifactPath;
     private final Map<String, Double> metrics;
     private final ProvenanceHolder provenance;
+    private final io.cortexj.provenance.ProvenanceManifest manifest;
 
     public TrainingResult(String jobId, ModelIdentity model, String artifactPath,
                           Map<String, Double> metrics, ProvenanceHolder provenance) {
+        this(jobId, model, artifactPath, metrics, provenance, null);
+    }
+
+    private TrainingResult(String jobId, ModelIdentity model, String artifactPath,
+                           Map<String, Double> metrics, ProvenanceHolder provenance,
+                           io.cortexj.provenance.ProvenanceManifest manifest) {
+        this.manifest = manifest;
         if (jobId == null || artifactPath == null) {
             throw new IllegalArgumentException("job id and artifact path must not be null");
         }
@@ -31,6 +39,20 @@ public final class TrainingResult {
                 ? Collections.<String, Double>emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<String, Double>(metrics));
         this.provenance = provenance;
+    }
+
+    /** Legacy providers without the required inputs can return an empty manifest. */
+    public java.util.Optional<io.cortexj.provenance.ProvenanceManifest> manifest() {
+        return java.util.Optional.ofNullable(manifest);
+    }
+
+    TrainingResult withManifest(TrainingRequest request) {
+        if (provenance == null || provenance.seeds().isEmpty() || provenance.backend().isBlank()
+                || provenance.hardware().isBlank() || provenance.datasetFingerprint().isBlank()) {
+            return this;
+        }
+        var captured = TrainingContracts.manifest(request, this);
+        return new TrainingResult(jobId, captured.model(), artifactPath, metrics, provenance, captured);
     }
 
     public String jobId() {

@@ -24,5 +24,11 @@
       <artifactId>cortexj-train-api</artifactId>
       <version>${cortexj.train.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-train-tck</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>

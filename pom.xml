@@ -218,6 +218,7 @@
         <module>lab/lab-api</module>
         <module>lab/notebook</module>
         <module>train/train-api</module>
+        <module>tck/train</module>
         <module>train/train-data</module>
         <module>train/train-peft</module>
         <module>train/train-djl</module>

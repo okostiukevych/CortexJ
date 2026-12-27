@@ -20,7 +20,6 @@ import io.cortexj.meta.ModelIdentity;
 import io.cortexj.train.LmDataset;
 import io.cortexj.train.LmExample;
 import io.cortexj.train.LoraSettings;
-import io.cortexj.train.TrainingBackend;
 import io.cortexj.train.TrainingData;
 import io.cortexj.train.TrainingRequest;
 import io.cortexj.train.TrainingResult;
@@ -54,7 +53,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * adapter artifact (safetensors container, checksummed). LLM-scale
  * PEFT is engine-dependent and stays {@code partial}.
  */
-public class DjlTrainingBackend implements TrainingBackend {
+public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Provider {
 
     public static final String BACKEND_ID = "djl";
 
@@ -68,12 +67,28 @@ public class DjlTrainingBackend implements TrainingBackend {
     static final float DEFAULT_LEARNING_RATE = 0.01f;
 
     @Override
+    public boolean adapterAvailable() {
+        return Engine.getAllEngines().contains("PyTorch");
+    }
+
+    @Override
+    public float[] project(float[] inputs, float weight) {
+        try (NDManager manager = NDManager.newBaseManager(ai.djl.Device.cpu(), "PyTorch")) {
+            return manager.create(inputs).mul(weight).toFloatArray();
+        }
+    }
+
+    @Override
     public String id() {
         return BACKEND_ID;
     }
 
     @Override
     public Support evaluate(TrainingRequest request) {
+        if (request != null && (request.device() == io.cortexj.train.Device.GPU
+                || request.strategy() == io.cortexj.train.TrainingStrategy.QLORA)) {
+            return new Support(Level.UNSUPPORTED, "Choose CPU and LORA for this DJL provider", 0);
+        }
         java.util.Set<String> engines;
         try {
             engines = new java.util.LinkedHashSet<String>(Engine.getAllEngines());
@@ -116,6 +131,10 @@ public class DjlTrainingBackend implements TrainingBackend {
 
     @Override
     public TrainingResult train(TrainingRequest request, Support support) {
+        if (request != null && (request.device() == io.cortexj.train.Device.GPU
+                || request.strategy() == io.cortexj.train.TrainingStrategy.QLORA)) {
+            throw new UnsupportedOperationException("Choose CPU and LORA for this DJL provider");
+        }
         if (request != null && (request.lmData() != null || request.lora() != null)) {
             return trainLlm(request);
         }
@@ -265,7 +284,7 @@ public class DjlTrainingBackend implements TrainingBackend {
                 metrics.put("final.loss", finalLoss);
                 metrics.put("steps", (double) steps.get());
                 return new TrainingResult("train-" + System.nanoTime(),
-                        ModelIdentity.of(request.model(), null),
+                        ModelIdentity.of(request.model(), request.parameters().get("revision")),
                         adapterFile.toAbsolutePath().toString(),
                         metrics,
                         new TrainingResult.ProvenanceHolder(
@@ -434,7 +453,7 @@ public class DjlTrainingBackend implements TrainingBackend {
                         lora.rank(), lora.alpha(), lora.targetModules(), out);
                 loop.saveCheckpoint(out.resolve("checkpoint-0"));
                 return new TrainingResult("train-" + System.nanoTime(),
-                        ModelIdentity.of(request.model(), null),
+                        ModelIdentity.of(request.model(), request.parameters().get("revision")),
                         out.toAbsolutePath().toString(),
                         metrics,
                         new TrainingResult.ProvenanceHolder(

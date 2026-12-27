@@ -143,6 +143,7 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${cortexj.eval.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-protocol-common</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-mcp</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-a2a</artifactId><version>${cortexj.runtime.version}</version></dependency>

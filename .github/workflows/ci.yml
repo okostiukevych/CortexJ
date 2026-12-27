@@ -57,6 +57,9 @@ jobs:
         run: |
           python3 .github/scripts/check-lab.py
           mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
+      - name: Verify Train and Research contract reports
+        if: matrix.java == '17' || matrix.java == '21' || matrix.java == '25'
+        run: python3 .github/scripts/check-training.py ${{ matrix.java }}
       - name: Verify CPU, Vector, gradient and checkpoint conformance
         if: matrix.java == '21' || matrix.java == '25'
         run: python3 .github/scripts/check-tensor.py

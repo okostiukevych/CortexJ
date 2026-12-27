@@ -14,6 +14,15 @@ import java.util.Map;
  */
 public final class Cards {
 
+    public record RunLink(String runId, String revision, String datasetFingerprint) {
+        public RunLink {
+            if (runId == null || runId.isBlank() || revision == null || revision.isBlank()
+                    || datasetFingerprint == null || datasetFingerprint.isBlank()) {
+                throw new IllegalArgumentException("run ID, model revision and dataset fingerprint are required");
+            }
+        }
+    }
+
     private Cards() {
     }
 
@@ -29,8 +38,23 @@ public final class Cards {
         private final String license;
         private final Citation citation;
 
+        private final RunLink link;
+
+        public RunLink link() {
+            return link;
+        }
+
         public ModelCard(io.cortexj.meta.ModelIdentity identity, String intendedUse,
                          String limitations, String license, Citation citation) {
+            this(identity, intendedUse, limitations, license, citation, null);
+        }
+
+        public ModelCard(io.cortexj.meta.ModelIdentity identity, String intendedUse,
+                         String limitations, String license, Citation citation, RunLink link) {
+            if (link != null && (identity == null || !link.revision().equals(identity.revision()))) {
+                throw new IllegalArgumentException("card does not match experiment provenance");
+            }
+            this.link = link;
             if (identity == null) {
                 throw new IllegalArgumentException("model identity is required");
             }
@@ -85,13 +109,31 @@ public final class Cards {
         private final String license;
         private final Citation citation;
 
+        private final RunLink link;
+
+        public RunLink link() {
+            return link;
+        }
+
         public DatasetCard(String fingerprint, String source, long rows,
                            String license, Citation citation) {
+            this(fingerprint, source, rows, license, citation, null);
+        }
+
+        public DatasetCard(String fingerprint, String source, long rows,
+                           String license, Citation citation, RunLink link) {
+            if (link != null && (!link.datasetFingerprint().equals(fingerprint))) {
+                throw new IllegalArgumentException("card does not match experiment provenance");
+            }
+            this.link = link;
             if (fingerprint == null || fingerprint.isEmpty()) {
                 throw new IllegalArgumentException("dataset fingerprint is required");
             }
             this.fingerprint = fingerprint;
             this.source = orEmpty(source);
+            if (rows < 0) {
+                throw new IllegalArgumentException("negative row count");
+            }
             this.rows = rows;
             this.license = orEmpty(license);
             this.citation = citation;
