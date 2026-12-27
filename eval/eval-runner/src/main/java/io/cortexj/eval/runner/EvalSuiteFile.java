@@ -50,8 +50,15 @@ public final class EvalSuiteFile {
         Path file = path.toAbsolutePath().resolveSibling(dataset).normalize();
         Frame frame;
         if (dataset.endsWith(".jsonl")) frame = JsonLinesFrame.readText(file);
-        else if (dataset.endsWith(".parquet")) frame = ParquetFrame.read(file);
-        else throw new IllegalArgumentException("Expected JSONL or Parquet dataset");
+        else if (dataset.endsWith(".parquet")) {
+            try {
+                frame = ParquetFrame.read(file);
+            } catch (NoClassDefFoundError missing) {
+                if (!"io/cortexj/data/parquet/ParquetFrame".equals(missing.getMessage())) throw missing;
+                throw new IOException("Parquet evaluation requires cortexj-cli-parquet on the classpath. "
+                        + "Use the CLI add-on or a JSONL dataset.", missing);
+            }
+        } else throw new IllegalArgumentException("Expected JSONL or Parquet dataset");
         int k = spec.has("k") ? positive(spec, "k") : 1;
         double minimum = spec.has("minimumPassRate") ? spec.get("minimumPassRate").asDouble(-1) : 1;
         if ((spec.has("minimumPassRate") && !spec.get("minimumPassRate").isNumber())

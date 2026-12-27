@@ -6,9 +6,10 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
   </parent>
   <artifactId>cortexj-streaming</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Streaming</name>
   <dependencies>
     <dependency>

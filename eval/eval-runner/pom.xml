@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-eval-runner</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Eval Runner</name>
   <description>Evaluation runner with deterministic graders, tool-trajectory checks, LLM-as-a-Judge, and Experiments integration (#267).</description>
   <properties>
@@ -42,7 +42,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-guardrails</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
@@ -61,7 +61,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-platform-tck</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

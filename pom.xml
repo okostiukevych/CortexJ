@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-parent</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <packaging>pom</packaging>
 
   <name>CortexJ Parent</name>
@@ -59,13 +59,15 @@
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
         <!-- ADR-030: track versions are independent of Runtime. -->
-        <cortexj.data.version>1.0.3</cortexj.data.version>
-        <cortexj.eval.version>1.0.3</cortexj.eval.version>
-        <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
-        <cortexj.lab.version>1.0.3</cortexj.lab.version>
-        <cortexj.train.version>1.0.3</cortexj.train.version>
-        <cortexj.tensor.version>1.0.3</cortexj.tensor.version>
-        <cortexj.research.version>1.0.3</cortexj.research.version>
+        <cortexj.bom.version>1.0.4-RC1</cortexj.bom.version>
+        <cortexj.runtime.version>1.0.4-RC1</cortexj.runtime.version>
+        <cortexj.data.version>1.0.4-RC1</cortexj.data.version>
+        <cortexj.eval.version>1.0.4-RC1</cortexj.eval.version>
+        <cortexj.experiments.version>1.0.4-RC1</cortexj.experiments.version>
+        <cortexj.lab.version>1.0.4-RC1</cortexj.lab.version>
+        <cortexj.train.version>1.0.4-RC1</cortexj.train.version>
+        <cortexj.tensor.version>1.0.4-RC1</cortexj.tensor.version>
+        <cortexj.research.version>1.0.4-RC1</cortexj.research.version>
         <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
              Flip a graduated track independently without forcing baselines on
              other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
@@ -260,6 +262,7 @@
         <module>runtimes/jinfer</module>
         <module>tensor/tensor-libtorch</module>
         <module>cli</module>
+        <module>cli/parquet</module>
         <module>examples/java25-jinfer</module>
       </modules>
     </profile>

@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-djl-models</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Train DJL Models</name>
   <description>Generic Llama-family decoder as pure-Java DJL blocks, HF safetensors weight loading, LoRA wiring (ADR-021/022). Depends on the DJL engine only.</description>
   <properties>
@@ -37,7 +37,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
     </dependency>
     <dependency>
       <groupId>ai.djl</groupId>
@@ -61,7 +61,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>

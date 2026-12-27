@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-vector</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Tensor Vector</name>
   <description>Accelerated tensor backend over the JDK Vector API (ADR-025): SIMD matmul/reductions behind the same API. Java 21, incubator module isolated here.</description>
   <properties>
@@ -32,7 +32,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-tck</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.tensor.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class LabSession implements AutoCloseable {
 
     private static final java.util.Properties VERSIONS = versions();
-    private static final String DEFAULT_CORTEXJ_VERSION = VERSIONS.getProperty("runtime");
+    private static final String DEFAULT_BOM_VERSION = VERSIONS.getProperty("bom");
     private final EnvironmentDescriptor environment;
     private final CellOutput stdout = new CellOutput();
     private final CellOutput stderr = new CellOutput();
@@ -210,7 +210,7 @@ public final class LabSession implements AutoCloseable {
     }
 
     private static EnvironmentDescriptor describeHost() {
-        String version = DEFAULT_CORTEXJ_VERSION;
+        String version = VERSIONS.getProperty("runtime");
         return new EnvironmentDescriptor(
                 System.getProperty("java.version"),
                 System.getProperty("java.vm.vendor"),
@@ -250,7 +250,7 @@ public final class LabSession implements AutoCloseable {
      */
     public synchronized void exportProjectSkeleton(java.nio.file.Path target, String projectId)
             throws java.io.IOException {
-        exportProjectSkeleton(target, projectId, DEFAULT_CORTEXJ_VERSION, List.copyOf(history));
+        exportProjectSkeleton(target, projectId, DEFAULT_BOM_VERSION, List.copyOf(history));
     }
 
     public void exportProjectSkeleton(java.nio.file.Path target,
@@ -261,7 +261,7 @@ public final class LabSession implements AutoCloseable {
             throw new IllegalArgumentException("target and projectId must not be empty");
         }
         String bomVersion = (cortexjVersion == null || cortexjVersion.trim().isEmpty())
-                ? DEFAULT_CORTEXJ_VERSION : cortexjVersion.trim();
+                ? DEFAULT_BOM_VERSION : cortexjVersion.trim();
         if (!bomVersion.matches("[a-zA-Z0-9][a-zA-Z0-9._+-]*")) {
             throw new IllegalArgumentException("Invalid BOM version");
         }

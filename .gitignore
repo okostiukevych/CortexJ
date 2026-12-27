@@ -26,3 +26,4 @@ replay_pid*
 .mtj.tmp/
 *.ctxt
 .superpowers/
+__pycache__/

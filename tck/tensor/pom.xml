@@ -6,19 +6,22 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-tck</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Tensor TCK</name>
   <properties>
+    <cortexj.compat.baseline>${cortexj.tensor.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.tensor.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-api</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>

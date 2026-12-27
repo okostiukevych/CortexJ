@@ -6,10 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-platform-java21</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Platform Java 21</name>
   <properties>
     <cortexj.shared.release>21</cortexj.shared.release>

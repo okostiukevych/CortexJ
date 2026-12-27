@@ -20,6 +20,15 @@ class NorthStarDemoTest {
     }
 
     @Test
+    void runtimeVersionIsResolved() throws Exception {
+        var properties = new java.util.Properties();
+        try (var input = NorthStarDemoTest.class.getResourceAsStream("/northstar/runtime.properties")) {
+            properties.load(input);
+        }
+        assertTrue(properties.getProperty("version").matches("[0-9][0-9a-zA-Z.+_-]*"));
+    }
+
+    @Test
     void datasetResourceIsBundled() {
         assertTrue(NorthStarDemoTest.class.getResource("/northstar/reviews.csv") != null);
     }

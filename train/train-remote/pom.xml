@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-remote</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Train Remote</name>
   <description>TrainingBackend over OpenAI-compatible fine-tuning endpoints (ADR-021). Probe-gated like the remote runtime. Core never depends on this module.</description>
   <properties>
@@ -27,7 +27,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-tck</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.train.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

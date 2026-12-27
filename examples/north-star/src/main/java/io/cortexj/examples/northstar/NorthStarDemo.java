@@ -100,11 +100,15 @@ public final class NorthStarDemo {
 
     private static void stepLock(Path work) throws Exception {
         Frame frame = CsvFrame.read(datasetPath(work));
+        var runtime = new java.util.Properties();
+        try (var input = NorthStarDemo.class.getResourceAsStream("/northstar/runtime.properties")) {
+            runtime.load(input);
+        }
         ProvenanceManifest manifest = ProvenanceManifest.builder()
                 .producer("north-star-demo")
                 .model(ModelIdentity.of("company/review-model", "rev-1"))
                 .datasetFingerprint(Fingerprint.ofFrame(frame))
-                .platformVersion("1.0.3")
+                .platformVersion(runtime.getProperty("version"))
                 .backend("reference")
                 .parameter("strategy", "LORA")
                 .parameter("precision", "F32")

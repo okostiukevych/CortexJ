@@ -6,10 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-convert-lora</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Convert LoRA</name>
   <description>Offline GGUF-side LoRA merge: dequantize, apply adapter, requantize, manifest (ADR-029). Java 17.</description>
   <properties>

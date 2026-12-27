@@ -214,10 +214,12 @@ jobs:
           key: cpu-verify-jdk25-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             ${{ runner.os }}-maven-
-      - name: CLI doctor (probes report honestly on CI machines, failures fail the build)
-        run: |
-          mvn -B clean install -DskipTests
-          java -jar cli/target/cortexj-cli-*.jar doctor
+      - name: Build the CLI and optional Parquet distribution
+        run: mvn -B clean install -DskipTests
+      - name: Verify packaged CLI size, DNS, JSONL and Parquet
+        run: python3 .github/scripts/check-cli.py
+      - name: Exercise the BOM and an independent Tensor update in a fresh Maven repository
+        run: python3 -B .github/scripts/test-release.py
 
   # GPU test infrastructure is SEPARATE from ordinary CI. The lanes below
   # activate only on self-hosted runners labeled cuda/metal (opt-in via the

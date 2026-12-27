@@ -9,11 +9,11 @@ mkdir "$fixture/api"
 cp -R api/src "$fixture/api/"
 # Force identical candidate and baseline coordinates even after a version bump.
 for pom in pom.xml api/pom.xml; do
-    # Only the first version is the parent coordinate. Leave dependencies alone.
+    # Pin the parent and explicit API version, never dependency versions.
     awk -v version="$baseline" '
-        !changed && /<version>/ {
+        /<properties>|<dependencies>|<build>/ { stop = 1 }
+        !stop && /<version>/ {
             sub(/<version>[^<]*<\/version>/, "<version>" version "</version>")
-            changed = 1
         }
         { print }
     ' "$pom" > "$fixture/$pom"

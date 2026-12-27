@@ -6,9 +6,10 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
   </parent>
   <artifactId>cortexj-cli</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ CLI</name>
   <dependencies>
     <dependency>
@@ -156,6 +157,14 @@
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-eval-runner</artifactId>
       <version>${cortexj.eval.version}</version>
+      <!-- Parquet brings Hadoop and its native codecs. Ship that optional
+           runtime separately so the single-file CLI fits the Pages limit. -->
+      <exclusions>
+        <exclusion>
+          <groupId>io.cortexj</groupId>
+          <artifactId>cortexj-data-parquet</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
@@ -178,6 +187,7 @@
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <manifestEntries><Multi-Release>true</Multi-Release></manifestEntries>
                   <mainClass>io.cortexj.cli.CortexJMain</mainClass>
                 </transformer>
               </transformers>

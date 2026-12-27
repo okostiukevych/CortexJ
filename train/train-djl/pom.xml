@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-djl</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Train DJL</name>
   <description>TrainingBackend wrapping DJL training capability (ADR-021). Honest unavailability when no training engine is installed. Core never depends on this module.</description>
   <properties>
@@ -27,7 +27,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-tck</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.train.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -70,7 +70,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-safetensors</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
@@ -84,13 +84,13 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-convert-lora</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-runtime-llamacpp</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

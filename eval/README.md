@@ -21,8 +21,23 @@ cortexj eval suite.yaml --model "$MODEL"
 cortexj eval suite.yaml --model "$CANDIDATE" --baseline "$RUN_ID"
 ```
 
-The dataset can also be a local Parquet file with the same columns. Use
-unique ids. Exact matching is enabled by default and requires `expected`.
+The dataset can also be a local Parquet file with the same columns.
+The standard CLI includes JSONL. To use Parquet, put the companion JAR from
+the same build on the classpath. Build both from the repository root with
+JDK 25. The following example uses the source candidate version.
+
+```sh
+mvn -B -pl cli,cli/parquet -am clean package -DskipTests
+version=1.0.4-RC1
+java -cp "cli/target/cortexj-cli-$version.jar:cli/parquet/target/cortexj-cli-parquet-$version.jar" \
+  io.cortexj.cli.CortexJMain eval suite.yaml --model "$MODEL"
+```
+
+On Windows, use a semicolon between the JAR paths. The library dependency
+`cortexj-eval-runner` retains Parquet support. Only the CLI distribution
+separates Hadoop and its native codecs.
+
+Use unique ids. Exact matching is enabled by default and requires `expected`.
 Other YAML settings include `regex`, `schema` (a JSON Schema object),
 `maxLatencyMillis`, `maxOutputTokens` and `tools` (compare the ordered,
 comma-separated names in the tools column). Set `exact: false` to use only

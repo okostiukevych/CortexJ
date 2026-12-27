@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-data-jdbc</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Data JDBC</name>
   <description>JDBC adapter over the Data API (ADR-019). Zero third-party dependencies; the test database is test-scope only.</description>
   <properties>
@@ -40,7 +40,7 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tck</artifactId>
-      <version>${project.parent.version}</version>
+      <version>${cortexj.runtime.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

@@ -38,6 +38,12 @@ execution path was selected.
 
 For JVM-authored networks, see the [Tensor contract and two-layer training example](tensor/README.md) (JDK 21+).
 
+The source tree targets `1.0.4-RC1` for local verification. The published
+examples below still use 1.0.3. Source builds split the optional
+[Parquet evaluation add-on](eval/README.md) from the standalone CLI.
+See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
+for version selection and consumer tests.
+
 ## Quick start
 
 **60 seconds, nothing to download.** The CLI reports what it *would* do on your

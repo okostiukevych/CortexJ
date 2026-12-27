@@ -6,10 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-example-java25-jinfer</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Example Java 25 + JInfer</name>
   <description>Java 25 example with the optional JInfer runtime (spec §80): an extra planner candidate appears through ServiceLoader discovery alone; the application code never names JInfer types.</description>
   <properties>

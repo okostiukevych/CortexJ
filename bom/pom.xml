@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-bom</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4-RC1</version>
   <packaging>pom</packaging>
   <name>CortexJ BOM</name>
   <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
@@ -15,14 +15,14 @@
   <!-- G0-1 (#190, ADR-030): per-track version properties so graduating tracks
        can publish independent 1.0.0 lines without coupling to Runtime versions -->
   <properties>
-    <cortexj.runtime.version>${project.version}</cortexj.runtime.version>
-    <cortexj.eval.version>1.0.3</cortexj.eval.version>
-    <cortexj.data.version>1.0.3</cortexj.data.version>
-    <cortexj.experiments.version>1.0.3</cortexj.experiments.version>
-    <cortexj.lab.version>1.0.3</cortexj.lab.version>
-    <cortexj.train.version>1.0.3</cortexj.train.version>
-    <cortexj.tensor.version>1.0.3</cortexj.tensor.version>
-    <cortexj.research.version>1.0.3</cortexj.research.version>
+    <cortexj.runtime.version>1.0.4-RC1</cortexj.runtime.version>
+    <cortexj.eval.version>1.0.4-RC1</cortexj.eval.version>
+    <cortexj.data.version>1.0.4-RC1</cortexj.data.version>
+    <cortexj.experiments.version>1.0.4-RC1</cortexj.experiments.version>
+    <cortexj.lab.version>1.0.4-RC1</cortexj.lab.version>
+    <cortexj.train.version>1.0.4-RC1</cortexj.train.version>
+    <cortexj.tensor.version>1.0.4-RC1</cortexj.tensor.version>
+    <cortexj.research.version>1.0.4-RC1</cortexj.research.version>
   </properties>
 
   <licenses>
@@ -142,11 +142,12 @@
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-api</artifactId><version>${cortexj.eval.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-eval-runner</artifactId><version>${cortexj.eval.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-platform-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
-      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-tck</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-tensor-tck</artifactId><version>${cortexj.tensor.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-train-tck</artifactId><version>${cortexj.train.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-protocol-common</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-mcp</artifactId><version>${cortexj.runtime.version}</version></dependency>
       <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-a2a</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-cli-parquet</artifactId><version>${cortexj.runtime.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
   <profiles>

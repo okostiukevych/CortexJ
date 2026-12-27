@@ -21,8 +21,7 @@ to Runtime releases.
    - Pros: zero build-plugin magic; `cortexj-bom` is already detached from `cortexj-parent`;
      each managed dependency references its track property (`cortexj.data.version`,
      `cortexj.experiments.version`, `cortexj.lab.version`, `cortexj.train.version`,
-     `cortexj.tensor.version`, `cortexj.research.version`) while reactor root stays
-     unchanged (`1.0.3` / Runtime line).
+     `cortexj.tensor.version`, `cortexj.research.version`) independently of the reactor parent version.
    - Cons: bumping a graduated track touches that track's POMs + the matching property in both the parent and the detached BOM.
 
 ## Decision
@@ -32,15 +31,20 @@ The maintainer chose explicit module versions without flattening. This preserves
 existing dependency resolution. These inherited historical numbers do **not**
 certify maturity. All six tracks remain incubating until the gates in ADR-031 pass.
 
-- Keep the Runtime parent at `1.0.3`. Runtime dependencies of track modules use
-  `${project.parent.version}`. A Runtime-only release updates the parent
-  references but leaves the track module versions alone. Do not republish
-  unchanged track coordinates.
-- For a track release, update its explicit module versions and the matching
-  `cortexj.<track>.version` in both parent and detached BOM. Use that property
-  for all dependencies on that track, including in examples, bridges and CLI.
-  Tracks are `data`, `experiments`, `lab`, `train`, `tensor` and `research`.
-  Publish a new BOM version when the managed set changes.
+- The published 1.0.3 parent predates track properties. Use a fresh parent
+  coordinate whenever those properties change. Every child references that
+  parent and has its own literal version. Runtime modules use the same
+  explicit Runtime version, independent of parent and BOM.
+- Pin `cortexj.runtime.version` and each track version in both the parent
+  and detached BOM. Pin `cortexj.bom.version` in the parent for Lab exports.
+  A BOM update alone must never advance Runtime dependencies.
+- Change the explicit versions of modules in each updated track together.
+  Tensor and Train include their respective TCKs under `tck/`. Eval also
+  has its own version property. Dependencies between groups always use
+  the target group's property. Keep all other track versions unchanged.
+- For a track-only release, update the parent references across the reactor
+  for builds. Publish only the new parent, BOM and selected modules. Existing
+  artifacts retain their original POMs and parent. Never redeploy a coordinate.
 - An importing consumer can override the relevant managed dependencies in
   its own dependency management. Importing a BOM does not import its properties.
 - Do not overwrite or downgrade a published artifact to give it a graduation
@@ -54,6 +58,34 @@ certify maturity. All six tracks remain incubating until the gates in ADR-031 pa
   changes must be noted in PR descriptions and ADR updates.
 - **Pre-1.0 Freeze:** once all track TCK & DoD issues are green, no `experimental.*`
   packages remain in public contracts, and a freeze PR removes remaining `@Deprecated`
-  scaffolding before tagging `<track>-1.0.0`.
+  scaffolding before tagging `<track>-<version>`.
 - **Post-1.0 (`1.x`):** `japicmp` binary compatibility is enforced on every PR in CI;
   breaking changes require a major bump (`2.0.0`) and a new ADR.
+
+## Staging a release
+
+Use JDK 25 and a **fresh disposable copy** of the complete CortexJ-maven
+checkout. Set `PAGES` to its absolute path. The planner reads its existing
+version directories, refuses collisions and checks that all unselected
+artifacts exist. It prints the exact Maven reactor selectors. For a single
+track append `--only tensor` to the planner command. Omit that option for
+a coordinated release where every group has changed.
+
+```sh
+set -eu
+modules=$(python3 -B .github/scripts/release_plan.py "$PAGES")
+mvn -B clean install
+python3 -B .github/scripts/check-tracks.py
+python3 .github/scripts/check-cli.py
+mvn -B -pl "$modules" deploy -Ppages,sbom -DskipTests -Dcortexj.pages.repo="$PAGES"
+python3 -B .github/scripts/test-release.py --staged "$PAGES"
+```
+
+Install first to resolve dependencies outside the deployment set. Avoid
+`-am` on the deploy command because it would republish those dependencies.
+The file repository keeps historical metadata. Review the diff against the
+original checkout, including every old version directory, before publishing.
+The consumer test uses an isolated Maven cache and temporarily relabels
+the Tensor artifacts to check that a newer Tensor, parent and BOM resolve
+alongside unchanged Runtime, Train and Research versions. It then retests
+the original BOM. The test does not publish anything.

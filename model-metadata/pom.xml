@@ -6,10 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4-RC1</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-model-metadata</artifactId>
+  <version>1.0.4-RC1</version>
   <name>CortexJ Model Metadata</name>
   <description>Shared lightweight model identity contracts (ADR-020). Java 8, zero runtime dependencies.</description>
 </project>

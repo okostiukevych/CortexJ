@@ -41,14 +41,16 @@ until the tag and published artifacts have been verified.
 1. Check the track DoD, all SPI contracts, the demo, scope report and
    `ArchitectureGuardTest`. Freeze public APIs. Resolve or explicitly defer
    remaining work in the promotion issue.
-2. Bump the track's POMs, parent property and BOM property together (ADR-030).
-   Use a fresh release number if historical shared coordinates already occupy
-   `1.0.0`. Keep other tracks unchanged.
+2. Set fresh versions for the parent, detached BOM and selected track,
+   including its TCK where applicable. Follow the [staging procedure](ADR-030-per-track-versioning.md#staging-a-release)
+   to check the published repository, build the selected coordinates and
+   verify a clean consumer. Keep all other group versions unchanged.
+   Use a version higher than any historical shared release.
 3. Prepare the matching japicmp baseline in the promotion PR. Run
    `bash .github/scripts/test-track-compat.sh` after the compat build to prove
    that a method removal fails. Do not enable a URL before its JAR exists.
-4. Tag `<track>-<version>`, publish the track artifacts and BOM and verify each
-   published JAR in CortexJ-maven. Enable protection in the root POM by setting
+4. Tag `<track>-<version>`, publish the new parent POM, track artifacts and BOM,
+   then verify the POMs and JARs in CortexJ-maven. Enable protection in the root POM by setting
    `cortexj.<track>.baseline` to that version and
    `cortexj.compat.<track>.skip` to `false`. The JDK 25 compat job selects
    every track module. Re-run CI against the published baseline. Each other
