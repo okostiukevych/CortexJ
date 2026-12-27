@@ -20,7 +20,9 @@ public final class LlmJudgeGrader implements Grader {
 
     private final TextGenerationCapability judgeModel;
     private final String rubric;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
 
     public LlmJudgeGrader(TextGenerationCapability judgeModel, String rubric) {
         if (judgeModel == null) {
@@ -45,12 +47,18 @@ public final class LlmJudgeGrader implements Grader {
         GenerationResponse resp = judgeModel.generate(GenerationRequest.prompt(prompt));
         try {
             JsonNode node = mapper.readTree(resp.text().trim());
-            boolean pass = node.path("pass").asBoolean(false);
+            if (node == null || !node.path("pass").isBoolean() || !node.path("score").isNumber()
+                    || !node.path("reason").isTextual()) {
+                return GradeResult.fail(name(), 0, "invalid judge response");
+            }
+            boolean pass = node.path("pass").booleanValue();
             double score = node.path("score").asDouble(pass ? 1.0d : 0.0d);
             String reason = node.path("reason").asText("");
             return new GradeResult(name(), pass, score, reason);
-        } catch (IOException e) {
-            return GradeResult.fail(name(), 0.0d, "judge returned malformed JSON: " + e.getMessage());
+        } catch (IOException | IllegalArgumentException e) {
+            return GradeResult.fail(name(), 0.0d, "judge returned malformed JSON");
         }
     }
+
+    public String configuration() { return name() + ":" + rubric; }
 }

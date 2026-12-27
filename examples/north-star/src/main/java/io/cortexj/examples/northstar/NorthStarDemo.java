@@ -104,12 +104,18 @@ public final class NorthStarDemo {
                 .producer("north-star-demo")
                 .model(ModelIdentity.of("company/review-model", "rev-1"))
                 .datasetFingerprint(Fingerprint.ofFrame(frame))
-                .platformVersion("0.1.0")
+                .platformVersion("1.0.3")
+                .backend("reference")
+                .parameter("strategy", "LORA")
+                .parameter("precision", "F32")
+                .parameter("requestedPrecision", "F32")
+                .parameter("epochs", "3")
                 .parameter("learningRate", "2e-4")
                 .seed("shuffle", 42L)
                 .checksum("adapter_model.safetensors",
                         Fingerprint.sha256Hex("adapter-model-content"))
                 .build();
+        io.cortexj.train.TrainingContracts.requireManifest(manifest);
         Path lock = work.resolve("model.lockfile");
         Files.writeString(lock, "model: company/review-model\n"
                 + "revision: rev-1\n"

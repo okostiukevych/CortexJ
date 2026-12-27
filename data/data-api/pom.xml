@@ -10,11 +10,12 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-data-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Data API</name>
   <description>Thin tabular contracts: Schema/Column/Frame/Dataset/Split/Fingerprint (ADR-019). Java 17, no IO dependencies.</description>
   <properties>
     <cortexj.shared.release>17</cortexj.shared.release>
-    <cortexj.api.baseline>${cortexj.data.baseline}</cortexj.api.baseline>
+    <cortexj.compat.baseline>${cortexj.data.baseline}</cortexj.compat.baseline>
     <cortexj.compat.module.skip>${cortexj.compat.data.skip}</cortexj.compat.module.skip>
   </properties>
   <build>
@@ -24,6 +25,7 @@
         <artifactId>maven-jar-plugin</artifactId>
         <executions>
           <execution>
+            <phase>process-test-classes</phase>
             <goals>
               <goal>test-jar</goal>
             </goals>

@@ -14,7 +14,7 @@ import java.util.Map;
  */
 public final class ExperimentRecord {
 
-    public static final int CURRENT_SCHEMA_VERSION = 1;
+    public static final int CURRENT_SCHEMA_VERSION = Integer.parseInt(ProvenanceManifest.SCHEMA_VERSION);
 
     private final int schemaVersion;
     private final String id;
@@ -50,8 +50,8 @@ public final class ExperimentRecord {
                             String jdk, String osArch,
                             String backend, String hardware,
                             ProvenanceManifest provenance) {
-        if (schemaVersion <= 0) {
-            throw new IllegalArgumentException("schemaVersion must be positive");
+        if (schemaVersion <= 0 || schemaVersion > CURRENT_SCHEMA_VERSION) {
+            throw new IllegalArgumentException("Unsupported experiment schema version");
         }
         if (id == null || name == null) {
             throw new IllegalArgumentException("experiment id and name must not be null");

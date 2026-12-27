@@ -55,10 +55,11 @@ class ResearchTrackContractTest {
     void bibtexMarkdownAndExperimentBundleExportVerifyAndTamperDetection(@TempDir Path tempDir) throws Exception {
         Cards.Citation cite = new Cards.Citation(
                 List.of("O. Kostiukevych"), "CortexJ Platform", 2026, "GitHub", "10.5555/cj2026");
+        var link = new Cards.RunLink("test", "main", "sha256:cafe1234");
         Cards.ModelCard mc = new Cards.ModelCard(
-                ModelIdentity.of("llama-3.2-1b", "main"), "Local QA", "Small context", "Apache-2.0", cite);
+                ModelIdentity.of("llama-3.2-1b", "main"), "Local QA", "Small context", "Apache-2.0", cite, link);
         Cards.DatasetCard dc = new Cards.DatasetCard(
-                "sha256:cafe1234", "synthetic-qa", 500, "MIT", cite);
+                "sha256:cafe1234", "synthetic-qa", 500, "MIT", cite, link);
 
         String bib = BibTeXRenderer.toBibTeX("cj2026", cite);
         assertTrue(bib.contains("@misc{cj2026,"));
@@ -66,17 +67,19 @@ class ResearchTrackContractTest {
 
         ProvenanceManifest manifest = ProvenanceManifest.builder()
                 .model(ModelIdentity.of("llama-3.2-1b", "main"))
-                .datasetFingerprint("sha256:cafe1234")
+                .datasetFingerprint("sha256:cafe1234").backend("reference").jdk("21").osArch("arm64")
                 .build();
         Cards.ExperimentBundle bundle = new Cards.ExperimentBundle(
-                manifest, mc, dc, Map.of("weights", "sha256:0000"));
+                manifest, mc, dc, Map.of());
 
         Path bundleDir = tempDir.resolve("bundle");
         ExperimentBundleExporter.export(bundle, bundleDir);
         assertTrue(ExperimentBundleExporter.verify(bundleDir), "Freshly exported bundle must verify");
 
         // Tampering with model-card.md must fail verification
-        Files.writeString(bundleDir.resolve("model-card.md"), "TAMPERED", StandardCharsets.UTF_8);
+        try (var zip = java.nio.file.FileSystems.newFileSystem(bundleDir)) {
+            Files.writeString(zip.getPath("/model-card.md"), "TAMPERED", StandardCharsets.UTF_8);
+        }
         assertFalse(ExperimentBundleExporter.verify(bundleDir), "Tampered bundle must fail SHA-256 verification");
     }
 

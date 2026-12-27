@@ -17,15 +17,19 @@ public final class RetentionPolicy {
         if (maxAge != null && maxAge.isNegative()) {
             throw new IllegalArgumentException("maxAge must not be negative");
         }
+        if (maxAge != null && !maxAge.isZero() && maxAge.toMillis() == 0) {
+            throw new IllegalArgumentException("Age must be at least one millisecond");
+        }
         this.maxRuns = maxRuns;
         this.maxAgeMillis = maxAge == null ? 0L : maxAge.toMillis();
     }
 
     public static RetentionPolicy defaultPolicy() {
-        return new RetentionPolicy(100, Duration.ofDays(30));
+        return new RetentionPolicy(0, null);
     }
 
     public static RetentionPolicy keepLast(int maxRuns) {
+        if (maxRuns <= 0) throw new IllegalArgumentException("keepLast requires a positive count");
         return new RetentionPolicy(maxRuns, null);
     }
 

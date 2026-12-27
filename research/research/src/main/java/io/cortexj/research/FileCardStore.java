@@ -1,179 +1,117 @@
 package io.cortexj.research;
 
-import io.cortexj.meta.ModelIdentity;
-
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
-import java.util.stream.Stream;
 
-/**
- * Filesystem implementation of {@link CardStore} (#225) storing versioned
- * {@code .properties} descriptors under {@code models/} and {@code datasets/}.
- */
+/** Local card store. The caller owns the root directory and its ancestors. */
 public final class FileCardStore implements CardStore {
-
+    private static final int LIMIT = 1024 * 1024;
+    private static final String ID = "[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}";
     private final Path root;
 
     public FileCardStore(Path root) {
         if (root == null) {
-            throw new IllegalArgumentException("root must not be null");
+            throw new IllegalArgumentException("root is required");
         }
-        this.root = root;
+        this.root = root.toAbsolutePath().normalize();
+    }
+
+    private Path directory(String type) throws IOException {
+        Path dir = root.resolve(type);
+        if (Files.isSymbolicLink(root) || Files.isSymbolicLink(dir)) {
+            throw new IOException("card directories cannot be links");
+        }
+        return dir;
+    }
+
+    private Path path(String type, String id) throws IOException {
+        if (id == null || !id.matches(ID)) {
+            throw new IllegalArgumentException("invalid card id");
+        }
+        Path path = directory(type).resolve(id + ".json");
+        if (Files.isSymbolicLink(path)) {
+            throw new IOException("card cannot be a link");
+        }
+        return path;
+    }
+
+    private static void save(Path path, byte[] bytes) throws IOException {
+        if (bytes.length > LIMIT) {
+            throw new IOException("card exceeds 1 MiB");
+        }
+        Path dir = path.getParent();
+        if (dir == null) {
+            throw new IOException("missing card directory");
+        }
+        Files.createDirectories(dir);
+        Path tmp = Files.createTempFile(dir, "card-", ".tmp");
+        try {
+            Files.write(tmp, bytes);
+            Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    private static byte[] read(Path path) throws IOException {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("expected a regular card file");
+        }
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = input.readNBytes(LIMIT + 1);
+            if (bytes.length > LIMIT) {
+                throw new IOException("oversized card");
+            }
+            return bytes;
+        }
+    }
+
+    private List<String> list(String type) throws IOException {
+        Path dir = directory(type);
+        if (Files.notExists(dir)) {
+            return List.of();
+        }
+        try (var paths = Files.list(dir)) {
+            return paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .map(p -> String.valueOf(p.getFileName())).filter(n -> n.endsWith(".json"))
+                    .map(n -> n.substring(0, n.length() - 5)).filter(n -> n.matches(ID)).sorted().toList();
+        }
     }
 
     @Override
     public void saveModelCard(String id, Cards.ModelCard card) throws IOException {
-        validateId(id);
-        if (card == null) {
-            throw new IllegalArgumentException("card must not be null");
-        }
-        Properties p = new Properties();
-        p.setProperty("schemaVersion", Integer.toString(SCHEMA_VERSION));
-        p.setProperty("modelId", card.identity().id());
-        p.setProperty("modelRevision", card.identity().revision() == null ? "" : card.identity().revision());
-        p.setProperty("intendedUse", card.intendedUse());
-        p.setProperty("limitations", card.limitations());
-        p.setProperty("license", card.license());
-        writeCitation(p, card.citation());
-        writeProps(root.resolve("models").resolve(id + ".properties"), p);
+        save(path("models", id), CardJson.render(card));
     }
 
     @Override
     public Optional<Cards.ModelCard> findModelCard(String id) throws IOException {
-        validateId(id);
-        Path file = root.resolve("models").resolve(id + ".properties");
-        if (!Files.isRegularFile(file)) {
-            return Optional.empty();
-        }
-        Properties p = readProps(file);
-        Cards.ModelCard card = new Cards.ModelCard(
-                ModelIdentity.of(p.getProperty("modelId", id), p.getProperty("modelRevision", "main")),
-                p.getProperty("intendedUse", ""),
-                p.getProperty("limitations", ""),
-                p.getProperty("license", ""),
-                readCitation(p));
-        return Optional.of(card);
+        Path file = path("models", id);
+        return Files.notExists(file) ? Optional.empty() : Optional.of(CardJson.readModel(read(file)));
     }
 
     @Override
     public List<String> listModelCardIds() throws IOException {
-        return listIds(root.resolve("models"));
+        return list("models");
     }
 
     @Override
     public void saveDatasetCard(String id, Cards.DatasetCard card) throws IOException {
-        validateId(id);
-        if (card == null) {
-            throw new IllegalArgumentException("card must not be null");
-        }
-        Properties p = new Properties();
-        p.setProperty("schemaVersion", Integer.toString(SCHEMA_VERSION));
-        p.setProperty("fingerprint", card.fingerprint());
-        p.setProperty("source", card.source());
-        p.setProperty("rows", Long.toString(card.rows()));
-        p.setProperty("license", card.license());
-        writeCitation(p, card.citation());
-        writeProps(root.resolve("datasets").resolve(id + ".properties"), p);
+        save(path("datasets", id), CardJson.render(card));
     }
 
     @Override
     public Optional<Cards.DatasetCard> findDatasetCard(String id) throws IOException {
-        validateId(id);
-        Path file = root.resolve("datasets").resolve(id + ".properties");
-        if (!Files.isRegularFile(file)) {
-            return Optional.empty();
-        }
-        Properties p = readProps(file);
-        Cards.DatasetCard card = new Cards.DatasetCard(
-                p.getProperty("fingerprint", ""),
-                p.getProperty("source", ""),
-                Long.parseLong(p.getProperty("rows", "0")),
-                p.getProperty("license", ""),
-                readCitation(p));
-        return Optional.of(card);
+        Path file = path("datasets", id);
+        return Files.notExists(file) ? Optional.empty() : Optional.of(CardJson.readDataset(read(file)));
     }
 
     @Override
     public List<String> listDatasetCardIds() throws IOException {
-        return listIds(root.resolve("datasets"));
-    }
-
-    private static void writeCitation(Properties p, Cards.Citation c) {
-        if (c == null) {
-            return;
-        }
-        p.setProperty("citation.title", c.title());
-        p.setProperty("citation.year", Integer.toString(c.year()));
-        p.setProperty("citation.venue", c.venue());
-        p.setProperty("citation.identifier", c.identifier());
-        p.setProperty("citation.authors", String.join("|", c.authors()));
-    }
-
-    private static Cards.Citation readCitation(Properties p) {
-        String title = p.getProperty("citation.title");
-        if (title == null || title.isEmpty()) {
-            return null;
-        }
-        String authorsRaw = p.getProperty("citation.authors", "");
-        List<String> authors = authorsRaw.isEmpty()
-                ? Collections.emptyList()
-                : Arrays.asList(authorsRaw.split("\\|"));
-        int year = Integer.parseInt(p.getProperty("citation.year", "0"));
-        return new Cards.Citation(authors, title, year,
-                p.getProperty("citation.venue", ""),
-                p.getProperty("citation.identifier", ""));
-    }
-
-    private static void writeProps(Path file, Properties p) throws IOException {
-        Path parent = file.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        try (OutputStream out = Files.newOutputStream(file)) {
-            p.store(out, "CortexJ Research Card v" + SCHEMA_VERSION);
-        }
-    }
-
-    private static Properties readProps(Path file) throws IOException {
-        Properties p = new Properties();
-        try (InputStream in = Files.newInputStream(file)) {
-            p.load(in);
-        }
-        return p;
-    }
-
-    private static List<String> listIds(Path dir) throws IOException {
-        if (!Files.isDirectory(dir)) {
-            return Collections.emptyList();
-        }
-        List<String> ids = new ArrayList<>();
-        try (Stream<Path> stream = Files.list(dir)) {
-            stream.filter(Files::isRegularFile).forEach(path -> {
-                Path fn = path.getFileName();
-                if (fn != null) {
-                    String name = fn.toString();
-                    if (name.endsWith(".properties")) {
-                        ids.add(name.substring(0, name.length() - ".properties".length()));
-                    }
-                }
-            });
-        }
-        Collections.sort(ids);
-        return Collections.unmodifiableList(ids);
-    }
-
-    private static void validateId(String id) {
-        if (id == null || id.trim().isEmpty() || !id.matches("[A-Za-z0-9._-]+")) {
-            throw new IllegalArgumentException("card id must match [A-Za-z0-9._-]+: " + id);
-        }
+        return list("datasets");
     }
 }

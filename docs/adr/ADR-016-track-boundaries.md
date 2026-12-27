@@ -39,3 +39,11 @@ shared (model-metadata, provenance): lightweight, dependency-free,
  targets until their own ADR publishes them).
 - A scope-gate is required before each new track: without it,
  adapter-first wins by default.
+
+## Optional interoperability adapters
+
+MCP and A2A depend on Runtime contracts through Java 17 leaf modules.
+The shared protocol implementation stays outside the Runtime foundation.
+Their BOM versions follow Runtime. The [supported profiles](../../protocols/README.md)
+are deliberately scoped to tool discovery and invocation, text resources,
+prompts and text task delegation.

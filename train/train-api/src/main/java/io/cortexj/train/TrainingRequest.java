@@ -87,6 +87,13 @@ public final class TrainingRequest {
         return lmData;
     }
 
+    public Builder toBuilder() {
+        Builder builder = builder().model(model).dataset(dataset).strategy(strategy).epochs(epochs)
+                .learningRate(learningRate).device(device).data(data).lora(lora).lmData(lmData);
+        parameters.forEach(builder::parameter);
+        return builder;
+    }
+
     public static final class Builder {
 
         private String model;
@@ -133,7 +140,7 @@ public final class TrainingRequest {
         }
 
         public Builder learningRate(double learningRate) {
-            if (learningRate <= 0 || learningRate > 1) {
+            if (!Double.isFinite(learningRate) || learningRate <= 0 || learningRate > 1) {
                 throw new IllegalArgumentException("learning rate must sit in (0, 1]");
             }
             this.learningRate = learningRate;

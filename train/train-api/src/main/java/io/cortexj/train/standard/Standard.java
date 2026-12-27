@@ -2,6 +2,9 @@ package io.cortexj.train.standard;
 
 import io.cortexj.train.LearningRateSchedule;
 import io.cortexj.train.Optimizer;
+import io.cortexj.train.CheckpointOptimizer;
+import io.cortexj.train.TrainingCheckpoint;
+import io.cortexj.train.MixedPrecisionPolicy;
 
 /**
  * Standard policy implementations: SGD with optional momentum,
@@ -27,22 +30,52 @@ public final class Standard {
 
     public static Optimizer adamW(double learningRate, double beta1, double beta2,
                                   double epsilon, double weightDecay) {
-        if (learningRate <= 0 || learningRate > 1) {
+        if (!Double.isFinite(learningRate) || learningRate <= 0 || learningRate > 1) {
             throw new IllegalArgumentException("learning rate must sit in (0, 1]");
         }
-        if (beta1 < 0 || beta1 >= 1 || beta2 < 0 || beta2 >= 1) {
+        if (!Double.isFinite(beta1) || !Double.isFinite(beta2) || beta1 < 0 || beta1 >= 1 || beta2 < 0 || beta2 >= 1) {
             throw new IllegalArgumentException("betas must sit in [0, 1)");
         }
-        if (epsilon <= 0) {
+        if (!Double.isFinite(epsilon) || !Double.isFinite(weightDecay) || weightDecay < 0 || epsilon <= 0) {
             throw new IllegalArgumentException("epsilon must be positive");
         }
-        return new Optimizer() {
+        return new CheckpointOptimizer() {
             private final java.util.IdentityHashMap<double[], AdamState> states =
                     new java.util.IdentityHashMap<double[], AdamState>();
 
             @Override
             public String id() {
                 return "adamw";
+            }
+
+            @Override
+            public java.util.Map<String, String> settings() {
+                return java.util.Map.of("learningRate", Double.toString(learningRate),
+                        "beta1", Double.toString(beta1), "beta2", Double.toString(beta2),
+                        "epsilon", Double.toString(epsilon), "weightDecay", Double.toString(weightDecay));
+            }
+
+            @Override
+            public synchronized void restore(double[] parameters, TrainingCheckpoint checkpoint) {
+                if (!java.util.Arrays.equals(parameters, checkpoint.weights())) {
+                    throw new IllegalArgumentException("checkpoint parameters differ");
+                }
+                AdamState state = new AdamState(parameters.length);
+                state.step = checkpoint.step();
+                System.arraycopy(checkpoint.optimizerM(), 0, state.first, 0, parameters.length);
+                System.arraycopy(checkpoint.optimizerV(), 0, state.second, 0, parameters.length);
+                states.put(parameters, state);
+            }
+
+            @Override
+            public synchronized TrainingCheckpoint snapshot(double[] parameters, int epoch, long seed,
+                                                            double loss, MixedPrecisionPolicy.Precision requested) {
+                AdamState state = states.get(parameters);
+                if (state == null) {
+                    throw new IllegalStateException("optimizer has not stepped these parameters");
+                }
+                return new TrainingCheckpoint(epoch, state.step, seed, loss, parameters,
+                        state.first, state.second, requested);
             }
 
             @Override
@@ -54,7 +87,7 @@ public final class Standard {
                 if (state == null) {
                     state = new AdamState(parameters.length);
                 }
-                state.step++;
+                state.step = Math.incrementExact(state.step);
                 double[] updated = new double[parameters.length];
                 double bias1 = 1 - Math.pow(beta1, state.step);
                 double bias2 = 1 - Math.pow(beta2, state.step);
@@ -85,7 +118,7 @@ public final class Standard {
     }
 
     public static Optimizer sgd(double learningRate, double momentum) {
-        if (learningRate <= 0 || learningRate > 1) {
+        if (!Double.isFinite(learningRate) || learningRate <= 0 || learningRate > 1) {
             throw new IllegalArgumentException("learning rate must sit in (0, 1]");
         }
         if (momentum < 0 || momentum >= 1) {

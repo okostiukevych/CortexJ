@@ -64,6 +64,14 @@ public final class CortexJMain {
             if (command.equals("convert")) {
                 return convert(args);
             }
+            if (command.equals("eval")) {
+                try {
+                    return EvalCommand.run(platform, args);
+                } catch (Exception | UnsupportedClassVersionError e) {
+                    System.err.println("eval failed: " + e.getMessage());
+                    return 2;
+                }
+            }
             if (command.equals("train")) {
                 try {
                     TrainCommand.run(args);
@@ -124,6 +132,7 @@ public final class CortexJMain {
         System.out.println("  cortexj convert <model> --to f16 --out <dir>  convert GGUF float width");
         System.out.println();
         System.out.println("Training:");
+        System.out.println("  cortexj eval <suite.yaml> --model <ref> [--baseline <runId>] [--store <directory>]");
         System.out.println("  cortexj train <modelPath> --dataset <jsonl> [--format sft|text|chat]"
                 + " [--chatTemplate qwen|llama3] [--rank N] [--out dir]");
         System.out.println();
@@ -567,7 +576,7 @@ public final class CortexJMain {
         return args[1];
     }
 
-    private static ExecutionRequest buildRequest(String[] args, String model) {
+    static ExecutionRequest buildRequest(String[] args, String model) {
         ExecutionRequest.Builder builder = ExecutionRequest.builder(ModelReference.of(model));
         String required = optionValue(args, "--runtime");
         if (required != null) {
@@ -600,7 +609,7 @@ public final class CortexJMain {
         return builder.build();
     }
 
-    private static String optionValue(String[] args, String option) {
+    static String optionValue(String[] args, String option) {
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals(option)) {
                 if (i + 1 >= args.length) {

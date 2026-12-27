@@ -59,7 +59,51 @@ public final class TrainingJobs {
             throw new CortexJException(io.cortexj.ErrorCode.PLAN_USER_REQUIREMENT_IMPOSSIBLE,
                     "training plan is invalid: a request is required");
         }
-        return start(plan.request());
+        TrainingContracts.validatePlan(plan);
+        TrainingRequest request = plan.request();
+        if ("rank-one-v1".equals(request.parameters().get("adapterMode"))) {
+            return fit(plan, null);
+        }
+        if (TrainingContracts.device(plan) == Device.GPU) {
+            throw new UnsupportedOperationException("GPU training is unavailable. Select CPU or AUTO.");
+        }
+        // Preserve the existing request SPI for providers that own their native training loop.
+        var policy = plan.mixedPrecision();
+        return start(request.toBuilder().device(TrainingContracts.device(plan))
+                .parameter("requestedPrecision", policy == null ? "F32" : policy.requested().name())
+                .parameter("precision", TrainingContracts.precision(plan).effective().name())
+                .parameter("optimizer", plan.optimizer().id()).parameter("loss", plan.loss().id()).build());
+    }
+
+    public TrainingResult start(TrainingPlan plan, TrainingMemoryPlanner.DeviceProfile profile) {
+        TrainingContracts.validatePlan(plan);
+        var memory = TrainingMemoryPlanner.estimate(plan, profile);
+        if (!memory.fits()) {
+            throw new IllegalStateException("Training on " + profile.device() + " needs "
+                    + memory.totalRequiredBytes() + " bytes, budget " + profile.availableBytes()
+                    + ". Reduce batch=" + profile.batch() + ", sequence=" + profile.sequence()
+                    + " or trainable parameters=" + profile.trainableParameters());
+        }
+        if (profile.device() != Device.CPU) {
+            throw new UnsupportedOperationException("Choose a CPU profile for the rank-one training backend");
+        }
+        return start(plan);
+    }
+
+    public TrainingResult fit(TrainingPlan plan, TrainingListener listener) {
+        TrainingContracts.validatePlan(plan);
+        AdapterTraining.validate(plan);
+        String required = plan.request().parameters().get("requireBackend");
+        for (TrainingBackend backend : backends) {
+            if (backend instanceof AdapterTraining.Provider provider
+                    && (required == null || required.equals(backend.id())) && provider.adapterAvailable()) {
+                TrainingResult result = AdapterTraining.run(provider, plan);
+                notifyListener(listener, result);
+                return result;
+            }
+        }
+        throw new CortexJException(io.cortexj.ErrorCode.PLAN_NO_CANDIDATE,
+                "no provider supports this training plan", "Enable the DJL engine or configure an adapter worker.");
     }
 
     /**
@@ -78,10 +122,10 @@ public final class TrainingJobs {
         TrainingBackend.Support chosenSupport = null;
         List<String> declines = new ArrayList<String>();
         for (TrainingBackend backend : backends) {
-            TrainingBackend.Support support = backend.evaluate(request);
             if (required != null && !required.equals(backend.id())) {
                 continue;
             }
+            TrainingBackend.Support support = backend.evaluate(request);
             if (support.level() == TrainingBackend.Level.FULL) {
                 chosen = backend;
                 chosenSupport = support;
@@ -100,14 +144,18 @@ public final class TrainingJobs {
             }
             throw failure;
         }
-        TrainingResult result = chosen.train(request, chosenSupport);
+        TrainingResult result = chosen.train(request, chosenSupport).withManifest(request);
+        notifyListener(listener, result);
+        return result;
+    }
+
+    private static void notifyListener(TrainingListener listener, TrainingResult result) {
         if (listener != null) {
             for (java.util.Map.Entry<String, Double> metric : result.metrics().entrySet()) {
                 listener.onMetric(result.jobId(), metric.getKey(), metric.getValue());
             }
             listener.onComplete(result);
         }
-        return result;
     }
 
     /**

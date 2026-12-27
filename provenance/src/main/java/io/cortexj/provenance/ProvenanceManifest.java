@@ -17,7 +17,14 @@ import java.util.Map;
  */
 public final class ProvenanceManifest {
 
-    public static final String SCHEMA_VERSION = "1";
+    public static final String SCHEMA_VERSION = "2";
+
+    /** Absent version denotes the original v1 manifest. Explicit unknown or malformed versions fail. */
+    public static String readableVersion(String version) {
+        if (version == null || "1".equals(version)) return "1";
+        if (SCHEMA_VERSION.equals(version)) return version;
+        throw new IllegalArgumentException("Unsupported provenance schema version: " + version);
+    }
 
     private final String schemaVersion;
     private final String producer;
@@ -38,7 +45,7 @@ public final class ProvenanceManifest {
         if (builder.model == null) {
             throw new IllegalArgumentException("provenance model must not be null");
         }
-        this.schemaVersion = SCHEMA_VERSION;
+        this.schemaVersion = builder.schemaVersion;
         this.producer = orEmpty(builder.producer);
         this.model = builder.model;
         this.datasetFingerprint = orEmpty(builder.datasetFingerprint);
@@ -123,6 +130,13 @@ public final class ProvenanceManifest {
     }
 
     public static final class Builder {
+
+        private String schemaVersion = SCHEMA_VERSION;
+
+        public Builder schemaVersion(String version) {
+            this.schemaVersion = readableVersion(version);
+            return this;
+        }
 
         private String producer;
         private ModelIdentity model;

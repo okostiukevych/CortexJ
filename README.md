@@ -36,6 +36,8 @@ execution path was selected.
 > dependency set below matches the versions CI runs against. Limitations are stated in the
 > [docs](https://okostiukevych.github.io/CortexJ-site/), not hidden.
 
+For JVM-authored networks, see the [Tensor contract and two-layer training example](tensor/README.md) (JDK 21+).
+
 ## Quick start
 
 **60 seconds, nothing to download.** The CLI reports what it *would* do on your
@@ -209,22 +211,29 @@ Layering rules (enforced by module boundaries):
 | `cortexj-repository-local` | Local filesystem repository (`cortexj-model.json` manifests) |
 | `cortexj-repository-huggingface` | Hugging Face resolver (immutable revisions, offline mode) |
 | `cortexj-repository-http` | Plain HTTP(S) URL references (ETag revisions, trust notes) |
-| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, llama-server, gateways) |
+| `cortexj-runtime-remote-openai` | OpenAI-compatible remote provider (vLLM, SGLang, LM Studio, mistral.rs, NVIDIA NIM, gateways) |
+| `cortexj-runtime-ollama` | Native Ollama REST provider (`/api/tags`, `/api/chat` NDJSON streaming, `/api/embed`, loopback auto-probe) |
+| `cortexj-runtime-triton` | Open Inference Protocol v2 provider (KServe V2 / NVIDIA Triton / TensorRT-LLM / Seldon / Ray Serve) |
+| `cortexj-runtime-mlx` | Apple MLX provider for Apple Silicon unified memory (managed `mlx_lm.server` + `MlxServerLauncher` SPI) |
+| `cortexj-runtime-openvino` | Intel OpenVINO GenAI / OVMS provider (CPU, Arc GPU, AI PC NPU; `/v3/chat/completions`, `/v3/embeddings`) |
 | `cortexj-runtime-onnx` | ONNX Runtime provider (probe, session load, Hf tokenizer, embeddings) |
+| `cortexj-runtime-onnx-genai` | Microsoft ONNX Runtime GenAI LLM provider (reflective `ai.onnxruntime.genai.*` bridge + `OnnxGenAiBackend` SPI) |
+| `cortexj-runtime-litert` | Google LiteRT / LiteRT-LM edge provider (`.litertlm`, `.tflite`, `.task`; `LiteRtRunner` SPI) |
+| `cortexj-runtime-executorch` | Meta ExecuTorch edge provider (`.pte` programs; `ExecuTorchRunner` SPI) |
 | `cortexj-runtime-llamacpp` | llama.cpp provider: probe, **managed llama-server process bridge** (blocking + SSE execution), honest diagnostics |
 | `cortexj-runtime-djl` | DJL provider (honest engine probe, ONNX embeddings when engine artifacts are added) |
 | `cortexj-runtime-isolated` | Isolated native worker mode: child-JVM runtime host for crash isolation, opt-in per runtime |
 | `cortexj-worker` | Worker host main: NDJSON stdio protocol bridging a RuntimeProvider inside a child JVM |
-| `cortexj-observability` | OpenTelemetry adapter: platform events + OTel GenAI semantic conventions (`gen_ai.*`, agent/eval trace correlation) |
-| `cortexj-guardrails` | Input/output safety governance: PII redaction, prompt-injection guard, token budget, JSON schema validation + bounded retry |
+| `cortexj-guardrails` | Optional text generation policies, redaction, structured responses and decision events |
+| `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
 | `cortexj-data-*` | Data track (8 adapters: CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo, **DuckDB**), `DataSourceContract` TCK, deterministic transforms |
 | `cortexj-experiments-*` | Experiment tracking (`ExperimentStoreContract` TCK, schema versioning, `RetentionPolicy`, `ExperimentAutoCapture`) |
 | `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
 | `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
 | `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
-| `cortexj-tensor-*` / `cortexj-autograd` / `cortexj-nn` | Tensor/Autograd stack (`TensorBackendContract` on CPU & JDK Vector API, `StateDictCodec`, full nn autograd, 2-layer MLP demo, ADR-033 Babylon/HAT spike) |
-| `cortexj-train-*` | Training & PEFT/LoRA track (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
-| `cortexj-research` | Research workflows: `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
+| `cortexj-tensor-*` / `cortexj-autograd` / `cortexj-nn` | Tensor/Autograd stack (`TensorBackendContract` on CPU & JDK Vector API, `StateDictCodec`, full nn autograd, 2-layer MLP demo, ADR-034 Babylon/HAT feasibility review) |
+| `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
+| `cortexj-research` | [Research workflows](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |
 | `cortexj-convert-safetensors` | Deterministic Safetensors→GGUF re-containerization (config.json metadata, Level C) |
@@ -240,6 +249,86 @@ Layering rules (enforced by module boundaries):
 | `cortexj-starter-java8/11/17/21/25` | Maven starters with JVM validation |
 | `cortexj-tck` | Technology compatibility kit for runtime/repository providers |
 | `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / cache list,clean / bundle create,verify` |
+
+### Runtime configuration on the main branch
+
+The starters and CLI discover providers through `ServiceLoader`. Use `cortexj doctor`
+to check the local installation. These modules are not included in the 1.0.3 release.
+
+| Runtime ID | Deployment requirements |
+|---|---|
+| `ollama` | Serve the model in Ollama. The default endpoint is `http://127.0.0.1:11434`. Override with `CORTEXJ_OLLAMA_HOST`. Runtime options include `model`, `numCtx` and `keepAlive`. |
+| `triton` | Set `CORTEXJ_TRITON_URL` and optionally `CORTEXJ_TRITON_API_KEY`. Generation requires the Triton generate extension. The V2 embedding endpoint expects a BYTES input and a dense two-dimensional output. |
+| `openvino` | Set `CORTEXJ_OPENVINO_URL` and optionally `CORTEXJ_OPENVINO_API_KEY`. OVMS must already serve the model. The server selects its hardware. |
+| `mlx` | Install `mlx_lm.server` on Apple Silicon and set `CORTEXJ_MLX_SERVER` to its executable. Supply the local model bundle or an `MlxServerLauncher`. |
+| `onnx-genai` | Supply Microsoft's ONNX Runtime GenAI Java bindings (0.20 API), matching native libraries, and a complete model directory containing the ONNX file and configuration. Discovery checks Java signatures only. |
+| `litert` | Set `CORTEXJ_LITERT_BIN` to `litert_lm_main` for CPU text generation. Use a custom `LiteRtRunner` for other model types or command protocols. |
+| `executorch` | Set `CORTEXJ_EXECUTORCH_BIN` to a compatible `llama_main` and pass the model's tokenizer in the `tokenizerPath` runtime option. |
+
+Ollama, Triton and OVMS use HTTP and require remote execution to be enabled.
+They do not upload local model weights. Use a preformatted text prompt with
+the default ONNX GenAI, LiteRT and ExecuTorch adapters. Their custom backend
+interfaces can implement model-specific chat templates. The two command-line
+runners pass the prompt as an argument, which may be visible to local process
+inspection. Use the in-process SPI for sensitive inputs.
+
+### Generation policies and telemetry
+
+The following APIs are available in source builds after 1.0.3.
+Wrap a `TextGenerationCapability` explicitly to enable policies. Use the same
+listener as the platform to receive separate `GUARDRAIL_DECISION` events.
+The optional `auditParameters` sink accepts `run::parameter` for an Experiment
+or `manifestBuilder::parameter` for a ProvenanceManifest. Use a separate
+wrapper per run and pass only non-sensitive guard names.
+
+```java
+TextGenerationCapability guarded = GuardedTextGeneration.wrap(generator)
+        .inputGuard(new TokenBudgetGuard(4096))
+        .inputGuard(new PiiRedactionGuard())
+        .outputGuard(new PiiRedactionGuard())
+        .outputGuard(JsonSchemaOutputGuard.fromSchema(
+                "{\"type\":\"object\",\"required\":[\"answer\"]}"))
+        .maxRepairRetries(1)
+        .eventListener(listener)
+        .build();
+```
+
+Guards run in order. Put schema validation after redaction. The offline schema
+subset supports nested `type`, `properties`, `required`, boolean
+`additionalProperties` and `items`. Unsupported keywords fail at configuration
+time. Regex policies only detect configured patterns. Supply a tokenizer with
+`TokenBudgetGuard.tokens(limit, counter)` for model-specific budgets.
+Input policies cover prompt, chat content and tool arguments. Tool definitions
+and metadata remain caller-controlled. With output policies, `stream` uses
+`generate` and emits one validated response, so first-token latency includes
+validation and possible retries. Input-only policies retain native streaming.
+
+The OpenTelemetry listener records GenAI duration, first-chunk latency, token
+counts and tool spans. Set opaque `experimentRunId` and `evalCaseId` on the
+generation request to correlate spans. A `tool_call` child describes a proposal.
+An explicit execution event with `toolName` and `toolCallId` produces an
+`execute_tool` child. Runtime events omit prompts, replies and tool arguments.
+Only a custom event producer supplying `prompt` or `completion` together with
+`new OtelEventListener(telemetry, true)` enables body export.
+
+### Platform track contracts
+
+[Lab and Notebook](lab/README.md) support JShell sessions, Jupyter displays
+and Maven export. [MCP and A2A](protocols/README.md) are optional Java 17
+adapters. These features are available in source builds.
+
+See the [Data contracts](data/README.md), [experiment capture and retention](docs/adr/ADR-033-provenance-v2.md)
+and [Eval CLI guide](eval/README.md). Eval is incubating. Run
+`cortexj eval suite.yaml --model <ref> [--baseline <runId>]` on JDK 17+.
+
+See [versioning](docs/adr/ADR-030-per-track-versioning.md) and the
+[graduation runbook](docs/adr/ADR-031-graduation-runbook.md). To run an
+adapter through the Data TCK, depend on the Data API test JAR and
+`cortexj-tck` in test scope. Register the fixture in
+`src/test/resources/META-INF/services/io.cortexj.data.tck.DataSourceContract$Adapter`.
+Use the CSV module's `registeredAdapters` JUnit entry point once per module.
+It discovers all fixtures on that module's test classpath. CI verifies the
+Surefire reports for every registered module.
 
 ## Status
 
@@ -284,6 +373,10 @@ and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
 - The `compat` profile enforces japicmp binary compatibility gating on the
   public API tier (`api`, `spi`, `model`, `planner`) against a released baseline
   (`-Pcompat -Dcortexj.compat.skip=false -Dcortexj.api.baseline=<version>`).
+  This check needs network access to fetch the published JARs directly from
+  CortexJ Maven, even when a local build has the same version. Run
+  `bash .github/scripts/test-compat.sh 1.0.3` to verify that removing a public
+  method in a temporary copy triggers a binary incompatibility.
 
 **Known limitations**
 

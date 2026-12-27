@@ -266,6 +266,41 @@ class LlamaServerBridgeTest {
     }
 
     @Test
+    void bridgeRejectsPrematureEof() throws Exception {
+        assertStreamFailure("");
+    }
+
+    @Test
+    void bridgeRejectsErrorFrameEvenBeforeDone() throws Exception {
+        assertStreamFailure("data: {\"error\":{\"message\":\"timeout\"}}\n\ndata: [DONE]\n\n");
+    }
+
+    private void assertStreamFailure(String ending) throws Exception {
+        server.removeContext("/v1/chat/completions");
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().close();
+            exchange.getResponseHeaders().add("Connection", "close");
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                String part = "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n";
+                out.write((part + ending).getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        try (RuntimeModel model = loadModel(providerWithStubEndpoint())) {
+            java.util.concurrent.CompletableFuture<String> terminal = new java.util.concurrent.CompletableFuture<>();
+            AtomicReference<String> text = new AtomicReference<>();
+            ((TextGenerationCapability) model).stream(GenerationRequest.prompt("hi")).subscribe(new TokenConsumer() {
+                public void onToken(io.cortexj.stream.Token token) { text.set(token.text()); }
+                public void onComplete(io.cortexj.stream.StreamCompletion completion) { terminal.complete("success"); }
+                public void onError(io.cortexj.error.CortexJException error) { terminal.complete(error.code()); }
+            });
+            assertEquals(io.cortexj.ErrorCode.INFERENCE_STREAM_FAILED, terminal.get(5, TimeUnit.SECONDS));
+            assertEquals("partial", text.get());
+        }
+    }
+
+    @Test
     void missingArtifactFailsWithActionableError() throws IOException {
         LlamaCppProvider provider = providerWithStubEndpoint();
         io.cortexj.spi.runtime.ModelRuntime runtime = provider.open(

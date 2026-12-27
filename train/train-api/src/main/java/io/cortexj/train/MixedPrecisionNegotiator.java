@@ -48,6 +48,9 @@ public final class MixedPrecisionNegotiator {
             throw new IllegalArgumentException("policy and hardwareSupported must not be null or empty");
         }
         MixedPrecisionPolicy.Precision requested = policy.requested();
+        if (requested == null) {
+            throw new IllegalArgumentException("requested precision is required");
+        }
         if (hardwareSupported.contains(requested)) {
             return new NegotiatedPrecision(requested, false,
                     "Requested precision " + requested + " natively supported");
@@ -58,6 +61,6 @@ public final class MixedPrecisionNegotiator {
         }
         throw new UnsupportedOperationException("Requested precision " + requested
                 + " is not supported by hardware (" + hardwareSupported
-                + ") and fallback is disabled in policy " + policy.id());
+                + ") and F32 fallback is unavailable or disabled. Change policy " + policy.id());
     }
 }

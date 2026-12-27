@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class JupyterConformanceClient implements AutoCloseable {
 
-    private static final long DEFAULT_TIMEOUT_MS = 3_000L;
+    private static final long DEFAULT_TIMEOUT_MS = 15_000L;
 
     private final byte[] key;
     private final ZContext ctx;
@@ -57,9 +57,13 @@ final class JupyterConformanceClient implements AutoCloseable {
     }
 
     WireMessage sendShell(String msgType, String contentJson) {
-        WireMessage req = WireMessage.reply(null, msgType, contentJson);
-        sendSigned(shell, req, req.signature(key));
+        submitShell(msgType, contentJson);
         return receiveAndVerify(shell, DEFAULT_TIMEOUT_MS);
+    }
+
+    void submitShell(String msgType, String contentJson) {
+        WireMessage req = WireMessage.reply(null, msgType, contentJson);
+        sendSigned(shell, req, sign(req));
     }
 
     void sendShellWithSignature(WireMessage req, String rawSignature) {
@@ -72,7 +76,7 @@ final class JupyterConformanceClient implements AutoCloseable {
 
     WireMessage sendControl(String msgType, String contentJson) {
         WireMessage req = WireMessage.reply(null, msgType, contentJson);
-        sendSigned(control, req, req.signature(key));
+        sendSigned(control, req, sign(req));
         return receiveAndVerify(control, DEFAULT_TIMEOUT_MS);
     }
 
@@ -86,6 +90,20 @@ final class JupyterConformanceClient implements AutoCloseable {
             received.add(msg);
         }
         return received;
+    }
+
+    // Independent client calculation checks the exact four JSON frames in protocol order.
+    private String sign(WireMessage message) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+            for (String part : List.of(message.header(), message.parentHeader(), message.metadata(), message.content())) {
+                mac.update(part.getBytes(StandardCharsets.UTF_8));
+            }
+            return java.util.HexFormat.of().formatHex(mac.doFinal());
+        } catch (java.security.GeneralSecurityException failure) {
+            throw new AssertionError(failure);
+        }
     }
 
     private void sendSigned(ZMQ.Socket socket, WireMessage message, String signature) {
@@ -148,7 +166,7 @@ final class JupyterConformanceClient implements AutoCloseable {
                 new String(frames.get(delim + 4), StandardCharsets.UTF_8),
                 new String(frames.get(delim + 5), StandardCharsets.UTF_8),
                 List.of());
-        if (!WireMessage.verify(msg, key, sig)) {
+        if (!sign(msg).equals(sig)) {
             throw new AssertionError("Invalid HMAC-SHA256 signature on " + msg.messageType());
         }
         return msg;

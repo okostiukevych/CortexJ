@@ -86,6 +86,9 @@ public final class DpoLoss {
         double chosenReward = beta * (policyChosenLogP - refChosenLogP);
         double rejectedReward = beta * (policyRejectedLogP - refRejectedLogP);
         double margin = chosenReward - rejectedReward;
+        if (!Double.isFinite(margin)) {
+            throw new IllegalArgumentException("non-finite DPO margin");
+        }
         double loss = softplus(-margin);
         double sigNegMargin = sigmoid(-margin);
         double gradChosen = -beta * sigNegMargin;

@@ -10,27 +10,29 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-tensor-cpu</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Tensor CPU</name>
   <description>Scalar reference tensor backend (ADR-025): correctness first, no native deps. Java 21.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.tensor.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.tensor.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-api</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.tensor.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
-      <artifactId>cortexj-tensor-api</artifactId>
-      <version>${project.version}</version>
-      <classifier>tests</classifier>
+      <artifactId>cortexj-tensor-tck</artifactId>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

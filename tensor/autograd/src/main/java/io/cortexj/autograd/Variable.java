@@ -99,10 +99,10 @@ public final class Variable {
     }
 
     /**
-     * Resets the accumulated gradient to zero before the next training step.
+     * Clears the accumulated gradient (trainable variables report zeros) before the next training step.
      */
-    public synchronized void zeroGrad() {
-        grad = null;
+    public void zeroGrad() {
+        clearGradient();
     }
 
     /**

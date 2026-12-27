@@ -7,8 +7,6 @@ import io.cortexj.tensor.Shape;
 import io.cortexj.tensor.Tensor;
 import io.cortexj.tensor.TensorBackend;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-
 /**
  * Scalar reference tensor backend (ADR-025): simple loops, correctness
  * first. Results own their storage; views share the parent storage and
@@ -87,9 +85,10 @@ public class CpuBackend implements TensorBackend {
     @Override
     public Tensor mean(Tensor tensor) {
         CpuTensor value = checked(tensor);
-        Tensor total = sum(value);
-        return new CpuTensor(Shape.of(1), value.dtype(),
-                new double[]{total.get(0) / value.shape().size()}, null);
+        try (Tensor total = sum(value)) {
+            return new CpuTensor(Shape.of(1), value.dtype(),
+                    new double[]{total.get(0) / value.shape().size()}, null);
+        }
     }
 
     @Override
@@ -157,8 +156,8 @@ public class CpuBackend implements TensorBackend {
     public Tensor layerNorm(Tensor tensor, double epsilon) {
         CpuTensor value = checked(tensor);
         long[] shape = value.shape().dimensions();
-        if (shape.length < 1) {
-            throw new IllegalArgumentException("layerNorm needs at least 1D");
+        if (!Double.isFinite(epsilon) || epsilon <= 0) {
+            throw new IllegalArgumentException("layerNorm needs finite positive epsilon");
         }
         long lastDimension = shape[shape.length - 1];
         double[] data = value.toArray();
@@ -248,18 +247,19 @@ public class CpuBackend implements TensorBackend {
 
     private Tensor elementwise(CpuTensor left, CpuTensor right,
                                java.util.function.DoubleBinaryOperator op) {
-        double[] a = left.toArray();
         if (right == null) {
+            double[] a = left.toArray();
             double[] result = new double[a.length];
             for (int i = 0; i < a.length; i++) {
                 result[i] = op.applyAsDouble(a[i], 0.0);
             }
             return new CpuTensor(left.shape(), left.dtype(), result, null);
         }
-        double[] b = right.toArray();
         long[] outShape = broadcastShape(left.shape(), right.shape());
         Shape shape = Shape.of(outShape);
         int totalSize = checkedIntSize(shape.size(), "elementwise");
+        double[] a = left.toArray();
+        double[] b = right.toArray();
         double[] result = new double[totalSize];
         long[] aDims = left.shape().dimensions();
         long[] bDims = right.shape().dimensions();
@@ -324,7 +324,8 @@ public class CpuBackend implements TensorBackend {
         if (value.shape().size() != shape.size()) {
             throw new IllegalArgumentException("reshape needs the same element count");
         }
-        return new CpuTensor(shape, value.dtype(), value.toArray(), null);
+        double[] storage = value.storage();
+        return new CpuTensor(shape, value.dtype(), storage, value.offset(), (int) shape.size(), storage);
     }
 
     @Override
@@ -486,11 +487,10 @@ public class CpuBackend implements TensorBackend {
 
         private final Shape shape;
         private final DType dtype;
-        private final double[] storage;
+        private volatile double[] storage;
         private final int offset;
         private final int length;
-        private final double[] sharedWith;
-        private final AtomicBoolean closed = new AtomicBoolean();
+        private final boolean view;
 
         public CpuTensor(Shape shape, DType dtype, double[] storage, double[] sharedWith) {
             this(shape, dtype, storage, 0, (int) shape.size(), sharedWith);
@@ -507,7 +507,7 @@ public class CpuBackend implements TensorBackend {
             this.storage = storage;
             this.offset = offset;
             this.length = length;
-            this.sharedWith = sharedWith;
+            this.view = sharedWith != null;
         }
 
         @Override
@@ -527,19 +527,21 @@ public class CpuBackend implements TensorBackend {
 
         @Override
         public double get(long... index) {
-            requireOpen();
-            return storage[offset + (int) shape.offsetOf(index)];
+            return storage()[offset + (int) shape.offsetOf(index)];
         }
 
         @Override
         public double[] toArray() {
-            requireOpen();
-            return java.util.Arrays.copyOfRange(storage, offset, offset + length);
+            return java.util.Arrays.copyOfRange(storage(), offset, offset + length);
         }
 
         double[] storage() {
-            requireOpen();
-            return storage;
+            double[] current = storage;
+            if (current == null) {
+                throw new CortexJException("CORTEXJ-TENSOR-0004",
+                        "tensor is closed", "Recreate the tensor.");
+            }
+            return current;
         }
 
         int offset() {
@@ -549,7 +551,7 @@ public class CpuBackend implements TensorBackend {
 
         @Override
         public boolean isView() {
-            return sharedWith != null;
+            return view;
         }
 
         @Override
@@ -573,20 +575,17 @@ public class CpuBackend implements TensorBackend {
                         + (values == null ? 0 : values.length)
                         + " does not match tensor size " + length);
             }
-            System.arraycopy(values, 0, storage, offset, length);
+            System.arraycopy(values, 0, storage(), offset, length);
         }
 
         public void requireOpen() {
-            if (closed.get()) {
-                throw new CortexJException("CORTEXJ-TENSOR-0004",
-                        "tensor is closed", "Recreate the tensor.");
-            }
+            storage();
         }
         @Override
         public void close() {
             // GC-managed storage: close releases the reference; a view's
             // close never frees the shared parent data (ADR-024)
-            closed.set(true);
+            storage = null;
         }
     }
 }

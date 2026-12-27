@@ -12,6 +12,11 @@ public interface McpTransport extends AutoCloseable {
      */
     String send(String jsonRpcRequest) throws IOException;
 
+    /** Write a notification without awaiting a JSON-RPC response. */
+    default void notifyServer(String notification) throws IOException {
+        send(notification);
+    }
+
     @Override
     void close() throws IOException;
 }

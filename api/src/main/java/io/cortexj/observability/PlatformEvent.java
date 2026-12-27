@@ -20,7 +20,8 @@ public final class PlatformEvent {
         MODEL_LOADED,
         FALLBACK_APPLIED,
         INFERENCE_FIRST_TOKEN,
-        INFERENCE_COMPLETED
+        INFERENCE_COMPLETED,
+        GUARDRAIL_DECISION
     }
 
     public enum Level { INFO, WARNING, ERROR }

@@ -9,7 +9,7 @@ import java.util.List;
  *
  * <p>Translates declarative isolation policies into least-privilege OCI/Docker
  * CLI arguments: non-root UID, dropped Linux capabilities, read-only rootfs,
- * {@code no-new-privileges}, bounded memory/CPU/PIDs, and optional
+ * {@code no-new-privileges}, bounded memory/CPU/PIDs, and mandatory
  * {@code --network=none}.</p>
  */
 public final class ContainerIsolationProfile {
@@ -19,7 +19,7 @@ public final class ContainerIsolationProfile {
         STRICT,
         /** Standard sandbox: no network, read-only rootfs, larger compute quota. */
         STANDARD,
-        /** Controlled egress: bridge network allowed (explicit opt-in), still non-root & cap-drop ALL. */
+        /** Offline worker with intermediate resource limits. */
         NETWORK_RESTRICTED
     }
 
@@ -41,12 +41,15 @@ public final class ContainerIsolationProfile {
         if (tier == null) {
             throw new IllegalArgumentException("tier must not be null");
         }
-        if (runAsUser == null || runAsUser.trim().isEmpty() || "0".equals(runAsUser.trim())
-                || "root".equalsIgnoreCase(runAsUser.trim()) || runAsUser.trim().startsWith("0:")) {
-            throw new IllegalArgumentException("ADR-028 forbids running untrusted experiments as root");
+        if (!networkDisabled || !readOnlyRootFs) {
+            throw new IllegalArgumentException("untrusted workers require offline, read-only execution");
         }
-        if (memoryLimitMb < 64 || cpuLimit <= 0.0 || pidsLimit < 16) {
-            throw new IllegalArgumentException("resource limits must be positive and bounded");
+        if (runAsUser == null || !runAsUser.matches("[1-9][0-9]{0,8}(:[1-9][0-9]{0,8})?")) {
+            throw new IllegalArgumentException("positive numeric UID and optional GID required");
+        }
+        if (memoryLimitMb < 64 || memoryLimitMb > 65536 || !Double.isFinite(cpuLimit)
+                || cpuLimit < 0.01 || cpuLimit > 64 || pidsLimit < 16 || pidsLimit > 4096) {
+            throw new IllegalArgumentException("invalid resource limits");
         }
         this.tier = tier;
         this.networkDisabled = networkDisabled;
@@ -66,7 +69,7 @@ public final class ContainerIsolationProfile {
     }
 
     public static ContainerIsolationProfile networkRestricted() {
-        return new ContainerIsolationProfile(Tier.NETWORK_RESTRICTED, false, true, "1000:1000", 4096, 2.0, 256);
+        return new ContainerIsolationProfile(Tier.NETWORK_RESTRICTED, true, true, "1000:1000", 4096, 2.0, 256);
     }
 
     public Tier tier() {
@@ -102,13 +105,15 @@ public final class ContainerIsolationProfile {
      * profile for {@code image} and {@code command}.
      */
     public List<String> toDockerArgs(String image, List<String> command) {
-        if (image == null || image.trim().isEmpty()) {
-            throw new IllegalArgumentException("container image must not be blank");
+        if (image == null || !image.matches("[a-z0-9][a-zA-Z0-9._:/@-]{0,254}")) {
+            throw new IllegalArgumentException("invalid container image");
         }
         List<String> args = new ArrayList<>();
         args.add("docker");
         args.add("run");
         args.add("--rm");
+        args.add("--pull=never");
+        args.add("--interactive");
         args.add("--cap-drop=ALL");
         args.add("--security-opt=no-new-privileges:true");
         args.add("--user=" + runAsUser);
@@ -127,5 +132,17 @@ public final class ContainerIsolationProfile {
             args.addAll(command);
         }
         return Collections.unmodifiableList(args);
+    }
+
+    public enum Worker { NOTEBOOK, TRAINING }
+
+    /** The caller selects a trusted local image. Experiment input goes through stdin only. */
+    public static Process startUntrusted(Worker worker, ContainerIsolationProfile profile, String image)
+            throws java.io.IOException {
+        if (profile == null || worker == null) {
+            throw new IllegalArgumentException("an explicit isolation profile and worker are required");
+        }
+        String command = worker == Worker.NOTEBOOK ? "notebook" : "training";
+        return new ProcessBuilder(profile.toDockerArgs(image, List.of(command))).start();
     }
 }

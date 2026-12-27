@@ -8,7 +8,8 @@ public final class GuardDecision {
     public enum Action {
         ALLOW,
         REDACT,
-        BLOCK
+        BLOCK,
+        RETRY
     }
 
     private final Action action;
@@ -29,6 +30,10 @@ public final class GuardDecision {
 
     public static GuardDecision redact(String guardName, String rewrittenText, String reason) {
         return new GuardDecision(Action.REDACT, guardName, rewrittenText, reason);
+    }
+
+    static GuardDecision retry(String guardName) {
+        return new GuardDecision(Action.RETRY, guardName, null, "");
     }
 
     public static GuardDecision block(String guardName, String reason) {

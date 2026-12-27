@@ -14,4 +14,10 @@ class DjlTrainingBackendContractTest extends TrainingBackendContract {
     protected TrainingBackend backend() {
         return backend;
     }
+
+    @org.junit.jupiter.api.Test
+    void liveCpuAdapterResume(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(backend.adapterAvailable(), "enable -Plive-engine");
+        verifyResume(dir);
+    }
 }

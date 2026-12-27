@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -25,59 +24,35 @@ public final class FilesystemCorpusDataSource implements DataSource<String> {
         this.suffix = suffix == null ? "" : suffix;
     }
 
-    @Override
-    public Dataset<String> read() throws IOException {
-        if (!Files.exists(root)) {
-            throw new IOException("Corpus path does not exist: " + root);
+    /** Caller closes the stream, including on short-circuit. At most one file is open for reading. */
+    public Stream<String> lines() throws IOException {
+        if (Files.isRegularFile(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return Files.lines(root, StandardCharsets.UTF_8);
         }
-        List<Path> files = new ArrayList<Path>();
-        if (Files.isRegularFile(root)) {
-            files.add(root);
-        } else {
-            try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(Files::isRegularFile)
-                        .filter(p -> suffix.isEmpty() || p.getFileName().toString().endsWith(suffix))
-                        .sorted()
-                        .forEach(files::add);
+        if (!Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Invalid corpus root: " + root);
+        }
+        List<Path> files;
+        try (Stream<Path> walk = Files.walk(root)) {
+            files = walk.filter(p -> Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> suffix.isEmpty() || p.getFileName().toString().endsWith(suffix))
+                    .sorted().toList();
+        }
+        return files.stream().flatMap(path -> {
+            try {
+                return Files.lines(path, StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
             }
-        }
-        List<String> lines = new ArrayList<String>();
-        for (Path f : files) {
-            lines.addAll(Files.readAllLines(f, StandardCharsets.UTF_8));
-        }
-        return DatasetTransforms.shuffle(new SimpleStringDataset(lines), 0L);
+        });
     }
 
-    private static final class SimpleStringDataset implements Dataset<String> {
-        private final List<String> lines;
-
-        SimpleStringDataset(List<String> lines) {
-            this.lines = lines;
-        }
-
-        @Override
-        public long count() {
-            return lines.size();
-        }
-
-        @Override
-        public String fingerprint() {
-            return DatasetTransforms.sample(this, lines.size(), 0L).fingerprint();
-        }
-
-        @Override
-        public List<Dataset<String>> batches(int batchSize) {
-            return DatasetTransforms.sample(this, lines.size(), 0L).batches(batchSize);
-        }
-
-        @Override
-        public Split<Dataset<String>, Dataset<String>> split(double trainFraction, long seed) {
-            return DatasetTransforms.sample(this, lines.size(), 0L).split(trainFraction, seed);
-        }
-
-        @Override
-        public java.util.Iterator<String> iterator() {
-            return lines.iterator();
+    @Override
+    public Dataset<String> read() throws IOException {
+        try (Stream<String> stream = lines()) {
+            return DatasetTransforms.snapshot(stream.toList());
+        } catch (java.io.UncheckedIOException ex) {
+            throw ex.getCause();
         }
     }
 }

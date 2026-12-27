@@ -1,5 +1,10 @@
 package io.cortexj.train.peft.alignment;
 
+import io.cortexj.train.CheckpointOptimizer;
+import io.cortexj.train.MixedPrecisionPolicy;
+import io.cortexj.train.TrainingCheckpoint;
+import io.cortexj.train.TrainingListener;
+
 import java.util.List;
 
 /**
@@ -15,7 +20,7 @@ import java.util.List;
 public final class GrpoTrainer {
 
     @FunctionalInterface
-    public interface RewardFunction {
+    public interface RewardFunction extends RewardVerifier {
         double score(String prompt, String completion);
     }
 
@@ -27,6 +32,9 @@ public final class GrpoTrainer {
 
         public Sample(String completion, double policyLogP, double oldPolicyLogP, double refPolicyLogP) {
             this.completion = completion == null ? "" : completion;
+            if (!Double.isFinite(policyLogP) || !Double.isFinite(oldPolicyLogP) || !Double.isFinite(refPolicyLogP)) {
+                throw new IllegalArgumentException("log probabilities must be finite");
+            }
             this.policyLogP = policyLogP;
             this.oldPolicyLogP = oldPolicyLogP;
             this.refPolicyLogP = refPolicyLogP;
@@ -98,7 +106,7 @@ public final class GrpoTrainer {
     }
 
     public GrpoTrainer(double clipEpsilon, double klBeta, double advantageEps) {
-        if (!Double.isFinite(clipEpsilon) || clipEpsilon <= 0.0) {
+        if (!Double.isFinite(clipEpsilon) || clipEpsilon <= 0.0 || clipEpsilon >= 1.0) {
             throw new IllegalArgumentException("clipEpsilon must be positive");
         }
         if (!Double.isFinite(klBeta) || klBeta < 0.0) {
@@ -106,7 +114,10 @@ public final class GrpoTrainer {
         }
         this.clipEpsilon = clipEpsilon;
         this.klBeta = klBeta;
-        this.advantageEps = advantageEps > 0.0 ? advantageEps : 1e-8;
+        if (!Double.isFinite(advantageEps) || advantageEps <= 0.0) {
+            throw new IllegalArgumentException("advantage epsilon must be finite and positive");
+        }
+        this.advantageEps = advantageEps;
     }
 
     /**
@@ -119,6 +130,9 @@ public final class GrpoTrainer {
         }
         double mean = 0.0;
         for (double r : rewards) {
+            if (!Double.isFinite(r)) {
+                throw new IllegalArgumentException("reward must be finite");
+            }
             mean += r;
         }
         mean /= rewards.length;
@@ -128,6 +142,9 @@ public final class GrpoTrainer {
             var += d * d;
         }
         var /= rewards.length;
+        if (!Double.isFinite(var)) {
+            throw new IllegalArgumentException("reward variance overflow");
+        }
         double std = Math.sqrt(var);
         double[] adv = new double[rewards.length];
         if (std < 1e-12) {
@@ -143,7 +160,7 @@ public final class GrpoTrainer {
      * Evaluates one GRPO group objective and analytic policy log-prob gradients
      * for {@code samples} generated from {@code prompt}.
      */
-    public GroupStepResult evaluateGroup(String prompt, List<Sample> samples, RewardFunction rewardFn) {
+    public GroupStepResult evaluateGroup(String prompt, List<Sample> samples, RewardVerifier rewardFn) {
         if (samples == null || samples.isEmpty() || rewardFn == null) {
             throw new IllegalArgumentException("samples and rewardFn must not be null or empty");
         }
@@ -171,14 +188,64 @@ public final class GrpoTrainer {
 
             // Unbiased non-negative Schulman KL estimator: exp(log_ref - log_pi) - (log_ref - log_pi) - 1
             double logRefMinusPi = s.refPolicyLogP() - s.policyLogP();
-            double kl = Math.exp(logRefMinusPi) - logRefMinusPi - 1.0;
+            double kl = Math.expm1(logRefMinusPi) - logRefMinusPi;
+            if (!Double.isFinite(ratio) || !Double.isFinite(kl)) {
+                throw new IllegalArgumentException("log probability ratio exceeds numeric range");
+            }
             totalKl += kl;
             totalLoss += (-surrogate + klBeta * kl) / g;
 
             double dSurrogateDLogP = useUnclipped ? (ratio * adv) : 0.0;
-            double dKlDLogP = -Math.exp(logRefMinusPi) + 1.0;
+            double dKlDLogP = -Math.expm1(logRefMinusPi);
             grads[i] = (-dSurrogateDLogP + klBeta * dKlDLogP) / g;
         }
+        if (!Double.isFinite(totalLoss) || !Double.isFinite(totalKl)
+                || java.util.Arrays.stream(grads).anyMatch(gd -> !Double.isFinite(gd))) {
+            throw new IllegalArgumentException("non-finite group objective");
+        }
         return new GroupStepResult(totalLoss, rewardSum / g, totalKl / g, advantages, grads);
+    }
+
+    /**
+     * Two-action reference policy with a rank-one adapter on the chosen logit.
+     * Each step enumerates the complete group. The frozen reference is uniform.
+     */
+    public TrainingCheckpoint fitPair(PreferencePair pair, RewardVerifier verifier, int steps,
+                                      CheckpointOptimizer optimizer, TrainingCheckpoint initial,
+                                      TrainingListener listener) {
+        if (steps <= 0 || initial.weights().length != 2
+                || initial.requested() != MixedPrecisionPolicy.Precision.F32) {
+            throw new IllegalArgumentException("expected positive steps and a two-factor F32 adapter");
+        }
+        double[] w = initial.weights();
+        optimizer.restore(w, initial);
+        int epoch = initial.epoch();
+        double loss = initial.lastLoss();
+        for (int i = 0; i < steps; i++) {
+            epoch = Math.incrementExact(epoch);
+            double logit = w[0] * w[1];
+            double normalizer = Math.max(0, logit) + Math.log1p(Math.exp(-Math.abs(logit)));
+            double chosen = logit - normalizer;
+            double rejected = -normalizer;
+            double ref = -Math.log(2);
+            var group = List.of(new Sample(pair.chosen(), chosen, chosen, ref),
+                    new Sample(pair.rejected(), rejected, rejected, ref));
+            double good = verifier.score(pair.prompt(), pair.chosen());
+            double bad = verifier.score(pair.prompt(), pair.rejected());
+            var result = evaluateGroup(pair.prompt(), group,
+                    (prompt, text) -> text.equals(pair.chosen()) ? good : bad);
+            double[] gradient = result.policyLogPGrads();
+            double probability = Math.exp(chosen);
+            double dLogit = gradient[0] * (1 - probability) - gradient[1] * probability;
+            w = optimizer.step(w, new double[]{dLogit * w[1], dLogit * w[0]});
+            loss = result.loss();
+            if (listener != null) {
+                listener.onMetric("grpo", "expectedReward." + epoch, probability * good + (1 - probability) * bad);
+                listener.onMetric("grpo", "kl." + epoch, result.meanKl());
+                listener.onMetric("grpo", "chosenReward." + epoch, good);
+                listener.onMetric("grpo", "rejectedReward." + epoch, bad);
+            }
+        }
+        return optimizer.snapshot(w, epoch, initial.seed(), loss, MixedPrecisionPolicy.Precision.F32);
     }
 }

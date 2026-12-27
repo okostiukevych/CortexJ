@@ -134,4 +134,37 @@ class TrainingContractsAndResumeTest {
         }
         return loss;
     }
+
+    @Test
+    void rejectsTruncatedOversizedAndNonfiniteState(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("checkpoint");
+        new TrainingCheckpoint(0, 0, 0, 0, new double[1], new double[1], new double[1]).save(file);
+        byte[] data = Files.readAllBytes(file);
+        for (int n : new int[]{0, 8, data.length - 1, data.length + 1}) {
+            Files.write(file, java.util.Arrays.copyOf(data, n));
+            assertThrows(java.io.IOException.class, () -> TrainingCheckpoint.load(file));
+        }
+        java.nio.ByteBuffer.wrap(data).putLong(37, Long.MAX_VALUE);
+        Files.write(file, data);
+        assertThrows(java.io.IOException.class, () -> TrainingCheckpoint.load(file));
+        assertThrows(IllegalArgumentException.class, () ->
+                new TrainingCheckpoint(1, 1, 42, 0, new double[]{Double.NaN}, new double[1], new double[1]));
+    }
+
+    @Test
+    void plannerTracksTensorPayloadAndChecksBudgetBeforeDispatch() {
+        var request = TrainingRequest.builder().model("m").dataset("d").strategy(TrainingStrategy.LORA).build();
+        var plan = new TrainingPlan(request, Standard.adamW(0.01), new CrossEntropy(),
+                null, null, null, null, Device.CPU);
+        var profile = new TrainingMemoryPlanner.DeviceProfile(Device.CPU, 4, 1000, 100, 2, 16, 8);
+        var estimate = TrainingMemoryPlanner.estimate(plan, profile);
+        // Explicit F32 tensor payload; object headers and allocator overhead are outside this model.
+        var arrays = List.of(new float[1000], new float[100], new float[100], new float[100], new float[2 * 16 * 8]);
+        assertEquals(arrays.stream().mapToLong(a -> (long) Float.BYTES * a.length).sum(), estimate.totalRequiredBytes());
+        assertThrows(IllegalStateException.class, () -> new TrainingJobs(List.of()).start(plan, profile));
+        assertThrows(ArithmeticException.class, () ->
+                new TrainingMemoryPlanner.MemoryPlan(Long.MAX_VALUE, 1, 1, 1, 10).fits());
+        assertEquals(1300, TrainingMemoryPlanner.estimate(TrainingStrategy.QLORA, 1000, 100, 1, 1, 1,
+                MixedPrecisionPolicy.Precision.F32, 9999).parameterBytes());
+    }
 }

@@ -16,8 +16,10 @@ import java.util.Arrays;
  */
 public final class TrainingCheckpoint {
 
-    private static final byte[] MAGIC = "CJCKPT01".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "CJTENSOR".getBytes(StandardCharsets.US_ASCII);
 
+    private static final int MAX_LENGTH = 8_000_000;
+    private final MixedPrecisionPolicy.Precision requested;
     private final int epoch;
     private final long step;
     private final long seed;
@@ -25,6 +27,7 @@ public final class TrainingCheckpoint {
     private final double[] weights;
     private final double[] optimizerM;
     private final double[] optimizerV;
+    private final byte[] binding;
 
     public TrainingCheckpoint(int epoch,
                               long step,
@@ -33,10 +36,26 @@ public final class TrainingCheckpoint {
                               double[] weights,
                               double[] optimizerM,
                               double[] optimizerV) {
+        this(epoch, step, seed, lastLoss, weights, optimizerM, optimizerV, MixedPrecisionPolicy.Precision.F32);
+    }
+
+    public TrainingCheckpoint(int epoch, long step, long seed, double lastLoss, double[] weights,
+                              double[] optimizerM, double[] optimizerV, MixedPrecisionPolicy.Precision requested) {
+        this(epoch, step, seed, lastLoss, weights, optimizerM, optimizerV, requested, new byte[32]);
+    }
+
+    private TrainingCheckpoint(int epoch, long step, long seed, double lastLoss, double[] weights,
+                               double[] optimizerM, double[] optimizerV, MixedPrecisionPolicy.Precision requested,
+                               byte[] binding) {
+        this.binding = binding.clone();
+        if (epoch < 0 || step < 0 || !Double.isFinite(lastLoss) || requested == null) {
+            throw new IllegalArgumentException("invalid checkpoint metadata");
+        }
+        this.requested = requested;
         if (weights == null || optimizerM == null || optimizerV == null) {
             throw new IllegalArgumentException("weights and optimizer states must not be null");
         }
-        if (weights.length != optimizerM.length || weights.length != optimizerV.length) {
+        if (weights.length == 0 || weights.length > MAX_LENGTH || weights.length != optimizerM.length || weights.length != optimizerV.length) {
             throw new IllegalArgumentException("weights and optimizer state lengths must match");
         }
         this.epoch = epoch;
@@ -46,6 +65,23 @@ public final class TrainingCheckpoint {
         this.weights = weights.clone();
         this.optimizerM = optimizerM.clone();
         this.optimizerV = optimizerV.clone();
+        for (int i = 0; i < weights.length; i++) {
+            if (!Double.isFinite(this.weights[i]) || !Double.isFinite(this.optimizerM[i])
+                    || !Double.isFinite(this.optimizerV[i]) || this.optimizerV[i] < 0) {
+                throw new IllegalArgumentException("invalid weights or moments");
+            }
+        }
+    }
+
+    TrainingCheckpoint bind(byte[] digest) {
+        if (digest.length != 32) {
+            throw new IllegalArgumentException("expected SHA-256 binding");
+        }
+        return new TrainingCheckpoint(epoch, step, seed, lastLoss, weights, optimizerM, optimizerV, requested, digest);
+    }
+
+    boolean matches(byte[] digest) {
+        return Arrays.equals(binding, digest);
     }
 
     public int epoch() {
@@ -76,60 +112,116 @@ public final class TrainingCheckpoint {
         return optimizerV.clone();
     }
 
+    public MixedPrecisionPolicy.Precision requested() {
+        return requested;
+    }
+
+    /** CJTENSOR v1 subset readable on Java 17. Long counters use two exact unsigned words. */
     public void save(Path file) throws IOException {
-        Path parent = file.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
+        Path target = file.toAbsolutePath();
+        Path parent = target.getParent();
+        if (parent == null) {
+            throw new IOException("missing checkpoint filename");
         }
-        try (DataOutputStream out = new DataOutputStream(
-                new BufferedOutputStream(Files.newOutputStream(file)))) {
-            out.write(MAGIC);
-            out.writeInt(epoch);
-            out.writeLong(step);
-            out.writeLong(seed);
-            out.writeDouble(lastLoss);
-            out.writeInt(weights.length);
-            for (double v : weights) {
-                out.writeDouble(v);
+        Files.createDirectories(parent);
+        Path temp = Files.createTempFile(parent, ".training-", ".tmp");
+        try {
+            try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temp)))) {
+                out.write(MAGIC);
+                out.writeInt(1);
+                out.writeInt(4);
+                write(out, "adam.m", optimizerM);
+                write(out, "adam.v", optimizerV);
+                int code = switch (requested) {
+                    case F32 -> 32;
+                    case F16 -> 16;
+                    case BF16 -> 116;
+                };
+                double[] metadata = Arrays.copyOf(new double[]{epoch, step >>> 32, step & 0xffffffffL,
+                        seed >>> 32, seed & 0xffffffffL, lastLoss, code, 32}, 40);
+                for (int i = 0; i < binding.length; i++) {
+                    metadata[8 + i] = Byte.toUnsignedInt(binding[i]);
+                }
+                write(out, "training.v1", metadata);
+                write(out, "weights", weights);
             }
-            for (double v : optimizerM) {
-                out.writeDouble(v);
-            }
-            for (double v : optimizerV) {
-                out.writeDouble(v);
-            }
+            Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 
+    private static void write(DataOutputStream out, String name, double[] data) throws IOException {
+        out.writeInt(name.length());
+        out.writeBytes(name);
+        out.writeInt(3);
+        out.writeBytes("F64");
+        out.writeInt(1);
+        out.writeLong(data.length);
+        for (double value : data) {
+            out.writeDouble(value);
+        }
+    }
+
+    private static double[] read(DataInputStream in, String name, int length) throws IOException {
+        if (in.readInt() != name.length()
+                || !Arrays.equals(in.readNBytes(name.length()), name.getBytes(StandardCharsets.US_ASCII))
+                || in.readInt() != 3 || !Arrays.equals(in.readNBytes(3), new byte[]{'F', '6', '4'})
+                || in.readInt() != 1 || in.readLong() != length) {
+            throw new IOException("invalid checkpoint tensor " + name);
+        }
+        double[] values = new double[length];
+        for (int i = 0; i < length; i++) {
+            values[i] = in.readDouble();
+        }
+        return values;
+    }
+
+    private static long word(double value) throws IOException {
+        if (!(value >= 0 && value <= 0xffffffffL && value == Math.rint(value))) {
+            throw new IOException("invalid checkpoint counter");
+        }
+        return (long) value;
+    }
+
     public static TrainingCheckpoint load(Path file) throws IOException {
-        try (DataInputStream in = new DataInputStream(
-                new BufferedInputStream(Files.newInputStream(file)))) {
-            byte[] magic = new byte[MAGIC.length];
-            in.readFully(magic);
-            if (!Arrays.equals(MAGIC, magic)) {
-                throw new IOException("Invalid training checkpoint magic header");
+        // Header, four rank-one F64 descriptors (23 + name length), eight counters and 32 digest bytes.
+        long fixed = 16 + 4 * 23 + "adam.m".length() + "adam.v".length()
+                + "training.v1".length() + "weights".length() + 40 * Double.BYTES;
+        try (var channel = Files.newByteChannel(file);
+             var in = new DataInputStream(new BufferedInputStream(java.nio.channels.Channels.newInputStream(channel)))) {
+            long payload = channel.size() - fixed;
+            if (payload <= 0 || payload % 24 != 0 || payload / 24 > MAX_LENGTH
+                    || !Arrays.equals(in.readNBytes(8), MAGIC) || in.readInt() != 1 || in.readInt() != 4) {
+                throw new IOException("invalid CJTENSOR training checkpoint");
             }
-            int epoch = in.readInt();
-            long step = in.readLong();
-            long seed = in.readLong();
-            double lastLoss = in.readDouble();
-            int len = in.readInt();
-            if (len < 0 || len > 50_000_000) {
-                throw new IOException("Invalid checkpoint weight length: " + len);
+            int length = (int) (payload / 24);
+            double[] m = read(in, "adam.m", length);
+            double[] v = read(in, "adam.v", length);
+            double[] meta = read(in, "training.v1", 40);
+            byte[] digest = new byte[32];
+            for (int i = 0; i < digest.length; i++) {
+                long value = word(meta[8 + i]);
+                if (value > 255) {
+                    throw new IOException("invalid checkpoint binding");
+                }
+                digest[i] = (byte) value;
             }
-            double[] w = new double[len];
-            double[] m = new double[len];
-            double[] v = new double[len];
-            for (int i = 0; i < len; i++) {
-                w[i] = in.readDouble();
+            double[] w = read(in, "weights", length);
+            if (in.read() != -1 || meta[7] != 32) {
+                throw new IOException("unexpected data or unsupported effective precision");
             }
-            for (int i = 0; i < len; i++) {
-                m[i] = in.readDouble();
-            }
-            for (int i = 0; i < len; i++) {
-                v[i] = in.readDouble();
-            }
-            return new TrainingCheckpoint(epoch, step, seed, lastLoss, w, m, v);
+            var precision = switch (Math.toIntExact(word(meta[6]))) {
+                case 32 -> MixedPrecisionPolicy.Precision.F32;
+                case 16 -> MixedPrecisionPolicy.Precision.F16;
+                case 116 -> MixedPrecisionPolicy.Precision.BF16;
+                default -> throw new IOException("unknown requested precision");
+            };
+            return new TrainingCheckpoint(Math.toIntExact(word(meta[0])), word(meta[1]) << 32 | word(meta[2]),
+                    word(meta[3]) << 32 | word(meta[4]), meta[5], w, m, v, precision, digest);
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            throw new IOException("invalid training checkpoint", invalid);
         }
     }
 }

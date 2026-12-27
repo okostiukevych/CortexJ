@@ -6,13 +6,16 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Versioned binary {@code state_dict} serializer/deserializer for CortexJ
@@ -32,7 +35,6 @@ import java.util.Map;
  *     dims     : int64[rank]
  *     values   : float64[product(dims)] (IEEE-754 big-endian)
  * </pre>
- * </p>
  */
 public final class StateDictCodec {
 
@@ -41,7 +43,7 @@ public final class StateDictCodec {
     private static final int MAX_ENTRIES = 100_000;
     private static final int MAX_NAME_BYTES = 16_384;
     private static final int MAX_RANK = 32;
-    private static final long MAX_ELEMENTS_PER_TENSOR = 100_000_000L;
+    private static final long MAX_ELEMENTS = 100_000_000L;
 
     private StateDictCodec() {
     }
@@ -128,10 +130,39 @@ public final class StateDictCodec {
         if (entries == null || path == null) {
             throw new IllegalArgumentException("entries and path must not be null");
         }
-        Path parent = path.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
+        if (entries.size() > MAX_ENTRIES) {
+            throw new IOException("Too many state_dict entries");
         }
+        Map<String, Entry> sorted = new TreeMap<>();
+        long remaining = MAX_ELEMENTS;
+        for (Map.Entry<String, Entry> item : entries.entrySet()) {
+            Entry entry = item.getValue();
+            if (entry == null || !entry.name.equals(item.getKey()) || sorted.put(entry.name, entry) != null) {
+                throw new IOException("Invalid or duplicate state_dict key");
+            }
+            remaining -= entry.values.length;
+            if (remaining < 0 || entry.shape.rank() > MAX_RANK || entry.name.length() > MAX_NAME_BYTES
+                    || !StandardCharsets.UTF_8.newEncoder().canEncode(entry.name)
+                    || entry.name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
+                throw new IOException("Invalid state_dict entry size, rank or name");
+            }
+        }
+        Path target = path.toAbsolutePath();
+        Path parent = target.getParent();
+        if (parent == null) {
+            throw new IOException("Missing state_dict filename");
+        }
+        Files.createDirectories(parent);
+        Path temporary = Files.createTempFile(parent, ".cjtensor-", ".tmp");
+        try {
+            writeEntries(sorted, temporary);
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static void writeEntries(Map<String, Entry> entries, Path path) throws IOException {
         try (DataOutputStream out = new DataOutputStream(
                 new BufferedOutputStream(Files.newOutputStream(path)))) {
             out.write(MAGIC);
@@ -164,8 +195,11 @@ public final class StateDictCodec {
         if (path == null) {
             throw new IllegalArgumentException("path must not be null");
         }
-        try (DataInputStream in = new DataInputStream(
-                new BufferedInputStream(Files.newInputStream(path)))) {
+        try (var channel = Files.newByteChannel(path);
+             DataInputStream in = new DataInputStream(
+                     new BufferedInputStream(java.nio.channels.Channels.newInputStream(channel)))) {
+            long remainingBytes = channel.size() - MAGIC.length - 2L * Integer.BYTES;
+            long remainingElements = MAX_ELEMENTS;
             byte[] magic = new byte[MAGIC.length];
             in.readFully(magic);
             if (!Arrays.equals(MAGIC, magic)) {
@@ -183,6 +217,9 @@ public final class StateDictCodec {
             for (int i = 0; i < count; i++) {
                 String name = readBoundedString(in, MAX_NAME_BYTES, "name");
                 String dtypeName = readBoundedString(in, 64, "dtype");
+                if (out.containsKey(name)) {
+                    throw new IOException("Duplicate state_dict entry");
+                }
                 DType dtype;
                 try {
                     dtype = DType.valueOf(dtypeName);
@@ -199,16 +236,25 @@ public final class StateDictCodec {
                 }
                 Shape shape = Shape.of(dims);
                 long size = shape.size();
-                if (size > MAX_ELEMENTS_PER_TENSOR) {
-                    throw new IOException("Tensor size exceeds safety limit: " + size);
+                remainingBytes -= 3L * Integer.BYTES + name.getBytes(StandardCharsets.UTF_8).length
+                        + dtypeName.length() + (long) rank * Long.BYTES;
+                if (size > remainingElements || size > remainingBytes / Double.BYTES) {
+                    throw new IOException("Truncated or oversized tensor: " + size);
                 }
+                remainingElements -= size;
+                remainingBytes -= size * Double.BYTES;
                 double[] values = new double[(int) size];
                 for (int v = 0; v < values.length; v++) {
                     values[v] = in.readDouble();
                 }
                 out.put(name, new Entry(name, dtype, shape, values));
             }
+            if (in.read() != -1) {
+                throw new IOException("Trailing data in state_dict file");
+            }
             return Collections.unmodifiableMap(out);
+        } catch (ArithmeticException | IllegalArgumentException invalid) {
+            throw new IOException("Invalid state_dict shape", invalid);
         } catch (EOFException eof) {
             throw new IOException("Truncated state_dict file", eof);
         }
@@ -223,8 +269,19 @@ public final class StateDictCodec {
         }
         Map<String, Entry> entries = loadEntries(path);
         Map<String, Tensor> tensors = new LinkedHashMap<>();
-        for (Entry entry : entries.values()) {
-            tensors.put(entry.name(), backend.create(entry.values(), entry.shape(), entry.dtype(), Device.CPU));
+        try {
+            for (Entry entry : entries.values()) {
+                tensors.put(entry.name(), backend.create(entry.values(), entry.shape(), entry.dtype(), Device.CPU));
+            }
+        } catch (RuntimeException | Error failure) {
+            for (Tensor tensor : tensors.values()) {
+                try {
+                    tensor.close();
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
         }
         return Collections.unmodifiableMap(tensors);
     }
@@ -248,6 +305,6 @@ public final class StateDictCodec {
         }
         byte[] buf = new byte[len];
         in.readFully(buf);
-        return new String(buf, StandardCharsets.UTF_8);
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(buf)).toString();
     }
 }

@@ -42,7 +42,7 @@ class ExperimentTrainingListenerTest {
                     return new TrainingResult("job-9",
                             ModelIdentity.of("m", "r"), "/tmp/a.safetensors",
                             Map.of("final.loss", 0.5),
-                            new TrainingResult.ProvenanceHolder("d", null, "synthetic",
+                            new TrainingResult.ProvenanceHolder("d", java.util.List.of(1L), "synthetic",
                                     "cpu", Map.of()));
                 }
             };
@@ -59,6 +59,10 @@ class ExperimentTrainingListenerTest {
             // metrics are persisted on close; the reread carries them
             record = store.get(id);
             assertEquals("0.5", record.metrics().get("final.loss"));
+            assertEquals("2", record.parameters().get("training.schema"));
+            assertEquals("r", record.parameters().get("training.revision"));
+            assertEquals("F32", record.parameters().get("precision"));
+            assertEquals("1", record.parameters().get("seed.training.0"));
             assertEquals("/tmp/a.safetensors", record.metrics().get("artifact"));
         } finally {
             deleteRecursively(root);

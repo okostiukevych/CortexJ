@@ -22,6 +22,10 @@ public final class TrainingMemoryPlanner {
                           long optimizerStateBytes,
                           long activationBytes,
                           long availableBytes) {
+            if (parameterBytes < 0 || gradientBytes < 0 || optimizerStateBytes < 0
+                    || activationBytes < 0 || availableBytes <= 0) {
+                throw new IllegalArgumentException("invalid training memory budget");
+            }
             this.parameterBytes = parameterBytes;
             this.gradientBytes = gradientBytes;
             this.optimizerStateBytes = optimizerStateBytes;
@@ -46,7 +50,8 @@ public final class TrainingMemoryPlanner {
         }
 
         public long totalRequiredBytes() {
-            return parameterBytes + gradientBytes + optimizerStateBytes + activationBytes;
+            return Math.addExact(Math.addExact(parameterBytes, gradientBytes),
+                    Math.addExact(optimizerStateBytes, activationBytes));
         }
 
         public long availableBytes() {
@@ -60,9 +65,31 @@ public final class TrainingMemoryPlanner {
         public void requireFits() {
             if (!fits()) {
                 throw new IllegalStateException("Training memory estimate (" + totalRequiredBytes()
-                        + " bytes) exceeds available budget (" + availableBytes + " bytes)");
+                        + " bytes) exceeds available budget (" + availableBytes
+                        + " bytes). Reduce batch, sequence length or trainable parameters.");
             }
         }
+    }
+
+    public record DeviceProfile(Device device, long availableBytes, long totalParameters,
+                                long trainableParameters, int batch, int sequence, int hidden) {
+        public DeviceProfile {
+            if (device == null || device == Device.AUTO) {
+                throw new IllegalArgumentException("select a concrete device for the memory budget");
+            }
+        }
+    }
+
+    public static MemoryPlan estimate(TrainingPlan plan, DeviceProfile profile) {
+        TrainingContracts.validatePlan(plan);
+        Device requested = TrainingContracts.device(plan);
+        if (requested != Device.AUTO && requested != profile.device()) {
+            throw new UnsupportedOperationException("Requested " + requested + " on " + profile.device()
+                    + ". Select AUTO or provide a matching device.");
+        }
+        var precision = TrainingContracts.precision(plan).effective();
+        return estimate(plan.request().strategy(), profile.totalParameters(), profile.trainableParameters(),
+                profile.batch(), profile.sequence(), profile.hidden(), precision, profile.availableBytes());
     }
 
     /**
@@ -95,11 +122,9 @@ public final class TrainingMemoryPlanner {
             throw new IllegalArgumentException("dimensions and availableBytes must be positive");
         }
         long bytesPerParam = (precision == MixedPrecisionPolicy.Precision.F32) ? 4L : 2L;
-        if (strategy == TrainingStrategy.QLORA) {
-            bytesPerParam = 1L; // 4-bit base + quantization overhead
-        }
-        long paramBytes = Math.multiplyExact(totalParams, bytesPerParam);
-        // Gradients and AdamW moments (m + v) are stored in FP32 for trainable params
+        long frozenBytes = Math.multiplyExact(totalParams - trainableParams,
+                strategy == TrainingStrategy.QLORA ? 1L : bytesPerParam);
+        long paramBytes = Math.addExact(frozenBytes, Math.multiplyExact(trainableParams, bytesPerParam));
         long gradBytes = Math.multiplyExact(trainableParams, 4L);
         long optBytes = Math.multiplyExact(trainableParams, 8L);
         long actElements = Math.multiplyExact(Math.multiplyExact((long) batchSize, sequenceLength), hiddenSize);

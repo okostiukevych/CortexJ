@@ -1,6 +1,8 @@
 package io.cortexj.autograd;
 
 import io.cortexj.tensor.Shape;
+import io.cortexj.tensor.TensorBackend;
+import io.cortexj.tensor.vector.VectorBackend;
 import io.cortexj.tensor.cpu.CpuBackend;
 import org.junit.jupiter.api.Test;
 
@@ -13,12 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Full autograd gradient verification suite for all nn ops using central
  * finite differences (DoD §156.7, #213).
  *
- * <p><b>Tolerance policy (F32):</b> central difference step {@code h = 1e-4},
+ * <p><b>Tolerance policy (F32):</b> central difference step {@code h = 1e-3},
  * absolute tolerance {@code 1e-3}, relative tolerance {@code 1e-2}.</p>
  */
 class AutogradNnOpsGradientSuiteTest {
 
-    private static final double EPS = 1e-4;
+    private static final double EPS = 1e-3;
     private static final double ABS_TOL = 1e-3;
     private static final double REL_TOL = 1e-2;
     private static final double[] WEIGHTS_6 = {0.7, -0.4, 1.1, -0.9, 0.3, 0.5};
@@ -75,7 +77,13 @@ class AutogradNnOpsGradientSuiteTest {
     }
 
     private static void verifyGrad(String opName, double[] values, Shape shape, LossFn fn) {
-        Autograd ag = new Autograd(new CpuBackend());
+        for (TensorBackend backend : new TensorBackend[]{new CpuBackend(), new VectorBackend()}) {
+            check(backend, backend.id() + "/" + opName, values, shape, fn);
+        }
+    }
+
+    private static void check(TensorBackend backend, String opName, double[] values, Shape shape, LossFn fn) {
+        Autograd ag = new Autograd(backend);
         Variable x = ag.variable(values.clone(), shape);
         Variable loss = fn.apply(ag, x);
         ag.backward(loss);
@@ -83,7 +91,7 @@ class AutogradNnOpsGradientSuiteTest {
         assertNotNull(analytic, opName + " produced null gradient");
 
         Function<double[], Double> eval = candidate -> {
-            Autograd evalAg = new Autograd(new CpuBackend());
+            Autograd evalAg = new Autograd(backend);
             return evalAg.noGrad(() -> {
                 Variable vx = evalAg.constant(candidate, shape);
                 return fn.apply(evalAg, vx).data().get(0);

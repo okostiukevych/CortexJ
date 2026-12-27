@@ -1,50 +1,62 @@
 package io.cortexj.data.tribuo;
 
-import io.cortexj.data.ColType;
-import io.cortexj.data.Column;
-import io.cortexj.data.DataSource;
 import io.cortexj.data.Frame;
-import io.cortexj.data.FrameDataset;
-import io.cortexj.data.Schema;
-import io.cortexj.data.SimpleColumn;
-import io.cortexj.data.SimpleFrame;
-import io.cortexj.data.tck.DataSourceContract;
 import org.tribuo.MutableDataset;
 import org.tribuo.test.MockDataSource;
 import org.tribuo.test.MockOutput;
+import org.tribuo.impl.ArrayExample;
+import io.cortexj.data.tck.DataSourceContract;
+import io.cortexj.tck.TrackContractRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.List;
 
-class TribuoDataSourceContractTest extends DataSourceContract {
+public class TribuoDataSourceContractTest implements DataSourceContract.Adapter {
 
-    private final MutableDataset<MockOutput> dataset = new MutableDataset<>(new MockDataSource(4));
-
-    @Override
-    protected DataSource<List<String>> sampleSource() {
-        return () -> new FrameDataset(TribuoFrame.read(dataset));
+    @Test
+    void registeredAdapters(@TempDir Path root) throws Exception {
+        TrackContractRunner.verifyAll(DataSourceContract.Adapter.class,
+                adapter -> DataSourceContract.verify(adapter, Files.createTempDirectory(root, "fixture")));
     }
 
-    @Override
-    protected Frame sampleFrame() {
-        return TribuoFrame.read(dataset);
-    }
+    private final java.util.Map<Path, MutableDataset<MockOutput>> datasets = new java.util.HashMap<>();
 
-    @Override
-    protected Frame emptyFrame() {
-        Schema s = new Schema(Collections.singletonList("output"), Collections.singletonList(ColType.STRING));
-        return new SimpleFrame(s, Collections.<Column<?>>singletonList(
-                new SimpleColumn<String>("output", String.class, Collections.<String>emptyList())));
-    }
+    public String id(int value) { return Double.toString(value); }
 
-    @Override
-    protected Frame readMissingPath(Path missingPath) throws IOException {
-        if (!Files.exists(missingPath)) {
-            throw new IOException("Missing path: " + missingPath);
+    public void write(Path path, List<List<String>> rows) {
+        var source = new MockDataSource(1);
+        MutableDataset<MockOutput> dataset = new MutableDataset<>(source.getProvenance(), source.getOutputFactory());
+        for (var row : rows) {
+            dataset.add(new ArrayExample<>(new MockOutput(row.get(1)), new String[]{"id"},
+                    new double[]{Double.parseDouble(row.get(0))}));
         }
-        return sampleFrame();
+        datasets.put(path, dataset);
+    }
+
+    public Frame read(Path path) throws IOException {
+        try {
+            return TribuoFrame.read(datasets.get(path), "text");
+        } catch (IllegalArgumentException ex) {
+            throw new IOException(ex);
+        }
+    }
+
+    /** Tribuo has mandatory labels. Missing data is represented by an absent sparse feature. */
+    @Override
+    public void verifyMissing(Path path) {
+        var source = new MockDataSource(1);
+        MutableDataset<MockOutput> dataset = new MutableDataset<>(source.getProvenance(), source.getOutputFactory());
+        dataset.add(new ArrayExample<>(new MockOutput("zero"), new String[]{"x"}, new double[]{0}));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                dataset.add(new ArrayExample<>(new MockOutput("nan"), new String[]{"y"}, new double[]{Double.NaN})));
+        dataset.add(new ArrayExample<>(new MockOutput("valid"), new String[]{"y"}, new double[]{1}));
+        Frame frame = TribuoFrame.read(dataset);
+        org.junit.jupiter.api.Assertions.assertNull(frame.column("x").get(1));
+        org.junit.jupiter.api.Assertions.assertEquals(0d, frame.column("x").get(0));
+        org.junit.jupiter.api.Assertions.assertEquals(1d, frame.column("y").get(1));
     }
 }

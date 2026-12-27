@@ -16,43 +16,59 @@ Every track promotion issue (`Data-3`, `Experiments-4`, `Lab-6`, `Tensor/Autogra
 `Train/PEFT`, `Research`) MUST close all eight gates before removing the
 `incubating` label:
 
-1. No `experimental.*` packages remain in the track's public contracts
-   (promoted or moved; recorded in the API stability documentation).
+1. Public track contracts contain no `experimental.*` packages (promoted or
+   moved; recorded in the API-stability doc).
 2. A TCK contract exists for every public SPI of the track and runs against all
    registered providers in CI.
-3. The track publishes its own semver `1.0.0` (stops inheriting the reactor root
-   version; `bom/pom.xml` per-track property updated per ADR-030).
-4. Binary compatibility is enforced per track (`-Pcompat` / `japicmp` baseline):
-   any breaking change fails CI without a major bump.
+3. The track publishes its own semver `1.0.0` (does not inherit the reactor
+   root version).
+4. japicmp `-Pcompat` runs for the track with baseline `1.0.0`; binary-breaking
+   changes fail CI without a major bump.
 5. A smoke/demo is green in CI for the track.
-6. All documentation and site labels are updated (track page, maturity table,
-   API stability, `README.md`, landing page).
-7. A promotion ADR is published: what is frozen, what remains follow-up — with
-   explicit GitHub issue numbers.
-8. A scope-gate report confirms no claim exceeds what tests prove.
+6. Documentation updated: track docs page, platform maturity table,
+   API-stability tiers, README, landing-page labels.
+7. A promotion ADR is published (what is frozen, what remains follow-up with
+   issue numbers).
+8. Scope-gate report per spec §159: claimed exit criteria met; no claim
+   exceeds what tests prove (honesty policy of §156/§160).
 
 ## Promotion Release Sequence
 
-1. **Verify all track issues & TCK green:** confirm every child issue of the track
-   is closed and `ArchitectureGuardTest` (ADR-016) passes.
-2. **Version bump:** set the track's modules to `1.0.0` and update
-   `cortexj.<track>.version` in `bom/pom.xml`.
-3. **Publish `<track>-1.0.0`:** tag `<track>-1.0.0`, deploy artifacts to
-   `okostiukevych/CortexJ-maven` (and Central Portal once #240 is active), verify
-   HTTP 200 on the published JARs.
-4. **Activate `japicmp` baseline:** set `cortexj.<track>.baseline=1.0.0` and
-   `cortexj.compat.<track>.skip=false` in `.github/workflows/ci.yml`.
-5. **Update docs & site:** update `README.md` and `CortexJ-site` maturity tables,
-   track docs, and landing badges; verify `mkdocs build --strict`.
-6. **Publish Promotion ADR:** record frozen contracts and follow-up issue numbers.
+The track owner prepares the evidence and the release maintainer approves and
+runs the release. Work on one track at a time. Keep maturity labels unchanged
+until the tag and published artifacts have been verified.
+
+1. Check the track DoD, all SPI contracts, the demo, scope report and
+   `ArchitectureGuardTest`. Freeze public APIs. Resolve or explicitly defer
+   remaining work in the promotion issue.
+2. Bump the track's POMs, parent property and BOM property together (ADR-030).
+   Use a fresh release number if historical shared coordinates already occupy
+   `1.0.0`. Keep other tracks unchanged.
+3. Prepare the matching japicmp baseline in the promotion PR. Run
+   `bash .github/scripts/test-track-compat.sh` after the compat build to prove
+   that a method removal fails. Do not enable a URL before its JAR exists.
+4. Tag `<track>-<version>`, publish the track artifacts and BOM and verify each
+   published JAR in CortexJ-maven. Enable protection in the root POM by setting
+   `cortexj.<track>.baseline` to that version and
+   `cortexj.compat.<track>.skip` to `false`. The JDK 25 compat job selects
+   every track module. Re-run CI against the published baseline. Each other
+   incubating track stays at `none` and `true`.
+5. Update track docs, README, API stability tiers, site maturity table and
+   landing page. Build the site with `mkdocs build --strict`.
+6. Publish the promotion ADR with frozen surfaces, evidence and numbered
+   follow-ups. Record the audit below in the umbrella and promotion issues.
 
 ## Post-Graduation Grep Audit
 
-Run across both `CortexJ` and `CortexJ-site` (excluding historical ADRs/changelogs):
+From the directory containing both checkouts, inspect matches and nearby lines
+for the graduated track, including table rows, badges and alternative names.
 
 ```bash
-grep -rn -i 'incubating' README.md site-docs/docs/ index.html
+for repo in CortexJ CortexJ-site; do
+  git -C "$repo" grep -in -C 2 -E 'incubating|0[.]x' -- . \
+    ':!docs/adr/**' ':!**/CHANGELOG*' ':!CHANGELOG*' ':!**/releases/**' ':!**/history/**'
+done
 ```
 
-**Expected clean state:** zero references labelling the graduated `<track>` as
-`incubating` or `0.x`. Historical ADRs and release notes remain untouched.
+Expect zero current references labelling the promoted track incubating or 0.x.
+Keep historical notes and the labels of other incubating tracks intact.
