@@ -51,6 +51,24 @@
     </suppress>
 
     <!--
+      FALSE POSITIVE (verified 2026-12-27, #287). The io.cortexj HTTP
+      adapter talks to a separately hosted service via HttpURLConnection.
+      Its POM and JAR contain neither Intel's OpenVINO Toolkit (CVE-2023-28405,
+      CVE-2021-26251, CVE-2023-25080) nor tinylcy's Vino daemon
+      (CVE-2019-17414). Dependency-Check inferred intel:openvino and
+      vino_project:vino from the artifact name and CortexJ version.
+      Recheck dependencies and packaged classes by 2027-03-26.
+    -->
+    <suppress until="2027-03-26Z">
+        <notes>Product name collision on the CortexJ OpenVINO HTTP client. External servers require independent assessment.</notes>
+        <packageUrl regex="true">^pkg:maven/io\.cortexj/cortexj-runtime-openvino@[^/?#]+$</packageUrl>
+        <cve>CVE-2023-28405</cve>
+        <cve>CVE-2019-17414</cve>
+        <cve>CVE-2021-26251</cve>
+        <cve>CVE-2023-25080</cve>
+    </suppress>
+
+    <!--
       ACCEPTED RISK (reviewed 2026-10-25): CVE-2026-0994 (protobuf-java
       3.25.6, CVSS 7.5) arrives through tribuo-core 4.3.2 (the latest
       release), which is the last generator of the protobuf 3.x line; upstream
