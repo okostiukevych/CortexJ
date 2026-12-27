@@ -22,9 +22,9 @@ public final class AutogradPolicies {
      * recomputed subgraph's backward runs with the upstream gradient,
      * and the recomputed intermediates are released.
      *
-     * <p>Use {@link #checkpoint(Autograd, List, Supplier)} whenever
-     * upstream non-leaf variables feed into {@code body}, so backprop
-     * traverses producers upstream of the checkpoint.</p>
+     * <p>Autograd observes external inputs of its operations during forward.
+     * Use {@link #checkpoint(Autograd, List, Supplier)} to declare additional
+     * variables accessed directly by the body.</p>
      */
     public static Variable checkpoint(Autograd autograd, Supplier<Variable> body) {
         return checkpoint(autograd, List.of(), body);
@@ -39,8 +39,8 @@ public final class AutogradPolicies {
         if (!autograd.isRecording()) {
             return autograd.noGrad(body);
         }
-        List<Variable> boundaryInputs = inputs == null ? List.of() : new ArrayList<>(inputs);
-        Variable output = autograd.noGrad(body);
+        List<Variable> boundaryInputs = inputs == null ? new ArrayList<>() : new ArrayList<>(inputs);
+        Variable output = autograd.checkpointForward(boundaryInputs, body);
         boolean requiresGrad = boundaryInputs.isEmpty()
                 || boundaryInputs.stream().anyMatch(Variable::requiresGradient);
         Variable tracked = new Variable(output.data(), requiresGrad);

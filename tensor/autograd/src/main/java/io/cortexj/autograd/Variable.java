@@ -106,7 +106,8 @@ public final class Variable {
     }
 
     /**
-     * A detached copy: same data, no gradient tracking.
+     * A new variable borrowing the identical tensor handle without gradient tracking.
+     * Writes and close affect both variables. Use a tensor view for a separate lifetime.
      */
     public Variable detach() {
         return new Variable(data, false);

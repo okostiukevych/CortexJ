@@ -9,6 +9,7 @@ import io.cortexj.tensor.TensorBackend;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -24,6 +25,7 @@ public final class Autograd {
 
     private final TensorBackend backend;
     private final List<TapeNode> tape = Collections.synchronizedList(new ArrayList<TapeNode>());
+    private final ThreadLocal<CheckpointInputs> checkpointInputs = new ThreadLocal<>();
     private final ThreadLocal<Boolean> recording = ThreadLocal.withInitial(() -> Boolean.TRUE);
 
     public Autograd(TensorBackend backend) {
@@ -292,7 +294,14 @@ public final class Autograd {
      * backward rule; the tape handles accumulation (ADR-026).
      */
     public Variable record(Variable output, List<Variable> inputs, TapeNode.Backward backward) {
-        if (!output.requiresGradient() || !isRecording()) {
+        if (!isRecording()) {
+            CheckpointInputs capture = checkpointInputs.get();
+            if (capture != null) {
+                capture.observe(output, inputs);
+            }
+            return output;
+        }
+        if (!output.requiresGradient()) {
             return output;
         }
         tape.add(new TapeNode(output, inputs, backward));
@@ -303,7 +312,9 @@ public final class Autograd {
      * Backward from a scalar loss: seeds ones, walks only the nodes that
      * contribute to this loss (reverse topological order) and accumulates
      * into leaf variables. A second backward on the same tape replays
-     * only its own subgraph (ADR-026).
+     * only its own subgraph (ADR-026). A scalar leaf accumulates one per call.
+     * A changed input or output invalidates the reachable graph before any
+     * gradients are reset or accumulated. Do not mutate data in hooks.
      */
     public void backward(Variable loss) {
         if (loss.shape().size() != 1) {
@@ -321,13 +332,18 @@ public final class Autograd {
         List<TapeNode> postOrder = new ArrayList<TapeNode>();
         Set<Variable> visited = Collections.newSetFromMap(new IdentityHashMap<Variable, Boolean>());
         buildTopo(loss, producers, visited, postOrder);
+        if (postOrder.isEmpty()) {
+            loss.accumulateGradient(new double[]{1.0});
+            return;
+        }
         Collections.reverse(postOrder);
+        for (TapeNode node : postOrder) {
+            node.validateForward();
+        }
         for (TapeNode node : postOrder) {
             node.output().clearGradient();
         }
-        double[] ones = new double[1];
-        ones[0] = 1.0;
-        loss.seedGradient(ones);
+        loss.seedGradient(new double[]{1.0});
         for (TapeNode node : postOrder) {
             node.applyBackward(node.output().gradInternal());
         }
@@ -346,6 +362,36 @@ public final class Autograd {
                 buildTopo(input, producers, visited, postOrder);
             }
             postOrder.add(node);
+        }
+    }
+
+    // Observe the no-grad forward pass without retaining the intermediate
+    // tensors on the checkpoint node. Only external variables cross the boundary.
+    private static final class CheckpointInputs {
+        final Set<Variable> produced = Collections.newSetFromMap(new IdentityHashMap<>());
+        // Keep first-use order when traversing producers on a shared tape.
+        final Set<Variable> external = new LinkedHashSet<>();
+
+        void observe(Variable output, List<Variable> inputs) {
+            for (Variable input : inputs) {
+                if (!produced.contains(input)) {
+                    external.add(input);
+                }
+            }
+            produced.add(output);
+        }
+    }
+
+    Variable checkpointForward(List<Variable> boundary, Supplier<Variable> body) {
+        CheckpointInputs capture = new CheckpointInputs();
+        checkpointInputs.set(capture);
+        try {
+            Variable output = noGrad(body);
+            capture.external.removeAll(boundary);
+            boundary.addAll(capture.external);
+            return output;
+        } finally {
+            checkpointInputs.remove();
         }
     }
 

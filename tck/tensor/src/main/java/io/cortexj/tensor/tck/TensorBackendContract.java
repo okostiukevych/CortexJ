@@ -80,6 +80,30 @@ public abstract class TensorBackendContract extends TensorProperties {
     }
 
     @Test
+    void sameDeviceTransfersHaveIndependentLifetimes() {
+        var engine = backend();
+        try (var x = engine.create(new double[]{1, 2}, Shape.of(2, 1), DType.F32, Device.CPU);
+             var slice = engine.slice(x, 1, 2)) {
+            for (Device target : new Device[]{Device.CPU, Device.AUTO}) {
+                try (var alias = slice.to(target)) {
+                    assertTrue(alias.isView());
+                    alias.setAll(new double[]{7});
+                    assertEquals(7, x.get(1, 0));
+                    double[] values = alias.toArray();
+                    values[0] = 9;
+                    assertEquals(7, alias.get(0, 0));
+                }
+                assertEquals(7, slice.get(0, 0));
+            }
+            try (var survivor = slice.to(Device.CPU)) {
+                slice.close();
+                x.close();
+                assertEquals(7, survivor.get(0, 0));
+            }
+        }
+    }
+
+    @Test
     void sliceViewOwnershipContract() {
         try (Tensor parent = backend().create(new double[]{1, 2, 3, 4, 5, 6}, Shape.of(3, 2), DType.F32, Device.CPU)) {
             Tensor view = backend().slice(parent, 1, 3);

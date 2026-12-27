@@ -27,6 +27,26 @@ differential suite passes against a trusted reference.
  against finite-difference references within declared tolerance per
  op (trusted reference first).
 
+## Backward and mutation checks (#217)
+
+A scalar leaf participates in ordinary gradient accumulation and hook
+notification. A computed scalar starts each replay with a fresh seed of
+one. Only its reachable intermediate gradients are reset.
+
+Tape nodes save the inputs and output with the revision or value snapshot
+defined in [ADR-024](ADR-024-tensor-memory-ownership.md). Before writing
+gradients, validate every reachable node. A mismatch raises
+`CORTEXJ-TENSOR-0006`. This check also covers constants and weights loaded
+through views. Unrelated graphs can still be replayed.
+
+Checkpointing records external inputs seen by Autograd during the initial
+no-grad pass and merges them with explicit inputs. The checkpoint node
+does not retain the internal tape. Custom rules must declare every external
+tensor they read, including direct accesses inside a checkpoint. No writes
+are allowed during backward, including from hooks. Validation before a rule
+can detect a later change, but a failing hook does not roll back earlier
+gradient updates.
+
 ## Consequences
 
 - Ops outside the tracked set either declare custom backward rules or
