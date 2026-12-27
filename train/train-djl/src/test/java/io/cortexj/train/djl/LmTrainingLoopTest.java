@@ -109,7 +109,7 @@ class LmTrainingLoopTest {
         Path out = temp.resolve("adapter");
         Map<String, String> checksums = AdapterExport.writeAll(block, 4, 16,
                 Arrays.asList("q_proj", "v_proj"), out);
-        assertEquals(4, checksums.size(), "2 modules x 2 layers");
+        assertEquals(5, checksums.size(), "2 modules x 2 layers and the PEFT sidecar");
         io.cortexj.train.peft.LoRAAdapter adapter =
                 io.cortexj.train.peft.LoRASafetensors.read(
                         out.resolve("adapter_layers_0_self_attn_q_proj.safetensors"));

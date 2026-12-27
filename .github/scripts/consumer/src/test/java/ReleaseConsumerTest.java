@@ -33,6 +33,11 @@ class ReleaseConsumerTest {
         loaded(Linear.class, "nn", "research");
         loaded(FileCardStore.class, "research", "research");
         loaded(Standard.class, "train-api", "train");
+        var rating = RatingPlan.create("fixture", io.cortexj.train.TrainingData.of(
+                new double[]{1, 1}, new double[]{2, 4}));
+        io.cortexj.train.TrainingContracts.validatePlan(rating);
+        assertEquals("adamw", rating.optimizer().id());
+        assertEquals("rank-one-v1", rating.request().parameters().get("adapterMode"));
         loaded(TrainingBackendContract.class, "train-tck", "train");
         var cpu = new CpuBackend();
         try (var x = cpu.create(new double[]{1, 2}, Shape.of(2), DType.F32, Device.CPU);

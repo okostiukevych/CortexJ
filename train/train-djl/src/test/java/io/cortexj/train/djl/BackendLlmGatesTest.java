@@ -57,6 +57,27 @@ class BackendLlmGatesTest {
     }
 
     @Test
+    void invalidOptionsFailBeforeWeightLoading() throws Exception {
+        Path dir = Files.createDirectory(temp.resolve("no-weights"));
+        Files.writeString(dir.resolve("config.json"), """
+                {"architectures":["Qwen3ForCausalLM"], "hidden_size":32,"num_hidden_layers":2,
+                 "num_attention_heads":4,"num_key_value_heads":2,"intermediate_size":64,"vocab_size":64}
+                """);
+        var backend = new DjlTrainingBackend();
+        for (String key : List.of("seqLen", "batchSize", "accumulation", "warmupSteps", "seed", "evalSplit")) {
+            var invalid = request(dir, key, "bad");
+            var support = backend.evaluate(invalid);
+            assertEquals(TrainingBackend.Level.UNSUPPORTED, support.level());
+            assertTrue(support.reason().contains("numeric"), support.reason());
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.CortexJException.class,
+                    () -> backend.train(invalid, support));
+            assertEquals("CORTEXJ-TRAIN-0102", failure.code());
+        }
+        var huge = request(dir, "seqLen", "2147483647", "batchSize", "2147483647");
+        assertEquals(TrainingBackend.Level.UNSUPPORTED, backend.evaluate(huge).level());
+    }
+
+    @Test
     void missingModelPathIsUnsupportedWithTheReason() {
         TrainingBackend.Support support = new DjlTrainingBackend().evaluate(request(null));
         assertEquals(TrainingBackend.Level.UNSUPPORTED, support.level());

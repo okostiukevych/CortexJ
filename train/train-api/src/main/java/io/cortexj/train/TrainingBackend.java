@@ -50,4 +50,13 @@ public interface TrainingBackend {
     Support evaluate(TrainingRequest request);
 
     TrainingResult train(TrainingRequest request, Support support);
+
+    /** Legacy providers deliver their final map. Streaming providers emit step events during execution. */
+    default TrainingResult train(TrainingRequest request, Support support, TrainingListener listener) {
+        TrainingResult result = train(request, support);
+        if (listener != null) {
+            result.metrics().forEach((name, value) -> listener.onMetric(result.jobId(), name, value));
+        }
+        return result;
+    }
 }

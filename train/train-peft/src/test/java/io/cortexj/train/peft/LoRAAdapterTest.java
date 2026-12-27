@@ -99,6 +99,19 @@ class LoRAAdapterTest {
     }
 
     @Test
+    void configurationRoundTripsAndRejectsTampering(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        var config = new LoRAConfig(1, 2, 0.25, java.util.List.of("q_proj", "v_proj"));
+        var adapter = new LoRAAdapter("q_proj", 1, 1, config, new float[][]{{1}}, new float[][]{{2}});
+        Path file = dir.resolve("adapter_model.safetensors");
+        LoRASafetensors.write(adapter, file, java.util.Map.of());
+        var read = LoRASafetensors.read(file).config();
+        assertEquals(config.targetModules(), read.targetModules());
+        assertEquals(0.25, read.dropout());
+        Files.writeString(dir.resolve("adapter_config.json"), "{}");
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> LoRASafetensors.read(file));
+    }
+
+    @Test
     void writtenFileHasSidecarAndChecksummableContent() throws Exception {
         LoRAAdapter lora = adapter();
         Path file = Files.createTempFile("adapter", ".safetensors");

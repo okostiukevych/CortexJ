@@ -15,7 +15,15 @@ def require(module, suite, *methods):
         raise SystemExit(f"{module}/{suite} missing successful tests: {sorted(missing)}")
 
 
+if "--live" in sys.argv or "--release" in sys.argv:
+    require("train/train-djl", "DjlTrainingBackendContractTest", "liveCpuAdapterResume")
+    require("train/train-djl", "BackendLlmLiveTest", "trainRunsEndToEndOnTheMiniModelAndResumes")
+    require("train/train-djl", "DjlLiveTrainingTest", "liveLoraRunProducesDeployableAdapter")
+    if "--release" in sys.argv:
+        require("train/train-djl", "EndToEndLiveTest", "trainedAdapterChangesTheMergedModelBehaviour")
+
 require("train/train-api", "TrainingContractsAndResumeTest",
+        "nativePlanCannotSilentlyReplaceAdamWOrPolicies",
         "trainCheckpointResumeIsBitExactDeterminism", "rejectsTruncatedOversizedAndNonfiniteState",
         "plannerTracksTensorPayloadAndChecksBudgetBeforeDispatch", "mixedPrecisionNegotiationIsExplicitNeverSilent")
 shared = ("backendIdIsNonBlankAndStable", "evaluateReportsHonestSupportAndReason",
@@ -25,6 +33,10 @@ require("train/train-remote", "RemoteTrainingBackendContractTest", *shared, "rem
 require("train/train-experiments", "ExperimentTrainingListenerTest", "metricsStreamIntoTheExperiment")
 require("train/train-peft", "AlignmentAlgorithmsTest", "alignmentRewardImprovesAcrossCheckpoint",
         "clippedGradientAndKlMatchCentralDifferences", "dpoLossAndGradientsMatchFiniteDifferenceAndImproveMargin")
+require("train/train-djl", "BackendLlmGatesTest", "invalidOptionsFailBeforeWeightLoading")
+require("train/train-peft", "LoRAAdapterTest", "configurationRoundTripsAndRejectsTampering")
+require("train/train-experiments", "ExperimentTrainingListenerTest", "failedSecondProjectionPreservesFirstMetric")
+require("examples/north-star", "ResumedDeploymentTest", "resumedArtifactDrivesRuntime")
 require("examples/north-star", "NorthStarDemoTest", "endToEndChainIsDeterministic")
 if int(sys.argv[1]) >= 21:
     require("research/research", "ResearchWorkflowTest", "benchmarkCaptureAndPortableReplay",

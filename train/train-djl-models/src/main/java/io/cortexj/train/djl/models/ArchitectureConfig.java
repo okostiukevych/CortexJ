@@ -94,6 +94,6 @@ public final class ArchitectureConfig {
     }
 
     public int kvDim() {
-        return numKvHeads * kvHeadDim();
+        return Math.multiplyExact(numKvHeads, kvHeadDim());
     }
 }

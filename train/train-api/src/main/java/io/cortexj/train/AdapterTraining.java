@@ -32,15 +32,18 @@ public final class AdapterTraining {
             throw new UnsupportedOperationException("Select a checkpointable optimizer such as Standard.adamW "
                     + "and fixed full-batch steps. A final checkpoint is automatic.");
         }
+        if (request.parameters().containsKey("parentDigest")) {
+            throw new IllegalArgumentException("Parent identity is derived from resumeFrom");
+        }
         if (request.parameters().getOrDefault("revision", "").isBlank()) {
             throw new IllegalArgumentException("Pin the base model revision with parameter revision");
         }
         Long.parseLong(request.parameters().getOrDefault("seed", "42"));
     }
 
-    static TrainingResult run(Provider provider, TrainingPlan plan) {
+    static TrainingResult run(Provider provider, TrainingPlan plan, TrainingListener listener) {
         try {
-            return fit(provider, plan);
+            return fit(provider, plan, listener);
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot restore or save the adapter checkpoint", e);
         }
@@ -74,7 +77,7 @@ public final class AdapterTraining {
         }
     }
 
-    private static TrainingResult fit(Provider provider, TrainingPlan plan) throws IOException {
+    private static TrainingResult fit(Provider provider, TrainingPlan plan, TrainingListener listener) throws IOException {
         var policy = plan.mixedPrecision();
         var precision = policy == null ? MixedPrecisionPolicy.Precision.F32 : policy.requested();
         CheckpointOptimizer optimizer = (CheckpointOptimizer) plan.optimizer();
@@ -84,8 +87,11 @@ public final class AdapterTraining {
         for (var entry : optimizer.settings().entrySet()) {
             if (entry.getKey().equals("learningRate")) {
                 builder.learningRate(Double.parseDouble(entry.getValue()));
-            } else if (List.of("beta1", "beta2", "epsilon", "weightDecay").contains(entry.getKey())) {
-                builder.parameter(entry.getKey(), entry.getValue());
+            } else {
+                builder.parameter("optimizer." + entry.getKey(), entry.getValue());
+                if (List.of("beta1", "beta2", "epsilon", "weightDecay").contains(entry.getKey())) {
+                    builder.parameter(entry.getKey(), entry.getValue());
+                }
             }
         }
         TrainingRequest request = builder.build();
@@ -115,6 +121,7 @@ public final class AdapterTraining {
             }
         }
         Map<String, Double> metrics = new LinkedHashMap<>();
+        String jobId = "adapter-" + java.util.UUID.randomUUID();
         double loss = 0;
         for (int i = 0; i < request.epochs(); i++) {
             epoch = Math.incrementExact(epoch);
@@ -140,6 +147,9 @@ public final class AdapterTraining {
             }
             weights = optimizer.step(weights, new double[]{dw * weights[1], dw * weights[0]});
             metrics.put("loss." + epoch, loss);
+            if (listener != null) {
+                listener.onMetric(jobId, "loss." + epoch, loss);
+            }
         }
         metrics.put("final.loss", loss);
         Path dir = options.containsKey("outputDir") ? Path.of(options.get("outputDir"))
@@ -148,10 +158,13 @@ public final class AdapterTraining {
         optimizer.snapshot(weights, epoch, seed, loss, precision).bind(digest).save(file);
         var provenance = TrainingContracts.captureProvenance(request.dataset(), List.of(seed),
                 provider.id(), "cpu", Map.of("adapter.cjtensor", file));
-        var result = new TrainingResult("adapter-" + java.util.UUID.randomUUID(),
+        var result = new TrainingResult(jobId,
                 ModelIdentity.of(request.model(), options.get("revision")), file.toString(), metrics, provenance)
                 .withManifest(request);
         TrainingContracts.requireManifest(result.manifest().orElseThrow());
+        if (listener != null) {
+            listener.onMetric(jobId, "final.loss", loss);
+        }
         return result;
     }
 }

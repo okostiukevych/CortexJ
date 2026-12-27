@@ -22,10 +22,11 @@ public final class LoRAConfig {
         if (alpha < 1) {
             throw new IllegalArgumentException("alpha must be at least 1");
         }
-        if (dropout < 0 || dropout >= 1) {
+        if (!Double.isFinite(dropout) || dropout < 0 || dropout >= 1) {
             throw new IllegalArgumentException("dropout must sit in [0, 1)");
         }
-        if (targetModules == null || targetModules.isEmpty()) {
+        if (targetModules == null || targetModules.isEmpty()
+                || targetModules.stream().anyMatch(t -> t == null || t.isBlank())) {
             throw new IllegalArgumentException("at least one target module is required");
         }
         this.rank = rank;

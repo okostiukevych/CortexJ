@@ -73,23 +73,39 @@ class BackendLlmLiveTest {
         Path checkpoint = Path.of(result.artifactPath()).resolve("checkpoint-0");
         assertTrue(Files.isRegularFile(checkpoint.resolve("manifest.properties")));
 
-        TrainingRequest resumed = TrainingRequest.builder()
-                .model("local/mini")
-                .dataset("sha256:test")
-                .strategy(TrainingStrategy.LORA)
-                .lora(LoraSettings.of(4, 8, Collections.singletonList("q_proj")))
-                .lmData(toyDataset())
-                .epochs(1)
-                .learningRate(0.05)
-                .parameter("modelPath", fixture.directory().toString())
-                .parameter("seqLen", "16")
-                .parameter("batchSize", "2")
-                .parameter("accumulation", "2")
-                .parameter("resumeFrom", checkpoint.toString())
-                .parameter("outputDir", temp.resolve("adapter-resumed").toString())
-                .build();
-        TrainingResult resumedResult = backend.train(resumed, support);
-        assertTrue(Files.isDirectory(Path.of(resumedResult.artifactPath())));
+        var jobs = new io.cortexj.train.TrainingJobs(List.of(backend));
+        TrainingRequest resumed = request.toBuilder().parameter("resumeFrom", checkpoint.toString())
+                .parameter("outputDir", temp.resolve("adapter-resumed").toString()).build();
+        TrainingResult resumedResult = jobs.start(resumed);
+        TrainingResult continuous = jobs.start(request.toBuilder().epochs(4)
+                .parameter("outputDir", temp.resolve("control").toString()).build());
+        assertEquals(continuous.provenance().checksums(), resumedResult.provenance().checksums());
+        assertEquals(continuous.metrics().get("train.loss.last"), resumedResult.metrics().get("train.loss.last"));
+        assertEquals(4.0, resumedResult.metrics().get("steps"));
+        for (int step = 5; step <= 8; step++) {
+            assertEquals(continuous.metrics().get("loss." + step), resumedResult.metrics().get("loss." + step));
+        }
+        var manifest = resumedResult.manifest().orElseThrow();
+        io.cortexj.train.TrainingContracts.requireManifest(manifest);
+        assertEquals("4", manifest.parameters().get("startStep"));
+        assertEquals("2", manifest.parameters().get("startEpoch"));
+        assertEquals("2", manifest.parameters().get("accumulation"));
+        assertEquals("0.25", manifest.parameters().get("evalSplit"));
+        assertEquals("10", manifest.parameters().get("warmupSteps"));
+        assertEquals(List.of("sha256:" + io.cortexj.train.TrainingContracts.sha256(
+                checkpoint.resolve("manifest.properties"))), manifest.parentArtifacts());
+        for (String field : List.of("revision", "warmupSteps", "accumulation", "seed")) {
+            var changed = resumed.toBuilder().parameter(field, "3").build();
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.CortexJException.class,
+                    () -> jobs.start(changed));
+            assertEquals("CORTEXJ-TRAIN-0111", failure.code());
+        }
+        for (String key : List.of("batchSize", "seqLen", "accumulation")) {
+            assertEquals(TrainingBackend.Level.UNSUPPORTED,
+                    backend.evaluate(request.toBuilder().parameter(key, "0").build()).level());
+        }
+        assertEquals(TrainingBackend.Level.UNSUPPORTED,
+                backend.evaluate(request.toBuilder().strategy(TrainingStrategy.FULL).build()).level());
 
         deleteRecursively(Path.of(result.artifactPath()));
         deleteRecursively(Path.of(resumedResult.artifactPath()));

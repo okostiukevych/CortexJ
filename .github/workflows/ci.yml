@@ -67,6 +67,22 @@ jobs:
         if: matrix.java == '25'
         run: python3 .github/scripts/check-tracks.py
 
+  train-live:
+    name: Train CPU resume and deployment (JDK 21)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Exercise DJL PyTorch on Apple Silicon and deploy the scalar projection
+        run: |
+          mvn -B -Plive-engine -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
+          python3 -B .github/scripts/check-training.py 21 --live
+
   macos:
     name: JDK ${{ matrix.java }} on macos-latest
     # JDK 25 verifies the required three-OS Lab conformance and export checks.

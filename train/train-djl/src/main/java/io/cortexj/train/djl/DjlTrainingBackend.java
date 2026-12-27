@@ -21,6 +21,10 @@ import io.cortexj.train.LmDataset;
 import io.cortexj.train.LmExample;
 import io.cortexj.train.LoraSettings;
 import io.cortexj.train.TrainingData;
+import io.cortexj.train.TrainingContracts;
+import io.cortexj.train.TrainingListener;
+import io.cortexj.train.TrainingStrategy;
+import io.cortexj.train.Device;
 import io.cortexj.train.TrainingRequest;
 import io.cortexj.train.TrainingResult;
 import io.cortexj.train.data.LmBatcher;
@@ -60,12 +64,6 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
     /** Default hidden width for the verified tiny-model path. */
     static final int DEFAULT_UNITS = 2;
 
-    /** Default training epochs when the request carries none. */
-    static final int DEFAULT_EPOCHS = 30;
-
-    /** Default learning rate: verified stable for the tiny-model path. */
-    static final float DEFAULT_LEARNING_RATE = 0.01f;
-
     @Override
     public boolean adapterAvailable() {
         return Engine.getAllEngines().contains("PyTorch");
@@ -103,7 +101,12 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
         // last, so its gates stay engine-independent (testable without
         // the native engine on the classpath)
         if (request.lmData() != null || request.lora() != null) {
-            return evaluateLlm(request, engines);
+            try {
+                return evaluateLlm(request, engines);
+            } catch (ArithmeticException | IllegalArgumentException invalid) {
+                return new Support(Level.UNSUPPORTED, "Check decoder options or reduce dimensions: "
+                        + invalid.getMessage(), 0);
+            }
         }
         if (engines.isEmpty()) {
             return new Support(Level.UNSUPPORTED,
@@ -115,10 +118,20 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                     "DJL engines present (" + engines + ") do not support training; "
                             + "add the PyTorch engine", 0);
         }
+        if (request.data() != null) {
+            try {
+                tinyOptions(request);
+                if (estimateMemory(request) > Runtime.getRuntime().maxMemory() * 9 / 10) {
+                    return new Support(Level.UNSUPPORTED, "Reduce units or batch to fit the JVM budget", 0);
+                }
+            } catch (ArithmeticException | IllegalArgumentException invalid) {
+                return new Support(Level.UNSUPPORTED, "Check tiny model options: " + invalid.getMessage(), 0);
+            }
+        }
         boolean livePath = request.data() != null
                 && request.strategy() != io.cortexj.train.TrainingStrategy.FULL;
         if (livePath) {
-            // the verified live path: tiny linear model, LoRA strategy
+            // A native tiny-model request has a fixed SGD/MSE contract.
             return new Support(Level.FULL,
                     "PyTorch engine present; the tiny-linear-model LoRA path is "
                             + "live-verified on this machine",
@@ -131,12 +144,22 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
 
     @Override
     public TrainingResult train(TrainingRequest request, Support support) {
+        return train(request, support, null);
+    }
+
+    @Override
+    public TrainingResult train(TrainingRequest request, Support support, TrainingListener listener) {
+        String job = "train-" + java.util.UUID.randomUUID();
         if (request != null && (request.device() == io.cortexj.train.Device.GPU
                 || request.strategy() == io.cortexj.train.TrainingStrategy.QLORA)) {
             throw new UnsupportedOperationException("Choose CPU and LORA for this DJL provider");
         }
         if (request != null && (request.lmData() != null || request.lora() != null)) {
-            return trainLlm(request);
+            Support checked = evaluate(request);
+            if (checked.level() != Level.FULL) {
+                throw lmFailure("CORTEXJ-TRAIN-0102", checked.reason(), "Correct the request before starting DJL.");
+            }
+            return trainLlm(request, job, listener);
         }
         TrainingData data = request == null ? null : request.data();
         if (data == null) {
@@ -147,7 +170,11 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
             throw failure;
         }
         try {
-            return trainTinyLinear(request, data);
+            tinyOptions(request);
+            if (estimateMemory(request) > Runtime.getRuntime().maxMemory() * 9 / 10) {
+                throw new IllegalArgumentException("Reduce units or batch to fit the JVM budget");
+            }
+            return trainTinyLinear(request, data, job, listener);
         } catch (CortexJException e) {
             throw e;
         } catch (Throwable e) {
@@ -163,25 +190,33 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
      * the DJL training API, the trained-vs-initial weight delta as the
      * LoRA adapter artifact.
      */
-    private TrainingResult trainTinyLinear(TrainingRequest request, TrainingData data)
-            throws Exception {
-        int epochs = request.epochs() > 1 ? request.epochs() : DEFAULT_EPOCHS;
+    private static void tinyOptions(TrainingRequest request) {
+        var p = request.parameters();
+        if (p.containsKey("parentDigest") || p.containsKey("adapterMode")
+                || !"F32".equals(p.getOrDefault("requestedPrecision", "F32"))
+                || request.strategy() != TrainingStrategy.LORA || Integer.parseInt(p.getOrDefault("units", "2")) < 1
+                || (float) request.learningRate() <= 0 || !"sgd".equals(p.getOrDefault("optimizer", "sgd"))
+                || !"mean-squared-error".equals(p.getOrDefault("loss", "mean-squared-error"))
+                || !"F32".equals(p.getOrDefault("precision", "F32"))) {
+            throw new IllegalArgumentException("Use positive units and learning rate, CPU F32, SGD and MSE");
+        }
+        Long.parseLong(p.getOrDefault("seed", "42"));
+    }
+
+    private TrainingResult trainTinyLinear(TrainingRequest request, TrainingData data, String job,
+                                           TrainingListener listener) throws Exception {
+        int epochs = request.epochs();
         float learningRate = (float) request.learningRate();
-        if (learningRate > 0.5f || learningRate <= 0f) {
-            learningRate = DEFAULT_LEARNING_RATE;
-        }
-        int units = DEFAULT_UNITS;
-        String unitsParameter = request.parameters().get("units");
-        if (unitsParameter != null) {
-            try {
-                units = Math.max(1, Integer.parseInt(unitsParameter));
-            } catch (NumberFormatException ignored) {
-            }
-        }
+        int units = Integer.parseInt(request.parameters().getOrDefault("units", "2"));
+        long seed = Long.parseLong(request.parameters().getOrDefault("seed", "42"));
+        request = request.toBuilder().device(Device.CPU).learningRate(learningRate)
+                .parameter("optimizer", "sgd").parameter("loss", "mean-squared-error")
+                .parameter("units", Integer.toString(units))
+                .parameter("revision", request.parameters().getOrDefault("revision", "tiny-linear-v1")).build();
 
         java.nio.file.Path workDirectory =
                 Files.createTempDirectory("cortexj-djl-train");
-        Model model = Model.newInstance("cortexj-train", "PyTorch");
+        Model model = Model.newInstance("cortexj-train", ai.djl.Device.cpu(), "PyTorch");
         try {
             SequentialBlock block = new SequentialBlock();
             block.add(Linear.builder().setUnits(units).build());
@@ -204,6 +239,7 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
             }
             AtomicInteger steps = new AtomicInteger();
             try (Trainer trainer = model.newTrainer(new DefaultTrainingConfig(loss)
+                    .optDevices(new ai.djl.Device[]{ai.djl.Device.cpu()})
                     .optOptimizer(Optimizer.sgd()
                             .setLearningRateTracker(Tracker.fixed(learningRate)).build()));
                  NDManager manager = model.getNDManager().newSubManager()) {
@@ -215,10 +251,21 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                         .setSampling(data.rows(), false)
                         .build();
                 trainer.initialize(new Shape(data.rows(), 1));
+                var random = new java.util.SplittableRandom(seed);
+                for (var parameter : block.getParameters().values()) {
+                    float[] values = new float[Math.toIntExact(parameter.getArray().size())];
+                    for (int i = 0; i < values.length; i++) {
+                        values[i] = (float) random.nextDouble(-0.1, 0.1);
+                    }
+                    parameter.getArray().set(values);
+                }
                 // resume: load a previous checkpoint into the block
                 String resumeFrom = request.parameters().get("resumeFrom");
                 if (resumeFrom != null && !resumeFrom.trim().isEmpty()) {
-                    resumeBlock(model, java.nio.file.Paths.get(resumeFrom.trim()));
+                    Path previous = Path.of(resumeFrom.trim());
+                    resumeBlock(model, previous);
+                    request = request.toBuilder().parameter("parentDigest",
+                            "sha256:" + TrainingContracts.sha256(previous.resolve("manifest.properties"))).build();
                 }
                 // capture the initial weights BEFORE training: DJL
                 // initializes randomly, so the LoRA delta is trained-initial
@@ -236,7 +283,10 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                                 finalLoss = lossValue.getFloat();
                                 gc.backward(lossValue);
                                 trainer.step();
-                                steps.incrementAndGet();
+                                int step = steps.incrementAndGet();
+                                if (listener != null) {
+                                    listener.onMetric(job, "loss." + step, finalLoss);
+                                }
                             }
                         } finally {
                             batch.close();
@@ -283,15 +333,24 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                 Map<String, Double> metrics = new LinkedHashMap<String, Double>();
                 metrics.put("final.loss", finalLoss);
                 metrics.put("steps", (double) steps.get());
-                return new TrainingResult("train-" + System.nanoTime(),
+                if (listener != null) {
+                    metrics.forEach((name, value) -> {
+                        if (!name.startsWith("loss.")) {
+                            listener.onMetric(job, name, value);
+                        }
+                    });
+                }
+                return new TrainingResult(job,
                         ModelIdentity.of(request.model(), request.parameters().get("revision")),
                         adapterFile.toAbsolutePath().toString(),
                         metrics,
                         new TrainingResult.ProvenanceHolder(
                                 request.dataset(),
-                                List.of(0L),
+                                List.of(seed),
                                 id(), "cpu",
-                                Map.of("adapter_model.safetensors", checksum)));
+                                Map.of("adapter_model.safetensors", checksum,
+                                        "adapter_config.json", "sha256:" + TrainingContracts.sha256(
+                                                workDirectory.resolve("adapter_config.json"))))).withManifest(request);
             }
         } finally {
             model.close();
@@ -328,29 +387,40 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
             return new Support(Level.UNSUPPORTED,
                     e.code() + " " + e.getMessage(), 0);
         }
+        DecoderRun run = DecoderRun.parse(request);
         long params = ArchitectureConfigs.paramCount(config);
-        if (params * 2 > MAX_BASE_BYTES) {
+        if (params > MAX_BASE_BYTES / 2) {
             return new Support(Level.UNSUPPORTED,
                     "base exceeds the 5GB F16 training limit (" + params * 2 + " bytes) "
                             + "[CORTEXJ-TRAIN-0107]", 0);
         }
-        int seqLen = intParameter(request, "seqLen", 512);
-        int batchSize = intParameter(request, "batchSize", 1);
+        int seqLen = run.sequence();
+        int batchSize = run.batch();
         long loraParams;
         try {
             loraParams = loraParamCount(config, request.lora());
         } catch (CortexJException e) {
             return new Support(Level.UNSUPPORTED, e.code() + " " + e.getMessage(), 0);
         }
-        long estimate = params * 4L                       // F32 weights
-                + loraParams * 16L                        // A/B weight + grad + Adam state
-                + (long) batchSize * seqLen * config.hiddenSize() * config.numLayers() * 24L
-                + (long) batchSize * seqLen * config.vocabSize() * 4L; // logits
+        long tokens = Math.multiplyExact((long) batchSize, seqLen);
+        long perToken = Math.addExact(Math.multiplyExact(24L * config.hiddenSize(), config.numLayers()),
+                4L * config.vocabSize());
+        // F32 factors and gradients plus master weights and two double Adam moments.
+        long estimate = Math.addExact(Math.multiplyExact(tokens, perToken),
+                Math.addExact(params * 4L, Math.multiplyExact(loraParams, 32L)));
         long heap = Runtime.getRuntime().maxMemory();
         if (estimate > heap * 9 / 10) {
             return new Support(Level.UNSUPPORTED,
                     "estimated memory " + estimate + " bytes exceeds the JVM budget "
                             + heap + " [CORTEXJ-TRAIN-0108]", estimate);
+        }
+        if (request.lmData().vocabSize() > config.vocabSize()) {
+            return new Support(Level.UNSUPPORTED, "Dataset exceeds model vocabulary. Check tokenizer.", estimate);
+        }
+        var examples = request.lmData().examples();
+        run.validateExamples(examples, config.vocabSize());
+        if ((1 - run.evalSplit()) * examples.size() < 1) {
+            return new Support(Level.UNSUPPORTED, "Empty training split. Reduce evalSplit.", estimate);
         }
         if (engines == null || !engines.contains("PyTorch")) {
             return new Support(Level.UNSUPPORTED,
@@ -362,7 +432,7 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                         + " estimate=" + estimate + " bytes", estimate);
     }
 
-    private TrainingResult trainLlm(TrainingRequest request) {
+    private TrainingResult trainLlm(TrainingRequest request, String job, TrainingListener listener) {
         String modelPath = request.parameters().get("modelPath");
         if (modelPath == null || modelPath.trim().isEmpty()) {
             throw lmFailure("CORTEXJ-TRAIN-0102",
@@ -381,10 +451,8 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
         }
         java.nio.file.Path dir = Paths.get(modelPath.trim());
         ArchitectureConfig config = ArchitectureConfigs.parse(dir.resolve("config.json"));
-        LoadedWeights weights = HfWeightLoader.load(dir);
-        // Vocab gate: tokenizer.json wins when present (it tokenized the
-        // data through our pipeline); a pre-tokenized LmDataset is checked
-        // against config.json instead - no silent size mismatch either way.
+        DecoderRun run = DecoderRun.parse(request);
+        // Validate the tokenizer before reading any weight tensors.
         java.nio.file.Path tokenizerJson = dir.resolve("tokenizer.json");
         if (Files.isRegularFile(tokenizerJson)) {
             int tokenizerVocab = DjlHfTokenizer.vocabCount(tokenizerJson);
@@ -406,42 +474,45 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                             + config.vocabSize() + ")",
                     "Tokenize with the model's tokenizer or ship tokenizer.json.");
         }
+        LmDataset lmData = request.lmData();
+        var examples = List.copyOf(lmData.examples());
+        run.validateExamples(examples, config.vocabSize());
+        var split = LmDatasets.split(examples, 1.0 - run.evalSplit(), run.seed());
+        if (split.get(0).isEmpty()) {
+            throw lmFailure("CORTEXJ-TRAIN-0110", "Empty training split", "Reduce evalSplit");
+        }
+        LoadedWeights weights = HfWeightLoader.load(dir);
+        request = run.effective(request, dir.resolve("config.json"), weights, examples);
         LoraSettings lora = request.lora();
         GenericDecoderBlock block = GenericDecoderBlock.build(config,
                 new java.util.HashSet<String>(lora.targetModules()),
                 lora.rank(), lora.scaling());
         LmTrainingLoop loop = LmTrainingLoop.create(block,
                 (float) request.learningRate(),
-                intParameter(request, "warmupSteps", 10), 0.01f);
+                run.warmup(), 0.01f, DecoderRun.binding(request));
         try {
-            int seqLen = intParameter(request, "seqLen", 512);
+            int seqLen = run.sequence();
             loop.initialize(seqLen);
             block.loadWeights(weights, loop.modelManager());
-            block.initLora(longParameter(request, "seed", 42L));
+            long seed = run.seed();
+            block.initLora(seed);
             String resumeFrom = request.parameters().get("resumeFrom");
-            loop.restoreFromCheckpoint(resumeFrom == null || resumeFrom.trim().isEmpty()
-                    ? null : Paths.get(resumeFrom.trim()));
-
-            LmDataset lmData = request.lmData();
-            java.util.List<LmExample> examples = lmData.examples();
-            java.util.List<java.util.List<LmExample>> split = LmDatasets.split(examples,
-                    1.0 - doubleParameter(request, "evalSplit", 0.1),
-                    longParameter(request, "seed", 42L));
-            if (split.get(0).isEmpty()) {
-                throw lmFailure("CORTEXJ-TRAIN-0110",
-                        "the train split is empty",
-                        "Provide more examples or lower evalSplit.");
+            if (resumeFrom != null) {
+                Path source = Path.of(resumeFrom);
+                loop.restoreFromCheckpoint(source);
+                request = request.toBuilder().parameter("parentDigest",
+                        checkpointDigest(source)).build();
             }
-            int batchSize = intParameter(request, "batchSize", 1);
-            long seed = longParameter(request, "seed", 42L);
-            java.util.List<LmBatcher.LmBatch> trainBatches = LmBatcher.batch(split.get(0),
-                    batchSize, seqLen, seed, true);
-            java.util.List<LmBatcher.LmBatch> evalBatches = split.get(1).isEmpty()
-                    ? java.util.Collections.<LmBatcher.LmBatch>emptyList()
-                    : LmBatcher.batch(split.get(1), batchSize, seqLen, seed, false);
-
-            java.util.Map<String, Double> metrics = loop.run(trainBatches, evalBatches,
-                    request.epochs(), intParameter(request, "accumulation", 4));
+            request = request.toBuilder().parameter("startEpoch", Integer.toString(loop.epochs()))
+                    .parameter("startStep", Long.toString(loop.updates())).build();
+            var trainBatches = LmBatcher.batch(split.get(0), run.batch(), seqLen, seed, true);
+            var evalBatches = LmBatcher.batch(split.get(1), run.batch(), seqLen, seed, false);
+            var metrics = loop.run(trainBatches, evalBatches, request.epochs(), run.accumulation(),
+                    (name, value) -> {
+                        if (listener != null) {
+                            listener.onMetric(job, name, value);
+                        }
+                    });
 
             String outputDir = request.parameters().get("outputDir");
             java.nio.file.Path out;
@@ -452,14 +523,21 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                 java.util.Map<String, String> checksums = AdapterExport.writeAll(block,
                         lora.rank(), lora.alpha(), lora.targetModules(), out);
                 loop.saveCheckpoint(out.resolve("checkpoint-0"));
-                return new TrainingResult("train-" + System.nanoTime(),
+                if (listener != null) {
+                    metrics.forEach((name, value) -> {
+                        if (!name.startsWith("loss.")) {
+                            listener.onMetric(job, name, value);
+                        }
+                    });
+                }
+                return new TrainingResult(job,
                         ModelIdentity.of(request.model(), request.parameters().get("revision")),
                         out.toAbsolutePath().toString(),
                         metrics,
                         new TrainingResult.ProvenanceHolder(
                                 lmData.fingerprint(),
                                 java.util.List.of(seed),
-                                id(), "cpu", checksums));
+                                id(), "cpu", checksums)).withManifest(request);
             } catch (java.io.IOException e) {
                 throw lmFailure("CORTEXJ-TRAIN-0111",
                         "adapter export failed: " + e.getMessage(),
@@ -473,16 +551,17 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
     private static long loraParamCount(ArchitectureConfig config, LoraSettings lora) {
         long count = 0;
         long hidden = config.hiddenSize();
+        long query = Math.multiplyExact((long) config.numHeads(), config.headDim());
         long kvDim = config.kvDim();
         long intermediate = config.intermediateSize();
         for (String target : lora.targetModules()) {
             long perModule;
             if ("q_proj".equals(target)) {
-                perModule = hidden + hidden;
+                perModule = hidden + query;
             } else if ("k_proj".equals(target) || "v_proj".equals(target)) {
                 perModule = hidden + kvDim;
             } else if ("o_proj".equals(target)) {
-                perModule = hidden + hidden;
+                perModule = hidden + query;
             } else if ("gate_proj".equals(target) || "up_proj".equals(target)) {
                 perModule = hidden + intermediate;
             } else if ("down_proj".equals(target)) {
@@ -492,7 +571,8 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
                         "unknown LoRA target module: " + target,
                         "Use q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj.");
             }
-            count += config.numLayers() * lora.rank() * perModule;
+            count = Math.addExact(count, Math.multiplyExact(
+                    (long) config.numLayers() * lora.rank(), perModule));
         }
         return count;
     }
@@ -503,39 +583,11 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
         return failure;
     }
 
-    private static int intParameter(TrainingRequest request, String key, int fallback) {
-        String value = request.parameters().get(key);
-        if (value == null || value.trim().isEmpty()) {
-            return fallback;
-        }
+    private static String checkpointDigest(Path source) {
         try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private static long longParameter(TrainingRequest request, String key, long fallback) {
-        String value = request.parameters().get(key);
-        if (value == null || value.trim().isEmpty()) {
-            return fallback;
-        }
-        try {
-            return Long.parseLong(value.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private static double doubleParameter(TrainingRequest request, String key, double fallback) {
-        String value = request.parameters().get(key);
-        if (value == null || value.trim().isEmpty()) {
-            return fallback;
-        }
-        try {
-            return Double.parseDouble(value.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
+            return "sha256:" + TrainingContracts.sha256(source.resolve("manifest.properties"));
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
         }
     }
 
@@ -624,24 +676,20 @@ public class DjlTrainingBackend implements io.cortexj.train.AdapterTraining.Prov
         return "sha256:" + hex;
     }
 
-    /**
-     * Honest memory estimate for the verified tiny path, documented:
-     * data (rows x features x 4B) + parameters (~= data, tiny linear
-     * model) + gradients (params) + optimizer state (2x params, SGD) +
-     * activations (2x data). LLM-scale runs need engine reporting.
-     */
+    /** Tiny path payload estimate including hidden activations and the square delta export. */
     static long estimateMemory(TrainingRequest request) {
+        java.util.Objects.requireNonNull(request, "request");
         long dataBytes = 0;
-        if (request != null && request.data() != null) {
+        if (request.data() != null) {
             dataBytes = (long) request.data().rows()
                     * request.data().featureCount() * 4L;
         }
-        long parametersBytes = Math.max(dataBytes, 1024);
-        return dataBytes            // batch data
-                + parametersBytes   // weights
-                + parametersBytes   // gradients
-                + 2 * parametersBytes // optimizer state (SGD)
-                + 2 * dataBytes;     // activations
+        long units = Long.parseLong(request.parameters().getOrDefault("units", Integer.toString(DEFAULT_UNITS)));
+        long parameters = Math.addExact(Math.multiplyExact(3L, units), 1L);
+        // The tiny delta export also materializes a square identity matrix.
+        return Math.addExact(Math.multiplyExact(dataBytes, units + 2),
+                Math.addExact(Math.multiplyExact(parameters, 16L),
+                        Math.multiplyExact(Math.multiplyExact(units, units), 4L)));
     }
 
     static List<String> remediation() {

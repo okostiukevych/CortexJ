@@ -2,8 +2,9 @@ package io.cortexj.train.peft;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -19,7 +20,43 @@ public final class LoRASafetensors {
     public static final String TENSOR_A = "adapter.A";
     public static final String TENSOR_B = "adapter.B";
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private LoRASafetensors() {
+    }
+
+    /** Publish the trained factors separately from the optimizer checkpoint. */
+    public static io.cortexj.provenance.ProvenanceManifest exportRankOne(
+            io.cortexj.train.TrainingResult result, Path directory) throws IOException {
+        var source = result.manifest().orElseThrow();
+        io.cortexj.train.TrainingContracts.requireManifest(source);
+        Path checkpoint = Path.of(result.artifactPath());
+        String digest = io.cortexj.train.TrainingContracts.sha256(checkpoint);
+        if (!"rank-one-v1".equals(source.parameters().get("adapterMode"))
+                || !digest.equals(source.checksums().get("adapter.cjtensor"))) {
+            throw new IOException("Expected the original rank-one checkpoint");
+        }
+        double[] weights = io.cortexj.train.TrainingCheckpoint.load(checkpoint).weights();
+        if (weights.length != 2 || !Float.isFinite((float) weights[0]) || !Float.isFinite((float) weights[1])) {
+            throw new IOException("Expected two finite F32 factors");
+        }
+        var config = new LoRAConfig(1, 1, 0.0, List.of("projection"));
+        var adapter = new LoRAAdapter("projection", 1, 1, config,
+                new float[][]{{(float) weights[0]}}, new float[][]{{(float) weights[1]}});
+        Files.createDirectories(directory);
+        Path target = directory.resolve("adapter_model.safetensors");
+        write(adapter, target, Map.of("revision", source.model().revision(), "checkpoint", digest));
+        var manifest = io.cortexj.provenance.ProvenanceManifest.builder().model(source.model())
+                .producer("cortexj-train-peft").datasetFingerprint(source.datasetFingerprint())
+                .jdk(source.jdk()).osArch(source.osArch()).backend(source.backend()).hardware(source.hardware())
+                .parentArtifact("sha256:" + digest);
+        source.parameters().forEach(manifest::parameter);
+        source.seeds().forEach(manifest::seed);
+        source.parentArtifacts().forEach(manifest::parentArtifact);
+        for (String file : List.of("adapter_model.safetensors", "adapter_config.json")) {
+            manifest.checksum(file, "sha256:" + io.cortexj.train.TrainingContracts.sha256(directory.resolve(file)));
+        }
+        return manifest.build();
     }
 
     public static void write(LoRAAdapter adapter, Path file, java.util.Map<String, String> metadata)
@@ -28,29 +65,18 @@ public final class LoRASafetensors {
         float[][] b = adapter.matrixB();
         long aBytes = (long) a.length * (a.length > 0 ? a[0].length : 0) * 4;
         long bBytes = (long) b.length * (b.length > 0 ? b[0].length : 0) * 4;
-        StringBuilder header = new StringBuilder();
-        header.append('{');
-        header.append('"').append(TENSOR_A).append("\":{\"dtype\":\"F32\",\"shape\":[")
-                .append(a.length).append(',').append(a.length > 0 ? a[0].length : 0)
-                .append("],\"data_offsets\":[0,").append(aBytes).append("]}");
-        header.append(',');
-        header.append('"').append(TENSOR_B).append("\":{\"dtype\":\"F32\",\"shape\":[")
-                .append(b.length).append(',').append(b.length > 0 ? b[0].length : 0)
-                .append("],\"data_offsets\":[").append(aBytes).append(',')
-                .append(aBytes + bBytes).append("]}");
-        header.append(",\"__metadata__\":{");
-        header.append("\"targetModules\":").append(quote(adapter.moduleName()));
-        header.append(",\"alpha\":").append(quote(String.valueOf(adapter.config().alpha())));
+        var info = new java.util.LinkedHashMap<String, String>();
+        info.put("targetModules", adapter.moduleName());
+        info.put("alpha", Integer.toString(adapter.config().alpha()));
+        info.put("config", JSON.writeValueAsString(config(adapter.config())));
         if (metadata != null) {
-            for (java.util.Map.Entry<String, String> entry : metadata.entrySet()) {
-                header.append(',').append(quote("__metadata__." + entry.getKey()))
-                        .append(':').append(quote(entry.getValue()));
-            }
+            new java.util.TreeMap<>(metadata).forEach((key, value) -> info.put("__metadata__." + key, value));
         }
-        header.append('}');
-        header.append('}');
-        // pad the header to 8-byte alignment with spaces (safetensors convention)
-        byte[] headerBytes = header.toString().getBytes(StandardCharsets.UTF_8);
+        var header = new java.util.LinkedHashMap<String, Object>();
+        header.put(TENSOR_A, descriptor(a, 0, aBytes));
+        header.put(TENSOR_B, descriptor(b, aBytes, aBytes + bBytes));
+        header.put("__metadata__", info);
+        byte[] headerBytes = JSON.writeValueAsBytes(header);
         int padding = (8 - (headerBytes.length % 8)) % 8;
         byte[] padded = new byte[headerBytes.length + padding];
         System.arraycopy(headerBytes, 0, padded, 0, headerBytes.length);
@@ -69,6 +95,31 @@ public final class LoRASafetensors {
             writeTensor(output, a);
             writeTensor(output, b);
         }
+        if (file.endsWith("adapter_model.safetensors")) {
+            writeConfig(adapter.config(), file.resolveSibling("adapter_config.json"));
+        }
+    }
+
+    private static Map<String, Object> descriptor(float[][] matrix, long start, long end) {
+        var values = new java.util.LinkedHashMap<String, Object>();
+        values.put("dtype", "F32");
+        values.put("shape", List.of(matrix.length, matrix[0].length));
+        values.put("data_offsets", List.of(start, end));
+        return values;
+    }
+
+    private static Map<String, Object> config(LoRAConfig config) {
+        var values = new java.util.LinkedHashMap<String, Object>();
+        values.put("peft_type", "LORA");
+        values.put("r", config.rank());
+        values.put("lora_alpha", config.alpha());
+        values.put("lora_dropout", config.dropout());
+        values.put("target_modules", config.targetModules());
+        return values;
+    }
+
+    public static void writeConfig(LoRAConfig config, Path file) throws IOException {
+        Files.write(file, JSON.writeValueAsBytes(config(config)));
     }
 
     public static LoRAAdapter read(Path file) throws IOException {
@@ -83,43 +134,60 @@ public final class LoRASafetensors {
         if (headerLength < 2 || headerLength > 100_000_000L || headerLength > all.length - 8) {
             throw new IOException("safetensors header length is invalid: " + headerLength);
         }
-        String header = new String(all, 8, (int) headerLength, StandardCharsets.UTF_8);
-        long dataStart = 8 + headerLength;
-        long aOffset = offsetStart(header, TENSOR_A);
-        long bOffset = offsetStart(header, TENSOR_B);
-        long[] aShape = shape(header, TENSOR_A);
-        long[] bShape = shape(header, TENSOR_B);
-        if (aShape == null || bShape == null || aShape.length != 2 || bShape.length != 2
-                || aOffset < 0 || bOffset < 0) {
-            throw new IOException("safetensors header does not declare 2D adapter tensors");
+        var header = JSON.readTree(all, 8, (int) headerLength);
+        var a = header.path(TENSOR_A);
+        var b = header.path(TENSOR_B);
+        int rank = dimension(a, 0);
+        int input = dimension(a, 1);
+        int output = dimension(b, 0);
+        long aEnd = (long) rank * input * 4;
+        long bEnd = aEnd + (long) output * rank * 4;
+        if (rank != dimension(b, 1) || aEnd > all.length || bEnd != all.length - 8 - headerLength
+                || !validOffsets(a, 0, aEnd) || !validOffsets(b, aEnd, bEnd)) {
+            throw new IOException("Invalid adapter tensors or offsets");
         }
-        requireF32Dtype(header, TENSOR_A);
-        requireF32Dtype(header, TENSOR_B);
-        long aStart;
-        long bStart;
+        var info = header.path("__metadata__");
+        String module = info.path("targetModules").asText("adapter");
         try {
-            aStart = Math.addExact(dataStart, aOffset);
-            bStart = Math.addExact(dataStart, bOffset);
-        } catch (ArithmeticException overflow) {
-            throw new IOException("safetensors data offset overflow", overflow);
+            int alpha = Integer.parseInt(info.path("alpha").asText(Integer.toString(rank)));
+            LoRAConfig config = new LoRAConfig(rank, alpha, 0.0, List.of(module));
+            if (info.has("config")) {
+                var stored = JSON.readTree(info.path("config").asText());
+                List<String> targets = new java.util.ArrayList<>();
+                for (var target : stored.path("target_modules")) {
+                    targets.add(target.textValue());
+                }
+                config = new LoRAConfig(rank, alpha, stored.path("lora_dropout").asDouble(Double.NaN), targets);
+                if (!stored.equals(JSON.valueToTree(config(config)))) {
+                    throw new IOException("Adapter configuration disagrees with the matrices");
+                }
+                if (file.endsWith("adapter_model.safetensors")
+                        && !stored.equals(JSON.readTree(Files.readAllBytes(file.resolveSibling("adapter_config.json"))))) {
+                    throw new IOException("Adapter sidecar disagrees with embedded configuration");
+                }
+            }
+            long start = 8 + headerLength;
+            return new LoRAAdapter(module, input, output, config, readTensor(all, start, rank, input),
+                    readTensor(all, start + aEnd, output, rank));
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid adapter configuration", invalid);
         }
-        float[][] a = readTensor(all, aStart, aShape[0], aShape[1]);
-        float[][] b = readTensor(all, bStart, bShape[0], bShape[1]);
-        String moduleName = metadataValue(header, "targetModules", "adapter");
-        int rank = (int) aShape[0];
-        int inputSize = (int) aShape[1];
-        int outputSize = (int) bShape[0];
-        int alpha = Integer.parseInt(metadataValue(header, "alpha", String.valueOf(rank)));
-        LoRAConfig config = new LoRAConfig(rank, alpha, 0.0,
-                java.util.Collections.singletonList(moduleName));
-        return new LoRAAdapter(moduleName, inputSize, outputSize, config, a, b);
     }
 
-    private static void requireF32Dtype(String header, String tensor) throws IOException {
-        String section = tensorSection(header, tensor);
-        if (section == null || !section.contains("\"F32\"")) {
-            throw new IOException("safetensors adapter tensor " + tensor + " must have dtype F32");
+    private static int dimension(com.fasterxml.jackson.databind.JsonNode tensor, int index) throws IOException {
+        var shape = tensor.path("shape");
+        var value = shape.path(index);
+        if (!"F32".equals(tensor.path("dtype").asText()) || shape.size() != 2
+                || !value.isInt() || value.intValue() <= 0) {
+            throw new IOException("Expected F32 2D adapter tensors");
         }
+        return value.intValue();
+    }
+
+    private static boolean validOffsets(com.fasterxml.jackson.databind.JsonNode tensor, long start, long end) {
+        var offsets = tensor.path("data_offsets");
+        return offsets.size() == 2 && offsets.path(0).isIntegralNumber() && offsets.path(1).isIntegralNumber()
+                && offsets.path(0).longValue() == start && offsets.path(1).longValue() == end;
     }
 
     private static void writeTensor(OutputStream output, float[][] matrix) throws IOException {
@@ -164,86 +232,5 @@ public final class LoRASafetensors {
             }
         }
         return matrix;
-    }
-
-    static long offsetStart(String header, String tensor) {
-        String section = tensorSection(header, tensor);
-        if (section == null) {
-            return -1;
-        }
-        int offsets = section.indexOf("data_offsets");
-        if (offsets < 0) {
-            return -1;
-        }
-        int open = section.indexOf('[', offsets);
-        int comma = section.indexOf(',', open);
-        if (open < 0 || comma < 0) {
-            return -1;
-        }
-        return Long.parseLong(section.substring(open + 1, comma).trim());
-    }
-
-    static long[] shape(String header, String tensor) {
-        String section = tensorSection(header, tensor);
-        if (section == null) {
-            return null;
-        }
-        int shapeKey = section.indexOf("shape");
-        if (shapeKey < 0) {
-            return null;
-        }
-        int open = section.indexOf('[', shapeKey);
-        int close = section.indexOf(']', open);
-        if (open < 0 || close < 0) {
-            return null;
-        }
-        String[] parts = section.substring(open + 1, close).split(",");
-        long[] shape = new long[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            shape[i] = Long.parseLong(parts[i].trim());
-        }
-        return shape;
-    }
-
-    private static String tensorSection(String header, String tensor) {
-        String needle = "\"" + tensor + "\"";
-        int at = header.indexOf(needle);
-        if (at < 0) {
-            return null;
-        }
-        int braceOpen = header.indexOf('{', at + needle.length());
-        if (braceOpen < 0) {
-            return null;
-        }
-        int braceClose = header.indexOf('}', braceOpen + 1);
-        if (braceClose < 0) {
-            return header.substring(braceOpen);
-        }
-        return header.substring(braceOpen, braceClose + 1);
-    }
-
-    static String metadataValue(String header, String key, String fallback) {
-        int metadata = header.indexOf("\"__metadata__\"");
-        if (metadata < 0) {
-            return fallback;
-        }
-        int close = header.indexOf('}', metadata);
-        String section = header.substring(metadata, close < 0 ? header.length() : close);
-        int keyAt = section.indexOf("\"" + key + "\"");
-        if (keyAt < 0) {
-            return fallback;
-        }
-        int colon = section.indexOf(':', keyAt);
-        int open = section.indexOf('"', colon);
-        int end = section.indexOf('"', open + 1);
-        return section.substring(open + 1, end);
-    }
-
-    private static String quote(String value) {
-        return "\"" + value.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t") + "\"";
     }
 }

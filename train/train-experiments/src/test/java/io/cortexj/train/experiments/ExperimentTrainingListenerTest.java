@@ -22,6 +22,51 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ExperimentTrainingListenerTest {
 
     @Test
+    void failedSecondProjectionPreservesFirstMetric(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        var events = new java.util.ArrayList<String>();
+        var backend = new io.cortexj.train.AdapterTraining.Provider() {
+            private int projections;
+
+            public String id() { return "cpu"; }
+            public boolean adapterAvailable() { return true; }
+            public Support evaluate(TrainingRequest request) { throw new AssertionError(); }
+            public TrainingResult train(TrainingRequest request, Support support) { throw new AssertionError(); }
+            public float[] project(float[] inputs, float weight) {
+                if (++projections == 2) {
+                    assertEquals(java.util.List.of("loss.1"), events);
+                    throw new IllegalStateException("second projection failed");
+                }
+                return new float[]{weight};
+            }
+        };
+        var request = TrainingRequest.builder().model("scalar").dataset("fixture").epochs(3)
+                .strategy(TrainingStrategy.LORA).parameter("revision", "v1")
+                .data(io.cortexj.train.TrainingData.of(new double[]{1}, new double[]{2})).build();
+        var plan = new io.cortexj.train.TrainingPlan(request, io.cortexj.train.standard.Standard.adamW(.05),
+                io.cortexj.train.standard.Loss.meanSquaredError(), null, null, null, null, null);
+        var store = new LocalExperimentStore(root);
+        String id;
+        try (var experiment = store.start("stream", 42L, "fixture", ModelIdentity.of("scalar", "v1"), "cpu")) {
+            id = experiment.id();
+            var bridge = new ExperimentTrainingListener(experiment);
+            var listener = new io.cortexj.train.TrainingListener() {
+                public void onMetric(String job, String name, double value) {
+                    events.add(name);
+                    bridge.onMetric(job, name, value);
+                }
+
+                public void onComplete(TrainingResult result) {
+                    throw new AssertionError("A failed run cannot complete");
+                }
+            };
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> new TrainingJobs(java.util.List.of(backend)).fit(plan, listener));
+            assertEquals("second projection failed", failure.getMessage());
+        }
+        assertEquals(Map.of("loss.1", "1.0"), store.get(id).metrics());
+    }
+
+    @Test
     void metricsStreamIntoTheExperiment() throws Exception {
         Path root = Files.createTempDirectory("train-experiments");
         try {

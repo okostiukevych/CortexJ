@@ -2,11 +2,17 @@
 
 ## Selecting an execution path
 
-The existing `TrainingJobs.start(TrainingRequest)` selects the first FULL
-provider, optionally constrained by `requireBackend`. A configured generic
-remote URL only reports PARTIAL. Language-model jobs retain their native
-checkpoint format. The following deterministic contract covers a small
-CPU LoRA workload, independently of native model training and deployment.
+Train is incubating. `TrainingJobs.start(TrainingRequest)` selects the
+first FULL provider, optionally constrained by `requireBackend`. The native
+DJL decoder takes `lmData`, `lora` and a local `modelPath`. It uses CPU
+F32 with AdamW and masked causal cross entropy. The separate tiny DJL
+example uses SGD and mean squared error. Its first-layer delta alone
+cannot reconstruct the whole network.
+
+Use a request for native jobs. A data-bearing `start(TrainingPlan)` must
+select the rank-one path below. It fails early if the Java optimizer or
+other policies would otherwise be silently replaced by a native loop.
+`Trainers` builds plans and `TrainingJobs` executes them.
 
 Use `TrainingJobs.fit(plan, listener)` for a full-batch rank-one adapter.
 The same path is selectable through `start(plan)` by setting
@@ -92,7 +98,47 @@ and artifact hashes. Resume records the parent digest. Use
 `ExperimentTrainingListener` to store parameters and metrics in an open
 experiment. Legacy providers may omit inputs. Call
 `TrainingContracts.requireManifest` when complete inputs are required.
-The North Star lockfile demo validates the same schema.
+Built-in training paths emit loss metrics during execution.
+`onComplete` runs once after success. A later failed step leaves earlier
+events visible. The default SPI overload forwards the final metrics for
+providers that only implement the legacy method.
+
+### Export and deployment
+
+Pass the rank-one result to `LoRASafetensors.exportRankOne(result, directory)`.
+It checks the original checkpoint digest, exports both trained F32
+factors and returns the deployment manifest. Ship `adapter_model.safetensors`
+and `adapter_config.json` together. Call
+`TrainingContracts.verifyArtifacts(manifest, directory)` against a trusted
+manifest before reading the adapter. The CortexJ tensor names are
+`adapter.A` and `adapter.B`. Other naming schemes need conversion.
+The [North Star example](../examples/north-star) records the trained
+artifact digest in its lockfile. Its test merges the learned scalar
+weight into an ONNX graph and compares Runtime predictions to both the
+frozen base and an uninterrupted run.
+
+### DJL decoder checkpoints
+
+The decoder exports a safetensors file per layer and target plus a
+shared configuration. Save each run in its own `outputDir`. At the end
+of the requested epochs, `checkpoint-0` contains the `decoder.v2` state.
+Pass that directory as `resumeFrom` to run additional epochs. Older
+weight-only snapshots lack optimizer history and are rejected for resume.
+
+The checkpoint binds the decoded base and configuration, dataset identity,
+actual token IDs and masks, LoRA settings, seed, precision, batching, split
+and optimizer settings. The manifest uses the decoded model digest as
+the revision when no revision was supplied. The state stores F32 factors,
+double Adam moments and global epoch and update counters. Warmup continues
+from the restored update count. The seeded split and batch order repeat
+across epochs. Each epoch flushes a short final accumulation group using
+its actual size. The miniature decoder test compares two plus two epochs
+with four uninterrupted epochs on the same CPU engine.
+
+The backend estimates F32 base storage, LoRA factors and gradients,
+double optimizer buffers, hidden activations and logits before loading
+the weights. This estimate excludes temporary copies, native workspaces
+and allocator overhead. Keep memory headroom.
 
 ## Alignment and tests
 
@@ -116,7 +162,19 @@ mvn -B -pl train/train-djl,train/train-remote,examples/north-star -am clean veri
 python3 .github/scripts/check-training.py 17
 ```
 
-For the live CPU test on macOS arm64, add `-Plive-engine` and select
-`-Dtest=DjlTrainingBackendContractTest -Dsurefire.failIfNoSpecifiedTests=false`.
-The native dependency classifier is platform-specific. Promotion and
+On JDK 21 and 25 include `research/research` and use the matching JDK
+number in the report check. For the native CPU tests on macOS arm64
+with JDK 21 run
+
+```sh
+mvn -B -Plive-engine -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
+python3 -B .github/scripts/check-training.py 21 --live
+```
+
+For the additional release check, set `CORTEXJ_E2E_MODEL_DIR` to a
+compatible local base containing config, safetensors, tokenizer and
+`base-q8_0.gguf`. Make llama-server available on PATH or set
+`CORTEXJ_LLAMACPP_SERVER`. Rerun the live build and then run
+`python3 -B .github/scripts/check-training.py 21 --release`.
+A skipped or missing resumed GGUF test fails this check. Promotion and
 release remain a separate decision in #224.
