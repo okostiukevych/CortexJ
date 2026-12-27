@@ -16,6 +16,11 @@ import java.util.UUID;
  */
 public final class WireMessage {
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+
     private static final byte[] DELIMITER = "<IDS|MSG>".getBytes(StandardCharsets.US_ASCII);
 
     /** audit 2026-10-10: DELIMITER is private; the wire layer reads it via this accessor. */
@@ -83,7 +88,7 @@ public final class WireMessage {
                 + "\"username\":\"cortexj\","
                 + "\"session\":" + quote(sessionValue(request))
                 + ",\"date\":\"" + java.time.Instant.now() + "\","
-                + "\"msg_type\":\"" + messageType + "\"}";
+                + "\"version\":\"5.3\",\"msg_type\":" + quote(messageType) + "}";
         return new WireMessage(header, request == null ? "{}" : request.header(),
                 "{}", content, List.of());
     }
@@ -104,12 +109,7 @@ public final class WireMessage {
         if (value == null) {
             return "\"\"";
         }
-        return "\"" + value
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t") + "\"";
+        return com.fasterxml.jackson.databind.node.TextNode.valueOf(value).toString();
     }
 
     /**
@@ -154,56 +154,18 @@ public final class WireMessage {
     }
 
     static String stringValue(String json, String field, String fallback) {
-        if (json == null || field == null) {
-            return fallback;
-        }
-        int at = json.indexOf("\"" + field + "\"");
-        if (at < 0) {
-            return fallback;
-        }
-        int colon = json.indexOf(':', at + field.length() + 2);
-        if (colon < 0) {
-            return fallback;
-        }
-        int open = json.indexOf('"', colon + 1);
-        if (open < 0) {
-            return fallback;
-        }
-        StringBuilder out = new StringBuilder();
-        int i = open + 1;
-        while (i < json.length()) {
-            char ch = json.charAt(i);
-            if (ch == '\\' && i + 1 < json.length()) {
-                char next = json.charAt(i + 1);
-                switch (next) {
-                    case '"':
-                        out.append('"');
-                        break;
-                    case '\\':
-                        out.append('\\');
-                        break;
-                    case 'n':
-                        out.append('\n');
-                        break;
-                    case 'r':
-                        out.append('\r');
-                        break;
-                    case 't':
-                        out.append('\t');
-                        break;
-                    default:
-                        out.append(next);
-                        break;
-                }
-                i += 2;
-                continue;
+        return object(json).path(field).asText(fallback);
+    }
+
+    static com.fasterxml.jackson.databind.JsonNode object(String json) {
+        try {
+            if (json != null) {
+                var parsed = JSON.readTree(json);
+                if (parsed != null && parsed.isObject()) return parsed;
             }
-            if (ch == '"') {
-                return out.toString();
-            }
-            out.append(ch);
-            i++;
+        } catch (java.io.IOException ignored) {
+            // Malformed frames have no usable fields.
         }
-        return fallback;
+        return JSON.createObjectNode();
     }
 }

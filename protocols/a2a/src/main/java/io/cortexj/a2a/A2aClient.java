@@ -1,20 +1,16 @@
 package io.cortexj.a2a;
 
+import io.cortexj.protocol.internal.Rpc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.cortexj.spi.support.HttpGuards;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -34,11 +30,12 @@ public final class A2aClient {
     public static final int DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
+    private final boolean privateHosts;
     private final String baseUrl;
     private final int maxPayloadBytes;
     private final Duration timeout;
     private final HttpClient httpClient;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = Rpc.mapper();
     private final AtomicLong nextId = new AtomicLong(1);
 
     public A2aClient(String baseUrl) {
@@ -52,9 +49,8 @@ public final class A2aClient {
         if (maxPayloadBytes <= 0) {
             throw new IllegalArgumentException("maxPayloadBytes must be positive");
         }
-        if (!allowPrivateHosts) {
-            HttpGuards.requirePublicHttpUrl(baseUrl);
-        }
+        this.privateHosts = allowPrivateHosts;
+        Rpc.endpoint(baseUrl.trim(), allowPrivateHosts);
         String trimmed = baseUrl.trim();
         this.baseUrl = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
         this.maxPayloadBytes = maxPayloadBytes;
@@ -76,7 +72,7 @@ public final class A2aClient {
         JsonNode skillsNode = node.path("skills");
         if (skillsNode.isArray()) {
             for (JsonNode s : skillsNode) {
-                skills.add(s.asText(""));
+                skills.add(s.path("name").asText(s.asText("")));
             }
         }
         return new AgentCard(
@@ -91,21 +87,21 @@ public final class A2aClient {
     public A2aTask sendTask(String taskId, String input) throws IOException {
         ObjectNode params = buildTaskParams(taskId, input);
         JsonNode result = rpc("tasks/send", params);
-        return parseTask(result);
+        return parseTask(result, params.path("id").asText());
     }
 
     public A2aTask getTask(String taskId) throws IOException {
         ObjectNode params = mapper.createObjectNode();
         params.put("id", taskId);
         JsonNode result = rpc("tasks/get", params);
-        return parseTask(result);
+        return parseTask(result, params.path("id").asText());
     }
 
     public A2aTask cancelTask(String taskId) throws IOException {
         ObjectNode params = mapper.createObjectNode();
         params.put("id", taskId);
         JsonNode result = rpc("tasks/cancel", params);
-        return parseTask(result);
+        return parseTask(result, params.path("id").asText());
     }
 
     public A2aTask sendTaskSubscribe(String taskId, String input, Consumer<A2aTask> onEvent) throws IOException {
@@ -124,50 +120,29 @@ public final class A2aClient {
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
                 .build();
-        HttpResponse<InputStream> response;
-        try {
-            response = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted during A2A SSE subscribe", interrupted);
-        }
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("A2A SSE HTTP error " + response.statusCode());
-        }
-        A2aTask last = null;
-        int totalBytes = 0;
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                totalBytes += line.length() + 1;
-                if (totalBytes > maxPayloadBytes) {
-                    throw new IOException("A2A SSE stream exceeded maxPayloadBytes (" + maxPayloadBytes + ")");
-                }
-                if (line.startsWith("data:")) {
-                    String json = line.substring(5).trim();
-                    if (!json.isEmpty()) {
-                        JsonNode envelope = mapper.readTree(json);
-                        A2aTask task = parseTask(envelope.path("result"));
-                        last = task;
-                        if (onEvent != null) {
-                            onEvent.accept(task);
-                        }
-                    }
-                }
+        return Rpc.send(httpClient, req, privateHosts, maxPayloadBytes, timeout, (response, body) -> {
+            String type = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim();
+            if (!"text/event-stream".equalsIgnoreCase(type)) {
+                Rpc.result(mapper.readTree(body), reqBody.get("id"));
+                throw new IOException("Expected A2A SSE");
             }
-        }
-        if (last == null) {
-            throw new IOException("A2A SSE stream ended without any task status events");
-        }
-        return last;
+            var last = new java.util.concurrent.atomic.AtomicReference<A2aTask>();
+            Rpc.events(body, data -> {
+                JsonNode event = Rpc.result(mapper.readTree(data), reqBody.get("id"));
+                A2aTask task = parseTask(event, reqBody.path("params").path("id").asText());
+                boolean terminal = task.state() != A2aTaskState.WORKING && task.state() != A2aTaskState.SUBMITTED;
+                if (event.path("final").asBoolean(false) != terminal) throw new IOException("Invalid final status");
+                last.set(task);
+                if (onEvent != null) onEvent.accept(task);
+                return terminal;
+            });
+            return last.get();
+        });
     }
 
     private ObjectNode buildTaskParams(String taskId, String input) {
         ObjectNode params = mapper.createObjectNode();
-        if (taskId != null && !taskId.trim().isEmpty()) {
-            params.put("id", taskId.trim());
-        }
+        params.put("id", taskId == null || taskId.isBlank() ? java.util.UUID.randomUUID().toString() : taskId.trim());
         ObjectNode message = params.putObject("message");
         message.put("role", "user");
         ArrayNode parts = message.putArray("parts");
@@ -194,52 +169,26 @@ public final class A2aClient {
                 .build();
         String body = executeBounded(req);
         JsonNode resp = mapper.readTree(body);
-        if (resp.has("error") && !resp.get("error").isNull()) {
-            JsonNode err = resp.get("error");
-            throw new IOException("A2A JSON-RPC error " + err.path("code").asInt(-1)
-                    + ": " + err.path("message").asText("unknown error"));
-        }
-        return resp.path("result");
+        return Rpc.result(resp, reqBody.get("id"));
     }
 
     private String executeBounded(HttpRequest req) throws IOException {
-        HttpResponse<InputStream> response;
+        return Rpc.send(httpClient, req, privateHosts, maxPayloadBytes, timeout,
+                (response, body) -> new String(body.readAllBytes(), StandardCharsets.UTF_8));
+    }
+
+    private static A2aTask parseTask(JsonNode node, String expected) throws IOException {
+        String id = node.path("id").asText();
+        if (id.isBlank() || !id.equals(expected)) throw new IOException("Mismatched task id");
+        JsonNode status = node.path("status");
+        String stateName = status.path("state").asText().toUpperCase(java.util.Locale.ROOT);
         try {
-            response = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted during A2A HTTP call", interrupted);
+            var state = A2aTaskState.valueOf(stateName);
+            String output = status.path("message").path("parts").path(0).path("text")
+                    .asText(node.path("output").asText(""));
+            return new A2aTask(id, state, output);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Unsupported task state", invalid);
         }
-        String body;
-        try (InputStream in = response.body()) {
-            body = readBounded(in, maxPayloadBytes);
-        }
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("A2A HTTP error " + response.statusCode() + ": " + body);
-        }
-        return body;
-    }
-
-    private static String readBounded(InputStream in, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int total = 0;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            total += n;
-            if (total > maxBytes) {
-                throw new IOException("A2A HTTP response exceeds maxPayloadBytes (" + maxBytes + " bytes)");
-            }
-            out.write(buf, 0, n);
-        }
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    private static A2aTask parseTask(JsonNode node) {
-        String id = node.path("id").asText("unknown");
-        String stateName = node.path("status").path("state").asText("FAILED");
-        A2aTaskState state = A2aTaskState.valueOf(stateName);
-        String output = node.path("output").asText("");
-        return new A2aTask(id, state, output);
     }
 }

@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-eval-api</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Eval API</name>
   <description>Evaluation &amp; regression harness contracts: EvalSuite, EvalCase, Grader SPI, EvalReport, RegressionDiff (#267).</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.eval.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.eval.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-api</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
   </dependencies>
 </project>

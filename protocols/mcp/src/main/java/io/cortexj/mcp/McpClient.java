@@ -1,5 +1,6 @@
 package io.cortexj.mcp;
 
+import io.cortexj.protocol.internal.Rpc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,7 +26,7 @@ public final class McpClient implements AutoCloseable {
 
     private final McpTransport transport;
     private final boolean allowRemoteToolExecution;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = Rpc.mapper();
     private final AtomicLong nextId = new AtomicLong(1);
 
     public McpClient(McpTransport transport) {
@@ -52,33 +53,32 @@ public final class McpClient implements AutoCloseable {
         params.put("protocolVersion", PROTOCOL_VERSION);
         ObjectNode clientInfo = params.putObject("clientInfo");
         clientInfo.put("name", "cortexj-mcp");
-        clientInfo.put("version", "1.0.3");
+        clientInfo.put("version", Rpc.implementationVersion());
         params.putObject("capabilities");
 
         JsonNode result = rpc("initialize", params);
-        return result.path("serverInfo").path("name").asText("unknown");
+        if (!PROTOCOL_VERSION.equals(result.path("protocolVersion").textValue())
+                || !result.path("capabilities").isObject() || !result.path("serverInfo").path("name").isTextual()) {
+            throw new IOException("Invalid or unsupported MCP handshake");
+        }
+        transport.notifyServer(mapper.createObjectNode().put("jsonrpc", "2.0")
+                .put("method", "notifications/initialized").toString());
+        return result.get("serverInfo").get("name").asText();
     }
 
     /**
      * Lists all tools advertised by the MCP server.
      */
     public List<McpTool> listTools() throws IOException {
-        JsonNode result = rpc("tools/list", mapper.createObjectNode());
-        JsonNode toolsNode = result.path("tools");
-        if (!toolsNode.isArray()) {
-            return Collections.emptyList();
-        }
+        List<JsonNode> toolsNode = list("tools");
         List<McpTool> tools = new ArrayList<>();
         for (JsonNode node : toolsNode) {
             String name = node.path("name").asText("");
-            if (name.isEmpty()) {
-                continue;
-            }
+            if (name.isBlank()) throw new IOException("Missing tool name");
             String desc = node.path("description").asText("");
             JsonNode schema = node.path("inputSchema");
-            String schemaJson = schema.isMissingNode() || schema.isNull()
-                    ? "{\"type\":\"object\",\"properties\":{}}"
-                    : mapper.writeValueAsString(schema);
+            if (!schema.isObject()) throw new IOException("Missing tool input schema");
+            String schemaJson = mapper.writeValueAsString(schema);
             tools.add(new McpTool(name, desc, schemaJson));
         }
         return Collections.unmodifiableList(tools);
@@ -113,9 +113,13 @@ public final class McpClient implements AutoCloseable {
         JsonNode argsNode = (argumentsJson == null || argumentsJson.trim().isEmpty())
                 ? mapper.createObjectNode()
                 : mapper.readTree(argumentsJson);
+        if (argsNode == null || !argsNode.isObject()) throw new IOException("Expected tool arguments object");
         params.set("arguments", argsNode);
 
         JsonNode result = rpc("tools/call", params);
+        if (!result.path("content").isArray() || (result.has("isError") && !result.get("isError").isBoolean())) {
+            throw new IOException("Malformed tool result");
+        }
         boolean isError = result.path("isError").asBoolean(false);
         StringBuilder text = new StringBuilder();
         JsonNode content = result.path("content");
@@ -136,11 +140,7 @@ public final class McpClient implements AutoCloseable {
      * Lists resources exposed by the MCP server.
      */
     public List<McpResource> listResources() throws IOException {
-        JsonNode result = rpc("resources/list", mapper.createObjectNode());
-        JsonNode resNode = result.path("resources");
-        if (!resNode.isArray()) {
-            return Collections.emptyList();
-        }
+        List<JsonNode> resNode = list("resources");
         List<McpResource> out = new ArrayList<>();
         for (JsonNode node : resNode) {
             String uri = node.path("uri").asText("");
@@ -178,12 +178,35 @@ public final class McpClient implements AutoCloseable {
 
         String rawResponse = transport.send(mapper.writeValueAsString(req));
         JsonNode response = mapper.readTree(rawResponse);
-        if (response.has("error") && !response.get("error").isNull()) {
-            JsonNode err = response.get("error");
-            throw new IOException("MCP JSON-RPC error " + err.path("code").asInt(-1)
-                    + ": " + err.path("message").asText("unknown error"));
+        return Rpc.result(response, req.get("id"));
+    }
+
+    public List<String> listPrompts() throws IOException {
+        List<String> names = new ArrayList<>();
+        for (JsonNode item : list("prompts")) names.add(item.path("name").asText());
+        return List.copyOf(names);
+    }
+
+    public String getPrompt(String name) throws IOException {
+        JsonNode messages = rpc("prompts/get", mapper.createObjectNode().put("name", name)).path("messages");
+        if (!messages.isArray() || messages.isEmpty()) throw new IOException("Missing prompt messages");
+        return messages.get(0).path("content").path("text").asText();
+    }
+
+    private List<JsonNode> list(String kind) throws IOException {
+        List<JsonNode> items = new ArrayList<>();
+        ObjectNode params = mapper.createObjectNode();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int page = 0; page < 100; page++) {
+            JsonNode result = rpc(kind + "/list", params);
+            if (!result.path(kind).isArray()) throw new IOException("Missing " + kind + " list");
+            result.get(kind).forEach(items::add);
+            if (!result.hasNonNull("nextCursor")) return items;
+            String next = result.path("nextCursor").textValue();
+            if (next == null || next.isBlank() || !seen.add(next)) throw new IOException("Invalid cursor");
+            params.put("cursor", next);
         }
-        return response.path("result");
+        throw new IOException("Discovery page limit exceeded");
     }
 
     @Override

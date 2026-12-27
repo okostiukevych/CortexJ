@@ -1,14 +1,12 @@
 package io.cortexj.mcp;
 
+import io.cortexj.protocol.internal.Rpc;
 import io.cortexj.spi.support.HttpGuards;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
@@ -25,6 +23,8 @@ public final class HttpMcpTransport implements McpTransport {
     public static final int DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
+    private final boolean privateHosts;
+    private String sessionId;
     private final URI endpoint;
     private final HttpClient httpClient;
     private final int maxPayloadBytes;
@@ -44,9 +44,8 @@ public final class HttpMcpTransport implements McpTransport {
         if (maxPayloadBytes <= 0) {
             throw new IllegalArgumentException("maxPayloadBytes must be positive");
         }
-        if (!allowPrivateHosts) {
-            HttpGuards.requirePublicHttpUrl(endpointUrl);
-        }
+        this.privateHosts = allowPrivateHosts;
+        Rpc.endpoint(endpointUrl.trim(), privateHosts);
         this.endpoint = URI.create(endpointUrl.trim());
         this.maxPayloadBytes = maxPayloadBytes;
         this.timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
@@ -57,7 +56,7 @@ public final class HttpMcpTransport implements McpTransport {
     }
 
     @Override
-    public String send(String jsonRpcRequest) throws IOException {
+    public synchronized String send(String jsonRpcRequest) throws IOException {
         if (jsonRpcRequest == null || jsonRpcRequest.trim().isEmpty()) {
             throw new IllegalArgumentException("jsonRpcRequest must not be blank");
         }
@@ -65,67 +64,39 @@ public final class HttpMcpTransport implements McpTransport {
         if (payload.length > maxPayloadBytes) {
             throw new IOException("MCP HTTP request exceeds maxPayloadBytes (" + payload.length + " > " + maxPayloadBytes + ")");
         }
-        HttpRequest req = HttpRequest.newBuilder(endpoint)
-                .timeout(timeout)
+        var mapper = Rpc.mapper();
+        var message = mapper.readTree(payload);
+        var builder = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
-                .build();
-        HttpResponse<InputStream> response;
-        try {
-            response = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while sending MCP HTTP request", interrupted);
-        }
-        String body;
-        try (InputStream in = response.body()) {
-            body = readBounded(in, maxPayloadBytes);
-        }
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("MCP HTTP error " + response.statusCode() + ": " + body);
-        }
-        String contentType = response.headers().firstValue("Content-Type").orElse("");
-        if (contentType.contains("text/event-stream")) {
-            return extractLastSseData(body);
-        }
-        return body;
-    }
-
-    private static String readBounded(InputStream in, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int total = 0;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            total += n;
-            if (total > maxBytes) {
-                throw new IOException("MCP HTTP response exceeds maxPayloadBytes (" + maxBytes + " bytes)");
+                .header("MCP-Protocol-Version", McpClient.PROTOCOL_VERSION);
+        if (sessionId != null) builder.header("Mcp-Session-Id", sessionId);
+        HttpRequest req = builder.POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+        return Rpc.send(httpClient, req, privateHosts, maxPayloadBytes, timeout, (response, body) -> {
+            if (!message.has("id")) {
+                if (response.statusCode() != 202) throw new IOException("MCP notification was not accepted");
+                return "";
             }
-            out.write(buf, 0, n);
-        }
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    private static String extractLastSseData(String sseBody) throws IOException {
-        String lastData = null;
-        String[] lines = sseBody.split("\\r?\\n");
-        for (String line : lines) {
-            if (line.startsWith("data:")) {
-                String data = line.substring(5).trim();
-                if (!data.isEmpty() && !"[DONE]".equals(data)) {
-                    lastData = data;
-                }
+            if ("initialize".equals(message.path("method").asText())) {
+                sessionId = response.headers().firstValue("Mcp-Session-Id").orElse(null);
+                if (sessionId != null && !sessionId.matches("[!-~]+")) throw new IOException("Invalid MCP session id");
             }
-        }
-        if (lastData == null) {
-            throw new IOException("No JSON-RPC data event found in SSE response");
-        }
-        return lastData;
+            String type = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim();
+            if ("text/event-stream".equalsIgnoreCase(type)) {
+                var reply = new StringBuilder();
+                Rpc.events(body, data -> {
+                    var frame = mapper.readTree(data);
+                    if (!frame.has("id") || frame.has("method")) return false;
+                    if (!message.get("id").equals(frame.get("id"))) return false;
+                    reply.append(data);
+                    return true;
+                });
+                return reply.toString();
+            }
+            if (!"application/json".equalsIgnoreCase(type)) throw new IOException("Unexpected MCP content type");
+            return new String(body.readAllBytes(), StandardCharsets.UTF_8);
+        });
     }
 
-    @Override
-    public void close() {
-        // java.net.http.HttpClient manages its own connection pool
-    }
+    @Override public void close() { }
 }

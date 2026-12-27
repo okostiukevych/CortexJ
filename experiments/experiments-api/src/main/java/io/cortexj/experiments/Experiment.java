@@ -31,4 +31,9 @@ public interface Experiment extends AutoCloseable {
      * The dataset fingerprint captured at start (empty while unknown).
      */
     String datasetFingerprint();
+
+    /** Stores with staging can abandon an incomplete run without publishing it. */
+    default void abort() throws Exception {
+        close();
+    }
 }

@@ -35,3 +35,12 @@ coverage for CSV/Parquet now, rest per-adapter later; Runtime impact
 
 - `data-api` stays dependency-free; every new format is additive.
 - Provenance (`datasetFingerprint`) flows into experiments unchanged.
+
+## Phase 2 adapter scope (§137.3)
+
+The filesystem corpus adapter streams sorted UTF-8 files. Flat local Hugging
+Face exports can use the existing JSONL, Parquet or Arrow adapters when their
+schema matches. Defer a dedicated Hugging Face adapter until the contract
+covers split metadata, nested features and media references. Defer the DJL
+dataset bridge until ownership of native batches is specified in Training.
+This keeps the Data API independent of engine selection and native lifetimes.

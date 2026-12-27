@@ -19,22 +19,22 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-data</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-train-djl-models</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.train.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
@@ -112,10 +112,55 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-ollama</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-triton</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-mlx</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-openvino</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-onnx-genai</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-litert</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-runtime-executorch</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit</artifactId>
       <version>1.4.0</version>
       <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-eval-runner</artifactId>
+      <version>${cortexj.eval.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-local</artifactId>
+      <version>${cortexj.experiments.version}</version>
     </dependency>
   </dependencies>
   <build>

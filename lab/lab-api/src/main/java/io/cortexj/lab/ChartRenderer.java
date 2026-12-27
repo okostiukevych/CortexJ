@@ -42,6 +42,10 @@ public final class ChartRenderer {
         int plotTop = 40;
         int plotBottom = 210;
         int plotHeight = plotBottom - plotTop;
+        boolean negative = java.util.Arrays.stream(values).anyMatch(v -> v < 0);
+        boolean positive = java.util.Arrays.stream(values).anyMatch(v -> v > 0);
+        int extent = negative && positive ? plotHeight / 2 : plotHeight;
+        int baseline = negative ? plotBottom - extent : plotBottom;
         int barGap = 12;
         int barWidth = Math.max(16, (width - 80 - barGap * labels.size()) / labels.size());
 
@@ -55,22 +59,22 @@ public final class ChartRenderer {
                     .append("font-family=\"sans-serif\" font-size=\"14\" font-weight=\"bold\" fill=\"#1f2937\">")
                     .append(escapeXml(title)).append("</text>");
         }
-        svg.append("<line x1=\"40\" y1=\"").append(plotBottom).append("\" x2=\"").append(width - 20)
-                .append("\" y2=\"").append(plotBottom).append("\" stroke=\"#9ca3af\" stroke-width=\"1\"/>");
+        svg.append("<line x1=\"40\" y1=\"").append(baseline).append("\" x2=\"").append(width - 20)
+                .append("\" y2=\"").append(baseline).append("\" stroke=\"#9ca3af\" stroke-width=\"1\"/>");
 
         for (int i = 0; i < values.length; i++) {
             double v = values[i];
-            int barH = Math.max(1, (int) Math.round((Math.abs(v) / max) * plotHeight));
+            int barH = (int) Math.round((Math.abs(v) / max) * extent);
             int x = 50 + i * (barWidth + barGap);
-            int y = plotBottom - barH;
+            int y = v < 0 ? baseline : baseline - barH;
             String color = v < 0 ? "#dc2626" : "#2563eb";
             svg.append("<rect x=\"").append(x).append("\" y=\"").append(y)
                     .append("\" width=\"").append(barWidth).append("\" height=\"").append(barH)
                     .append("\" fill=\"").append(color).append("\" rx=\"2\"/>");
-            svg.append("<text x=\"").append(x + barWidth / 2).append("\" y=\"").append(y - 4)
+            svg.append("<text x=\"").append(x + barWidth / 2).append("\" y=\"").append(v < 0 ? y + barH + 10 : y - 4)
                     .append("\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#374151\">")
                     .append(String.format(Locale.ROOT, "%.3g", v)).append("</text>");
-            svg.append("<text x=\"").append(x + barWidth / 2).append("\" y=\"").append(plotBottom + 16)
+            svg.append("<text x=\"").append(x + barWidth / 2).append("\" y=\"").append(plotBottom + 27)
                     .append("\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#374151\">")
                     .append(escapeXml(labels.get(i))).append("</text>");
         }
@@ -101,6 +105,9 @@ public final class ChartRenderer {
         double spanX = maxX == minX ? 1.0 : (maxX - minX);
         double spanY = maxY == minY ? 1.0 : (maxY - minY);
 
+        if (!Double.isFinite(spanX) || !Double.isFinite(spanY)) {
+            throw new IllegalArgumentException("Line range exceeds floating-point precision");
+        }
         int width = 480;
         int height = 260;
         int left = 50;
@@ -143,6 +150,18 @@ public final class ChartRenderer {
     /**
      * Renders experiment metrics (name -> numeric value) as an SVG bar chart.
      */
+    public static Displayable experimentChartSvg(io.cortexj.experiments.ExperimentRecord run) {
+        Map<String, Double> values = new java.util.LinkedHashMap<>();
+        run.metrics().forEach((key, value) -> {
+            try {
+                values.put(key, Double.valueOf(value));
+            } catch (NumberFormatException ignored) {
+                // Textual metrics such as regression labels are not numeric samples.
+            }
+        });
+        return metricsChartSvg(run.name(), values);
+    }
+
     public static Displayable metricsChartSvg(String title, Map<String, Double> metrics) {
         if (metrics == null || metrics.isEmpty()) {
             throw new IllegalArgumentException("metrics must not be empty");
@@ -152,7 +171,8 @@ public final class ChartRenderer {
         int idx = 0;
         for (Map.Entry<String, Double> entry : metrics.entrySet()) {
             labels.add(entry.getKey());
-            values[idx++] = entry.getValue() == null ? 0.0 : entry.getValue();
+            if (entry.getValue() == null) throw new IllegalArgumentException("Missing metric");
+            values[idx++] = entry.getValue();
         }
         return barChartSvg(title, labels, values);
     }
@@ -173,7 +193,8 @@ public final class ChartRenderer {
             Object lbl = labelsCol.get(i);
             Object val = valuesCol.get(i);
             labels.add(lbl == null ? "" : lbl.toString());
-            values[i] = val instanceof Number ? ((Number) val).doubleValue() : 0.0;
+            if (!(val instanceof Number number)) throw new IllegalArgumentException("Missing or non-numeric value at row " + i);
+            values[i] = number.doubleValue();
         }
         return barChartSvg(valueColumn + " by " + labelColumn, labels, values);
     }
@@ -202,6 +223,7 @@ public final class ChartRenderer {
             }
         }
         double span = max == min ? 1.0 : (max - min);
+        if (!Double.isFinite(span)) throw new IllegalArgumentException("Matrix range exceeds floating-point precision");
         int cell = 28;
         int padTop = (title != null && !title.isEmpty()) ? 34 : 10;
         int width = cols * cell + 20;

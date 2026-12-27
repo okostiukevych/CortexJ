@@ -11,6 +11,8 @@ import java.util.List;
 
 public final class GenerationRequest {
 
+    private final String experimentRunId;
+    private final String evalCaseId;
     private final String prompt;
     private final List<ChatMessage> messages;
     private final Double temperature;
@@ -23,6 +25,8 @@ public final class GenerationRequest {
     private final RuntimeOptions runtimeOptions;
 
     private GenerationRequest(Builder builder) {
+        this.experimentRunId = builder.experimentRunId;
+        this.evalCaseId = builder.evalCaseId;
         this.prompt = builder.prompt;
         this.messages = Collections.unmodifiableList(new ArrayList<ChatMessage>(builder.messages));
         this.temperature = builder.temperature;
@@ -41,6 +45,14 @@ public final class GenerationRequest {
 
     public static GenerationRequest prompt(String prompt) {
         return builder().prompt(prompt).build();
+    }
+
+    public String experimentRunId() {
+        return experimentRunId;
+    }
+
+    public String evalCaseId() {
+        return evalCaseId;
     }
 
     public String prompt() {
@@ -89,6 +101,22 @@ public final class GenerationRequest {
     }
 
     public static final class Builder {
+
+        private String experimentRunId;
+
+        /** Optional opaque telemetry identifier. Never include request content. */
+        public Builder experimentRunId(String id) {
+            this.experimentRunId = id;
+            return this;
+        }
+
+        private String evalCaseId;
+
+        /** Optional opaque telemetry identifier. Never include request content. */
+        public Builder evalCaseId(String id) {
+            this.evalCaseId = id;
+            return this;
+        }
 
         private String prompt;
         private final List<ChatMessage> messages = new ArrayList<ChatMessage>();

@@ -16,4 +16,9 @@ public interface ExperimentStore {
     List<ExperimentRecord> list();
 
     ExperimentRecord get(String id);
+
+    /** Delete a committed, unprotected run. Return false for an absent run. */
+    default boolean delete(String id) {
+        throw new UnsupportedOperationException("Store does not support deletion");
+    }
 }

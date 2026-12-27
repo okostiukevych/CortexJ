@@ -10,16 +10,19 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-research</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Research</name>
   <description>Academic and research workflow records: model/dataset cards, citation metadata, experiment bundles (ADR-028). Java 21.</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.research.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.research.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>21</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-provenance</artifactId>
-      <version>${project.version}</version>
+      <version>${project.parent.version}</version>
     </dependency>
   </dependencies>
 </project>

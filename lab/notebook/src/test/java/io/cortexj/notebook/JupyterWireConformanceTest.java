@@ -86,6 +86,20 @@ class JupyterWireConformanceTest {
                     && m.content().contains("cortexj-card")), "HTML display_data must arrive on iopub");
 
             // 7. is_complete_request & complete_request
+            String code = "System.out.print(\"hello\"); System.err.print(\"warning\"); "
+                    + "io.cortexj.lab.ChartRenderer.matrixHeatmapSvg(\"matrix\", new double[][]{{1,2}}).toWireToken()";
+            WireMessage rich = client.sendShell("execute_request", "{\"code\":" + WireMessage.quoteValue(code) + "}");
+            assertTrue(rich.content().contains("\"status\":\"ok\""), rich.content());
+            var output = client.drainIopub(12, 400);
+            for (String name : List.of("stdout", "stderr")) {
+                assertTrue(output.stream().anyMatch(m -> m.messageType().equals("stream")
+                        && m.content().contains(name) && m.parentMessageId().equals(rich.parentMessageId())), name);
+            }
+            assertTrue(output.stream().anyMatch(m -> m.messageType().equals("display_data")
+                    && m.content().contains("matrix") && m.content().contains("image/svg+xml")));
+            client.sendShell("execute_request", "{\"code\":\"123\",\"silent\":true}");
+            assertTrue(client.drainIopub(6, 300).stream().allMatch(m -> m.messageType().equals("status")));
+
             WireMessage incomplete = client.sendShell("is_complete_request", "{\"code\":\"int x = (\"}");
             assertEquals("is_complete_reply", incomplete.messageType());
             assertTrue(incomplete.content().contains("incomplete"));
@@ -95,6 +109,7 @@ class JupyterWireConformanceTest {
             assertEquals("complete_reply", comp.messageType());
             assertTrue(comp.content().contains("\"status\":\"ok\""), comp.content());
             assertTrue(comp.content().contains("valueOf"), comp.content());
+            assertTrue(comp.content().contains("\"cursor_start\":7"), comp.content());
 
             // 8. interrupt_request on control channel
             WireMessage intr = client.sendControl("interrupt_request", "{}");

@@ -33,6 +33,14 @@ none (new modules only); native cost = none.
 
 ## Consequences
 
-- `lab-api` exposes `LabSession` as an interface so the future kernel
+- `lab-api` exposes `LabSession` as a class so the future kernel
  adapter is a new implementation, not a rewrite.
 - Jupyter-specific work is tracked, not silently dropped.
+
+## Phase 3 update
+
+The Java 17 kernel now supports the [documented Jupyter 5.3 subset](../../lab/README.md),
+including signed control messages and rich display. Managed sessions can
+attach a versioned environment manifest via the Experiments API. The generated
+Maven project runs a JUnit test on all three host operating systems in CI.
+Interactive stdin and frontend installation remain separate work.

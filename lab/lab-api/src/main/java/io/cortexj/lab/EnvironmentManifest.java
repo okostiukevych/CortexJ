@@ -31,7 +31,8 @@ public final class EnvironmentManifest {
         if (environment == null) {
             throw new IllegalArgumentException("environment must not be null");
         }
-        this.schemaVersion = schemaVersion <= 0 ? CURRENT_SCHEMA_VERSION : schemaVersion;
+        if (schemaVersion != CURRENT_SCHEMA_VERSION) throw new IllegalArgumentException("Unknown Lab schema");
+        this.schemaVersion = schemaVersion;
         this.environment = environment;
         this.trackVersions = trackVersions == null
                 ? Collections.emptyMap()
@@ -73,6 +74,7 @@ public final class EnvironmentManifest {
         sb.append("  \"availableCores\": ").append(environment.availableCores()).append(",\n");
         sb.append("  \"cortexjVersion\": ").append(quote(environment.cortexjVersion())).append(",\n");
         sb.append("  \"timestampMillis\": ").append(environment.timestampMillis()).append(",\n");
+        sb.append("  \"modules\": [\"cortexj-lab-api\", \"cortexj-data-api\", \"cortexj-experiments-api\", \"cortexj-planner\"],\n");
         sb.append("  \"trackVersions\": ").append(mapToJson(trackVersions)).append(",\n");
         sb.append("  \"kernelSettings\": ").append(mapToJson(kernelSettings)).append("\n");
         sb.append("}\n");
@@ -109,13 +111,14 @@ public final class EnvironmentManifest {
     }
 
     private static String quote(String s) {
-        if (s == null) {
-            return "\"\"";
+        if (s == null) return "null";
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c < 32) out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) c));
+            else out.append(c);
         }
-        return "\"" + s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t") + "\"";
+        return out.append('"').toString();
     }
 }

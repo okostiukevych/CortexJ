@@ -18,6 +18,11 @@
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-nn</artifactId>
+      <version>${cortexj.research.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
       <artifactId>cortexj-starter-java21</artifactId>
       <version>${project.version}</version>
     </dependency>

@@ -10,21 +10,24 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-eval-runner</artifactId>
+  <version>1.0.3</version>
   <name>CortexJ Eval Runner</name>
   <description>Evaluation runner with deterministic graders, tool-trajectory checks, LLM-as-a-Judge, and Experiments integration (#267).</description>
   <properties>
+    <cortexj.compat.baseline>${cortexj.eval.baseline}</cortexj.compat.baseline>
+    <cortexj.compat.module.skip>${cortexj.compat.eval.skip}</cortexj.compat.module.skip>
     <cortexj.shared.release>17</cortexj.shared.release>
   </properties>
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-eval-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.eval.version}</version>
     </dependency>
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-api</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
     </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
@@ -33,7 +36,32 @@
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-local</artifactId>
-      <version>${project.version}</version>
+      <version>${cortexj.experiments.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-guardrails</artifactId>
+      <version>${project.parent.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-json</artifactId>
+      <version>${cortexj.data.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-data-parquet</artifactId>
+      <version>${cortexj.data.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-yaml</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-platform-tck</artifactId>
+      <version>${project.parent.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

@@ -10,6 +10,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ModelDomainTest {
 
     @Test
+    void identifiesOnlyKnownEdgeModelFormats() {
+        for (String file : new String[]{"model.litertlm", "model.TFLITE", "model.task"}) {
+            assertEquals(ArtifactFormat.LITERT, ArtifactFormat.fromFileName(file));
+        }
+        assertEquals(ArtifactFormat.EXECUTORCH, ArtifactFormat.fromFileName("model.pte"));
+        for (String file : new String[]{"openvino_model.xml", "dir/openvino_model.xml",
+                "folder\\openvino_model.xml", "model.openvino.xml", "model.ov.xml"}) {
+            assertEquals(ArtifactFormat.OPENVINO_IR, ArtifactFormat.fromFileName(file));
+        }
+        assertEquals(ArtifactFormat.UNKNOWN, ArtifactFormat.fromFileName("not_openvino_model.xml"));
+        assertEquals(ArtifactFormat.UNKNOWN, ArtifactFormat.fromFileName("pom.xml"));
+        assertTrue(ArtifactFormat.OPENVINO_IR.isExecutableWeights());
+        assertTrue(ArtifactFormat.EXECUTORCH.isExecutableWeights());
+        assertTrue(ArtifactFormat.LITERT.isExecutableWeights());
+    }
+
+    @Test
     void modelReferenceNormalizesAndEquals() {
         ModelReference a = ModelReference.of(" Qwen/Qwen3-8B ");
         ModelReference b = ModelReference.of("Qwen/Qwen3-8B");
