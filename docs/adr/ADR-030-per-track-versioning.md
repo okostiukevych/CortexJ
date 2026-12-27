@@ -6,7 +6,7 @@
 
 ## Context
 
-CortexJ ships a stable Runtime (`1.0.x`) alongside six incubating platform tracks
+At the time of this decision, CortexJ shipped a stable Runtime (`1.0.x`) alongside six incubating platform tracks
 (`Data`, `Experiments`, `Lab`, `Tensor/Autograd`, `Train/PEFT`, `Research`). Before this change
 all modules inherited the reactor root version (`1.0.3`), which couples track maturity
 to Runtime releases.
@@ -29,7 +29,9 @@ to Runtime releases.
 Each of the six tracks starts at its existing Maven coordinate `1.0.3`.
 The maintainer chose explicit module versions without flattening. This preserves
 existing dependency resolution. These inherited historical numbers do **not**
-certify maturity. All six tracks remain incubating until the gates in ADR-031 pass.
+certify maturity. Each track must pass the gates in ADR-031 independently.
+[ADR-035](ADR-035-tensor-autograd-promotion.md) records the first stable
+Tensor and Autograd release.
 
 - The published 1.0.3 parent predates track properties. Use a fresh parent
   coordinate whenever those properties change. Every child references that

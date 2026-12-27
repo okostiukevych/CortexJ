@@ -35,7 +35,7 @@ used by the demo belongs to Research. Its maturity is tracked in
 
 | Criterion | Evidence and disposition |
 | --- | --- |
-| 1. Stable API | **Approved.** No `experimental.*` packages or deprecated declarations found in Tensor, Autograd or the TCK. See [API stability](../api-stability.md) for the track boundary. |
+| 1. Stable API | **Approved.** No `experimental.*` packages or deprecated declarations found in Tensor, Autograd or the TCK. See [API stability](https://okostiukevych.github.io/CortexJ-site/docs/reference/api-stability/) for the track boundary. |
 | 2. Reference CPU | **Pass.** [CPU provider suite](../../tensor/tensor-cpu/src/test/java/io/cortexj/tensor/cpu/CpuBackendContractTest.java) passed 16 tests on JDK 21 and 25. |
 | 3. Accelerated provider | **Pass for Vector.** [Vector provider suite](../../tensor/tensor-vector/src/test/java/io/cortexj/tensor/vector/VectorBackendContractTest.java) passed 15 tests on both JDKs. Compilation, execution and Javadoc require `--add-modules jdk.incubator.vector` in the provider. The [provider POM](../../tensor/tensor-vector/pom.xml) supplies the doclet options. The staged Javadoc contains `VectorBackend.html`. |
 | 4. Core operations | **Pass for the declared matrix.** [TensorBackendContract](../../tck/tensor/src/main/java/io/cortexj/tensor/tck/TensorBackendContract.java) exercises [41 fixtures](../../tck/tensor/src/main/resources/io/cortexj/tensor/tck/golden-v1.tsv) across 21 primitive and five composed operations. Random repeatability is tested separately. See [numerical tolerances](../../tensor/README.md#reference-data). |
@@ -72,7 +72,8 @@ used by the demo belongs to Research. Its maturity is tracked in
 
 The campaign's `1.0.0` means first stable contract. Those coordinates already
 exist for Tensor API and Autograd. Follow [ADR-030](ADR-030-per-track-versioning.md)
-and choose a higher version. Publish the track at **1.0.4** under **tensor-1.0.4**.
+for independent versioning. We released **1.0.4** as
+[tensor-1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/tensor-1.0.4).
 The parent and detached BOM use `1.0.4-RC2` because they also reference
 ungraduated tracks at `1.0.4-RC1`. Pin the Tensor version explicitly when
 using the existing Runtime BOM.
@@ -86,23 +87,28 @@ The rehearsal created no public versions. Of 85 tests in the eight-module
 build, 84 passed and the native LibTorch test was skipped. The existing
 site built successfully with `mkdocs build --strict` before any label changes.
 
-### Reproduce the checks before publishing
+### Verify the published baseline
 
-From the project root on JDK 25, compare with the published RC1 to repeat
-this audit. Keep the reference version explicit until the stable JARs exist.
+The [Maven publication](https://github.com/okostiukevych/CortexJ-maven/commit/a2990b490a02fe5463f4439543a15380096320ac)
+contains six Tensor artifacts, the parent and the BOM. All 123 downloaded
+files matched the staged bytes. The 33 payloads matched the
+[release manifest](https://github.com/okostiukevych/CortexJ/releases/download/tensor-1.0.4/SHA256SUMS),
+including sources, Javadoc and SBOMs. A clean Maven consumer resolved all
+six JARs and passed both the mixed-track test and CPU/Vector gradient and
+mutation checks.
+
+From the project root on JDK 25, use the independent Tensor baseline in
+the parent and select the Runtime baseline explicitly.
 
 ```sh
 mvn -B clean verify -Pcoverage,compat \
-  -Dcortexj.api.baseline=1.0.3 -Dcortexj.compat.skip=false \
-  -Dcortexj.tensor.baseline=1.0.4-RC1 -Dcortexj.compat.tensor.skip=false
+  -Dcortexj.api.baseline=1.0.3 -Dcortexj.compat.skip=false
 python3 -B .github/scripts/check-tensor.py
 bash .github/scripts/test-track-compat.sh
 ```
 
-For the Tensor negative control, rename `isView()` in `Tensor.java` in a
-disposable checkout. Run `mvn -B -pl tensor/tensor-api -am clean verify
--Pcompat -Dmaven.test.skip=true -Dcortexj.tensor.baseline=1.0.4-RC1
--Dcortexj.compat.tensor.skip=false`. Require the exact japicmp diagnosis
+The [negative control](../../.github/scripts/test-track-compat.sh) renames
+`isView()` in a disposable copy and requires the exact japicmp diagnosis
 `io.cortexj.tensor.Tensor.isView():METHOD_REMOVED`. A compilation or
 download error cannot establish that the compatibility check works.
 
@@ -112,10 +118,10 @@ download error cannot establish that the compatibility check works.
 | --- | --- |
 | 1. API | The maintainer approved the contract above, excluding `TensorStorage`. |
 | 2. SPI and TCK | CPU and Vector pass. LibTorch remains experimental under [#288](https://github.com/okostiukevych/CortexJ/issues/288). |
-| 3. Release | Use the versions above and retain unchanged track versions. Publish the approved tag and artifacts. Resolve the BOM, all selected POMs and JARs from the public URL with a clean cache. |
-| 4. Compatibility | All six comparisons against 1.0.4-RC1 passed. Removing `Tensor.isView()` in a disposable copy failed with `METHOD_REMOVED`. The Data negative control also passed. After publication, replace `cortexj.tensor.baseline=none` and `cortexj.compat.tensor.skip=true` with the verified version and `false`, then rerun CI. |
+| 3. Release | Published and verified the tag, parent, BOM and all selected modules. Unchanged tracks retain their versions. |
+| 4. Compatibility | All six comparisons passed against both 1.0.4-RC1 and 1.0.4. The 49-module compatibility build and the Runtime, Data and Tensor removal tests passed locally. The default Tensor baseline is now 1.0.4. |
 | 5. Smoke | Passed on JDK 21 and 25. [CI guard](../../.github/scripts/check-tensor.py) requires successful Surefire entries. |
-| 6. Documentation | The [pre-release site overview](https://github.com/okostiukevych/CortexJ-site/blob/384cbe608d9fd321bd8c4b5c813ae1f6a425c807/site-docs/docs/platform/index.md) lists both rows as incubating. After verification update the README, API tiers, Tensor page, matrix, landing copy and metadata. Review the 0.x reference in `Layout`. Repeat the grep audit and strict site build. |
+| 6. Documentation | Updated the READMEs, API tiers, [site and landing page](https://github.com/okostiukevych/CortexJ-site/commit/e84de8190b001229ac82527ae43730e87bf4ec45). The label audit and strict site build passed. The published JARs ran the JDK 21 example and printed `4.0`. |
 | 7. ADR | Accepted for #217. Follow-ups are listed below. |
 | 8. Scope report | Approved for the declared scope. Keep the maturity claim limited to the tested matrix. |
 

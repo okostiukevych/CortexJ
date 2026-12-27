@@ -1,12 +1,34 @@
 # Tensor and Autograd on JDK 21+
 
+[Release 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/tensor-1.0.4)
+stabilizes the CPU and Vector providers, Tensor API and Autograd under
+[ADR-035](../docs/adr/ADR-035-tensor-autograd-promotion.md).
+
+## Install
+
+With the [CortexJ Maven repository](https://okostiukevych.github.io/CortexJ-maven/)
+configured, use `io.cortexj:cortexj-tensor-cpu:1.0.4` for CPU tensors.
+For gradients, add the following dependency. It includes the CPU provider.
+
+```xml
+<dependency>
+  <groupId>io.cortexj</groupId>
+  <artifactId>cortexj-autograd</artifactId>
+  <version>1.0.4</version>
+</dependency>
+```
+
+For Vector, add `io.cortexj:cortexj-tensor-vector:1.0.4` and enable
+`--add-modules jdk.incubator.vector` at compile time and runtime.
+The optional `cortexj-bom:1.0.4-RC2` manages all six artifact versions.
+
 ## Providers and verification
 
 CPU and Vector run the same F32 CPU contract. Vector uses
 `jdk.incubator.vector` for matrix multiplication and sum. Other operations
-delegate to the reference backend. LibTorch and the experimental
-[HAT proposal](../docs/adr/ADR-034-babylon-hat-gpu-kernel-spike.md) have no
-conformance claim. Promotion to 1.0 remains a separate decision.
+delegate to the reference backend. [LibTorch](https://github.com/okostiukevych/CortexJ/issues/288)
+and the [HAT proposal](https://github.com/okostiukevych/CortexJ/issues/273)
+remain experimental.
 
 Implementations can depend on `io.cortexj:cortexj-tensor-tck` in test
 scope, supply JUnit Jupiter and extend `io.cortexj.tensor.tck.TensorBackendContract`
@@ -40,7 +62,7 @@ python3 .github/scripts/check-tensor.py
 
 ## Which objects must I close?
 
-These rules apply to CPU and Vector in the source tree after 1.0.4-RC1.
+These rules apply to CPU and Vector starting with 1.0.4.
 See [ADR-024](../docs/adr/ADR-024-tensor-memory-ownership.md).
 
 | Operation | Storage and lifetime |

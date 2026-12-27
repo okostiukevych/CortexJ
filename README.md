@@ -29,17 +29,20 @@ execution path was selected.
 
 ![cortexj plan — a real, explainable execution plan for Qwen/Qwen3-8B-GGUF](assets/cortexj-plan.gif)
 
-> **Status: 1.0.3.** Feature-complete for the runtime track; artifacts are published
+> **Runtime 1.0.3.** Feature-complete for the runtime track; artifacts are published
 > to the [CortexJ Maven repository](https://okostiukevych.github.io/CortexJ-maven/) and to
 > [JitPack](https://jitpack.io/#okostiukevych/CortexJ). Maven Central publication is still
 > ahead (namespace verification), GPU CI lanes need self-hosted runners, and the
 > dependency set below matches the versions CI runs against. Limitations are stated in the
 > [docs](https://okostiukevych.github.io/CortexJ-site/), not hidden.
 
-For JVM-authored networks, see the [Tensor contract and two-layer training example](tensor/README.md) (JDK 21+).
+[Tensor and Autograd 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/tensor-1.0.4)
+is stable for F32 CPU and Vector on JDK 21+. See the [Tensor guide](tensor/README.md)
+for installation, memory ownership and the two-layer training example.
+LibTorch and HAT remain experimental.
 
-The source tree targets `1.0.4-RC1` for local verification. The published
-examples below still use 1.0.3. Source builds split the optional
+The parent and BOM at `1.0.4-RC2` select Tensor 1.0.4 and keep other
+tracks at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
 for version selection and consumer tests.
@@ -237,7 +240,9 @@ Layering rules (enforced by module boundaries):
 | `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
 | `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
 | `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
-| `cortexj-tensor-*` / `cortexj-autograd` / `cortexj-nn` | Tensor/Autograd stack (`TensorBackendContract` on CPU & JDK Vector API, `StateDictCodec`, full nn autograd, 2-layer MLP demo, ADR-034 Babylon/HAT feasibility review) |
+| `cortexj-tensor-api`, `-cpu`, `-vector`, `-tck` and `cortexj-autograd` | [Stable 1.0.4](docs/adr/ADR-035-tensor-autograd-promotion.md) on JDK 21+, including CJTENSOR v1 checkpoints |
+| `cortexj-tensor-libtorch` | Experimental native bridge. Babylon/HAT remains a separate proposal. |
+| `cortexj-nn` | Research module used by the two-layer MLP demo |
 | `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
 | `cortexj-research` | [Research workflows](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |

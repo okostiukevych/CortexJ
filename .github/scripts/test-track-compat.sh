@@ -27,3 +27,18 @@ if ! grep -Fq 'io.cortexj.data.Fingerprint.sha256Hex(java.lang.String):METHOD_RE
     exit 1
 fi
 echo "Track compatibility gate detected the incompatible Data change"
+
+# Use the default Tensor settings, so accidentally disabling the gate fails CI.
+mkdir -p "$fixture/tensor/tensor-api"
+cp -R tensor/tensor-api/{src,pom.xml} "$fixture/tensor/tensor-api/"
+schema=src/main/java/io/cortexj/tensor/Tensor.java
+sed 's/boolean isView()/boolean removedViewForTest()/' "tensor/tensor-api/$schema" > "$fixture/tensor/tensor-api/$schema"
+if mvn -B -f "$fixture/tensor/tensor-api/pom.xml" verify -Pcompat -Dmaven.test.skip=true > "$fixture/tensor.log" 2>&1; then
+    echo "Tensor compatibility gate accepted a breaking change" >&2
+    exit 1
+fi
+if ! grep -Fq 'io.cortexj.tensor.Tensor.isView():METHOD_REMOVED' "$fixture/tensor.log"; then
+    cat "$fixture/tensor.log" >&2
+    exit 1
+fi
+echo "Track compatibility gate detected the incompatible Tensor change"
