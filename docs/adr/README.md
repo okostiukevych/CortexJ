@@ -53,3 +53,4 @@ decision.
 | [ADR-033](ADR-033-provenance-v2.md) | Provenance v2, managed capture and retention |
 | [ADR-034](ADR-034-babylon-hat-gpu-kernel-spike.md) | Babylon and HAT feasibility for Tensor |
 | [ADR-035](ADR-035-tensor-autograd-promotion.md) | Tensor and Autograd promotion contract |
+| [ADR-036](ADR-036-train-peft-promotion.md) | Train and PEFT promotion review (proposed, release verification pending) |

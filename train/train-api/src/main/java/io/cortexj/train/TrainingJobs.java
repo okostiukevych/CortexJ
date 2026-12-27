@@ -67,7 +67,14 @@ public final class TrainingJobs {
         if (TrainingContracts.device(plan) == Device.GPU) {
             throw new UnsupportedOperationException("GPU training is unavailable. Select CPU or AUTO.");
         }
-        // Preserve the existing request SPI for providers that own their native training loop.
+        if (plan.schedule() != null || plan.evaluation() != null || plan.checkpoints() != null) {
+            throw new UnsupportedOperationException("Native jobs own scheduling, evaluation and checkpoint cadence");
+        }
+        // Never substitute a native strategy for arbitrary Java policy objects.
+        if (request.data() != null || request.lmData() != null) {
+            throw new UnsupportedOperationException("For scalar AdamW use adapterMode=rank-one-v1. "
+                    + "For native training use start(TrainingRequest) with explicit backend options.");
+        }
         var policy = plan.mixedPrecision();
         return start(request.toBuilder().device(TrainingContracts.device(plan))
                 .parameter("requestedPrecision", policy == null ? "F32" : policy.requested().name())
@@ -97,7 +104,7 @@ public final class TrainingJobs {
         for (TrainingBackend backend : backends) {
             if (backend instanceof AdapterTraining.Provider provider
                     && (required == null || required.equals(backend.id())) && provider.adapterAvailable()) {
-                TrainingResult result = AdapterTraining.run(provider, plan);
+                TrainingResult result = AdapterTraining.run(provider, plan, listener);
                 notifyListener(listener, result);
                 return result;
             }
@@ -144,16 +151,13 @@ public final class TrainingJobs {
             }
             throw failure;
         }
-        TrainingResult result = chosen.train(request, chosenSupport).withManifest(request);
+        TrainingResult result = chosen.train(request, chosenSupport, listener).withManifest(request);
         notifyListener(listener, result);
         return result;
     }
 
     private static void notifyListener(TrainingListener listener, TrainingResult result) {
         if (listener != null) {
-            for (java.util.Map.Entry<String, Double> metric : result.metrics().entrySet()) {
-                listener.onMetric(result.jobId(), metric.getKey(), metric.getValue());
-            }
             listener.onComplete(result);
         }
     }

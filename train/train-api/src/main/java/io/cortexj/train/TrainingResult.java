@@ -46,7 +46,11 @@ public final class TrainingResult {
         return java.util.Optional.ofNullable(manifest);
     }
 
-    TrainingResult withManifest(TrainingRequest request) {
+    /** Providers may supply a normalized request containing the settings actually applied. */
+    public TrainingResult withManifest(TrainingRequest request) {
+        if (manifest != null) {
+            return this;
+        }
         if (provenance == null || provenance.seeds().isEmpty() || provenance.backend().isBlank()
                 || provenance.hardware().isBlank() || provenance.datasetFingerprint().isBlank()) {
             return this;

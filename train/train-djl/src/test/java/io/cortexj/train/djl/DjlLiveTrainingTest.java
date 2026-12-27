@@ -47,6 +47,11 @@ class DjlLiveTrainingTest {
         assertEquals(TrainingBackend.Level.FULL, support.level(), support.reason());
 
         TrainingResult result = backend.train(request, support);
+        assertEquals(1.0, result.metrics().get("steps"));
+        var actual = result.manifest().orElseThrow();
+        assertEquals("sgd", actual.parameters().get("optimizer"));
+        assertEquals("1", actual.parameters().get("epochs"));
+        assertEquals(42L, actual.seeds().get("training.0"));
         assertTrue(Files.exists(Path.of(result.artifactPath())), "adapter artifact exists");
         assertEquals("djl", result.provenance().backend());
         assertEquals("sha256:train", result.provenance().datasetFingerprint());

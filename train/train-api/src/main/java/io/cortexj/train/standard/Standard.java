@@ -30,8 +30,14 @@ public final class Standard {
 
     public static Optimizer adamW(double learningRate, double beta1, double beta2,
                                   double epsilon, double weightDecay) {
-        if (!Double.isFinite(learningRate) || learningRate <= 0 || learningRate > 1) {
-            throw new IllegalArgumentException("learning rate must sit in (0, 1]");
+        return adamW(learningRate, beta1, beta2, epsilon, weightDecay, 0);
+    }
+
+    /** Linear warmup uses the restored optimizer step, including after a checkpoint. */
+    public static CheckpointOptimizer adamW(double learningRate, double beta1, double beta2,
+                                            double epsilon, double weightDecay, int warmupSteps) {
+        if (!Double.isFinite(learningRate) || learningRate <= 0 || learningRate > 1 || warmupSteps < 0) {
+            throw new IllegalArgumentException("invalid AdamW rate or warmup");
         }
         if (!Double.isFinite(beta1) || !Double.isFinite(beta2) || beta1 < 0 || beta1 >= 1 || beta2 < 0 || beta2 >= 1) {
             throw new IllegalArgumentException("betas must sit in [0, 1)");
@@ -50,9 +56,13 @@ public final class Standard {
 
             @Override
             public java.util.Map<String, String> settings() {
-                return java.util.Map.of("learningRate", Double.toString(learningRate),
+                var settings = new java.util.TreeMap<>(java.util.Map.of("learningRate", Double.toString(learningRate),
                         "beta1", Double.toString(beta1), "beta2", Double.toString(beta2),
-                        "epsilon", Double.toString(epsilon), "weightDecay", Double.toString(weightDecay));
+                        "epsilon", Double.toString(epsilon), "weightDecay", Double.toString(weightDecay)));
+                if (warmupSteps > 0) {
+                    settings.put("warmupSteps", Integer.toString(warmupSteps));
+                }
+                return java.util.Map.copyOf(settings);
             }
 
             @Override
@@ -89,6 +99,7 @@ public final class Standard {
                 }
                 state.step = Math.incrementExact(state.step);
                 double[] updated = new double[parameters.length];
+                double rate = state.step < warmupSteps ? learningRate * state.step / warmupSteps : learningRate;
                 double bias1 = 1 - Math.pow(beta1, state.step);
                 double bias2 = 1 - Math.pow(beta2, state.step);
                 for (int i = 0; i < parameters.length; i++) {
@@ -97,8 +108,8 @@ public final class Standard {
                     double correctedFirst = state.first[i] / bias1;
                     double correctedSecond = state.second[i] / bias2;
                     updated[i] = parameters[i]
-                            - learningRate * correctedFirst / (Math.sqrt(correctedSecond) + epsilon)
-                            - learningRate * weightDecay * parameters[i];
+                            - rate * correctedFirst / (Math.sqrt(correctedSecond) + epsilon)
+                            - rate * weightDecay * parameters[i];
                 }
                 states.put(updated, state);
                 return updated;

@@ -74,20 +74,15 @@ public final class ArchitectureConfigs {
         long hidden = config.hiddenSize();
         long qDim = (long) config.numHeads() * config.headDim();
         long kvDim = config.kvDim();
-        long perLayer = hidden * qDim
-                + hidden * kvDim * 2
-                + qDim * hidden
-                + hidden * config.intermediateSize() * 3
-                + hidden * 2;
+        long heads = Math.multiplyExact(2L, Math.addExact(qDim, kvDim));
+        long width = Math.addExact(Math.addExact(heads, config.intermediateSize() * 3L), 2L);
+        long perLayer = Math.multiplyExact(hidden, width);
         if (config.qkNorm()) {
-            perLayer += (long) config.headDim() + config.kvHeadDim();
+            perLayer = Math.addExact(perLayer, (long) config.headDim() + config.kvHeadDim());
         }
-        long total = (long) config.vocabSize() * hidden
-                + (long) config.numLayers() * perLayer
-                + hidden;
-        if (!config.tieEmbeddings()) {
-            total += (long) config.vocabSize() * hidden;
-        }
+        long embeddings = Math.multiplyExact(hidden, config.vocabSize());
+        long total = Math.addExact(Math.multiplyExact((long) config.numLayers(), perLayer),
+                Math.addExact(hidden, Math.multiplyExact(embeddings, config.tieEmbeddings() ? 1L : 2L)));
         return total;
     }
 

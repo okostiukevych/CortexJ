@@ -88,9 +88,17 @@ class EndToEndLiveTest {
             TrainingBackend.Support support = backend.evaluate(request);
             assumeTrue(support.level() == TrainingBackend.Level.FULL,
                     "backend declined the live run: " + support.reason());
-            TrainingResult result = backend.train(request, support);
+            var first = backend.train(request.toBuilder().epochs(2)
+                    .parameter("outputDir", work.resolve("first").toString()).build(), support);
+            var resumed = request.toBuilder().epochs(3).parameter("resumeFrom",
+                    Path.of(first.artifactPath()).resolve("checkpoint-0").toString()).build();
+            TrainingResult result = backend.train(resumed, support);
+            io.cortexj.train.TrainingContracts.verifyArtifacts(result.manifest().orElseThrow(), out);
+            var control = backend.train(request.toBuilder()
+                    .parameter("outputDir", work.resolve("control").toString()).build(), support);
+            org.junit.jupiter.api.Assertions.assertEquals(control.provenance().checksums(), result.provenance().checksums());
             assertTrue(result.metrics().get("train.loss.last")
-                            < result.metrics().get("train.loss.first"),
+                            < first.metrics().get("train.loss.first"),
                     "the toy data must be learned: " + result.metrics());
 
             // ADR-029 merge into the quantized base; the layer bound comes

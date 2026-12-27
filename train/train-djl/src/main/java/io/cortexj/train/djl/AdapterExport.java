@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +32,7 @@ final class AdapterExport {
             String childName = entry.getKey();
             String moduleName = childName.substring(childName.lastIndexOf('.') + 1);
             LoRAConfig config = new LoRAConfig(rank, alpha, 0.0,
-                    Collections.singletonList(moduleName));
+                    targets);
             LoRAAdapter adapter = new LoRAAdapter(moduleName,
                     entry.getValue().inUnits(), entry.getValue().outUnits(),
                     config, entry.getValue().matrixA(), entry.getValue().matrixB());
@@ -46,6 +45,9 @@ final class AdapterExport {
             LoRASafetensors.write(adapter, file, metadata(rank, alpha, targets));
             checksums.put(fileName, sha256(file));
         }
+        Path sidecar = normalizedRoot.resolve("adapter_config.json");
+        LoRASafetensors.writeConfig(new LoRAConfig(rank, alpha, 0.0, targets), sidecar);
+        checksums.put("adapter_config.json", sha256(sidecar));
         return checksums;
     }
 

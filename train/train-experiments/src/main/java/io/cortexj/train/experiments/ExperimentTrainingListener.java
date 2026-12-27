@@ -36,6 +36,7 @@ public final class ExperimentTrainingListener implements TrainingListener {
                 experiment.parameter("training.revision", manifest.model().revision());
             }
             manifest.seeds().forEach((key, value) -> experiment.parameter("seed." + key, value.toString()));
+            manifest.parentArtifacts().forEach(parent -> experiment.parameter("training.parent", parent));
             manifest.checksums().forEach((key, value) -> experiment.parameter("checksum." + key, value));
         });
         experiment.metric("artifact", result.artifactPath());

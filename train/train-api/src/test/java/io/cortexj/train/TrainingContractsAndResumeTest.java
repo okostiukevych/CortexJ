@@ -25,6 +25,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TrainingContractsAndResumeTest {
 
     @Test
+    void nativePlanCannotSilentlyReplaceAdamWOrPolicies() {
+        var request = TrainingRequest.builder().model("tiny").dataset("test").epochs(1).learningRate(.75)
+                .strategy(TrainingStrategy.LORA).parameter("seed", "41")
+                .data(TrainingData.of(new double[]{1}, new double[]{2})).build();
+        var jobs = new TrainingJobs(List.of());
+        var plan = new TrainingPlan(request, Standard.adamW(.05),
+                io.cortexj.train.standard.Loss.meanSquaredError(), null, null, null, null, Device.CPU);
+        assertThrows(UnsupportedOperationException.class, () -> jobs.start(plan));
+        var scheduled = new TrainingPlan(request, Standard.sgd(.75),
+                io.cortexj.train.standard.Loss.meanSquaredError(), Standard.constant(.75), null, null, null, null);
+        assertThrows(UnsupportedOperationException.class, () -> jobs.start(scheduled));
+    }
+
+
+    @Test
     void trainCheckpointResumeIsBitExactDeterminism(@TempDir Path tempDir) throws Exception {
         // Run 10 continuous AdamW steps
         double[] continuousW = {0.5, -0.3, 0.8, -0.1};

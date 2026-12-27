@@ -69,6 +69,45 @@ public final class TrainingContracts {
                         "precision", "requestedPrecision", "strategy"))) {
             throw new IllegalArgumentException("missing training manifest v2 inputs");
         }
+        var p = manifest.parameters();
+        double rate = Double.parseDouble(p.get("learningRate"));
+        if (!(rate > 0 && rate <= 1) || Integer.parseInt(p.get("epochs")) < 1
+                || !"F32".equals(p.get("precision")) || manifest.checksums().isEmpty()
+                || !manifest.seeds().containsKey("training.0")
+                || manifest.checksums().values().stream().anyMatch(v -> !v.matches("(sha256:)?[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("Invalid training settings or artifact checksums");
+        }
+        TrainingStrategy.valueOf(p.get("strategy"));
+        MixedPrecisionPolicy.Precision.valueOf(p.get("requestedPrecision"));
+        if (!p.keySet().containsAll(Set.of("device", "optimizer", "loss"))
+                || p.get("optimizer").isBlank() || p.get("loss").isBlank()) {
+            throw new IllegalArgumentException("Missing effective training policies");
+        }
+        if ("decoder.v2".equals(p.get("checkpointFormat"))) {
+            if (!p.keySet().containsAll(Set.of("rank", "alpha", "targets", "accumulation", "evalSplit",
+                    "seqLen", "batchSize", "warmupSteps", "modelDigest", "dataDigest", "startStep",
+                    "startEpoch", "beta1", "beta2", "epsilon", "weightDecay"))
+                    || !"adamw".equals(p.get("optimizer")) || !"masked-causal-cross-entropy".equals(p.get("loss"))
+                    || !"CPU".equals(p.get("device")) || !"LORA".equals(p.get("strategy"))
+                    || (Long.parseLong(p.get("startStep")) > 0 && manifest.parentArtifacts().isEmpty())) {
+                throw new IllegalArgumentException("Incomplete decoder replay inputs");
+            }
+        }
+    }
+
+    /** Verify actual output bytes, including the sidecar, before passing them to a consumer. */
+    public static void verifyArtifacts(ProvenanceManifest manifest, Path root) throws IOException {
+        requireManifest(manifest);
+        if (manifest.checksums().isEmpty()) {
+            throw new IOException("Missing artifact checksums");
+        }
+        for (var entry : manifest.checksums().entrySet()) {
+            Path path = root.resolve(entry.getKey()).normalize();
+            if (!path.toAbsolutePath().startsWith(root.toAbsolutePath().normalize())
+                    || !sha256(path).equals(entry.getValue().replaceFirst("^sha256:", ""))) {
+                throw new IOException("Artifact mismatch: " + entry.getKey());
+            }
+        }
     }
 
     public static ProvenanceManifest manifest(TrainingRequest request, TrainingResult result) {
@@ -90,12 +129,18 @@ public final class TrainingContracts {
                 .parameter("requestedPrecision", request.parameters().getOrDefault("requestedPrecision", "F32"))
                 .parameter("device", request.device().name());
         for (String key : List.of("batchSize", "seqLen", "units", "optimizer", "loss", "weightDecay",
-                "adapterMode", "beta1", "beta2", "epsilon")) {
+                "adapterMode", "beta1", "beta2", "epsilon", "accumulation", "evalSplit",
+                "warmupSteps", "modelDigest", "dataDigest", "checkpointFormat", "startEpoch", "startStep")) {
             String value = request.parameters().get(key);
             if (value != null) {
                 builder.parameter(key, value);
             }
         }
+        request.parameters().forEach((key, value) -> {
+            if (key.startsWith("optimizer.")) {
+                builder.parameter(key, value);
+            }
+        });
         if (request.parameters().containsKey("parentDigest")) {
             builder.parentArtifact(request.parameters().get("parentDigest"));
         }

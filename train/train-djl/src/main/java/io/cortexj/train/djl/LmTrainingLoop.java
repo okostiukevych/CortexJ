@@ -8,13 +8,9 @@ import ai.djl.ndarray.types.Shape;
 import ai.djl.training.DefaultTrainingConfig;
 import ai.djl.training.GradientCollector;
 import ai.djl.training.Trainer;
-import ai.djl.training.optimizer.Optimizer;
-import ai.djl.training.tracker.Tracker;
-import ai.djl.training.tracker.WarmUpTracker;
 import io.cortexj.error.CortexJException;
 import io.cortexj.train.data.LmBatcher;
 import io.cortexj.train.djl.models.GenericDecoderBlock;
-import io.cortexj.train.djl.models.LoraLinear;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -24,7 +20,7 @@ import java.util.Map;
 /**
  * The LoRA training loop over the generic decoder: AdamW with
  * warmup, gradient accumulation, masked CE, epoch metrics, and
- * checkpoint save/restore of the LoRA A/B state only (the base is
+ * checkpoint save/restore of weights, counters and AdamW state (the base is
  * immutable and re-read per run).
  */
 final class LmTrainingLoop {
@@ -34,31 +30,30 @@ final class LmTrainingLoop {
     private final Trainer trainer;
     private final MaskedCausalCrossEntropy loss = new MaskedCausalCrossEntropy();
 
-    private LmTrainingLoop(GenericDecoderBlock block, Model model, Trainer trainer) {
+    private final DecoderState state;
+
+    private LmTrainingLoop(GenericDecoderBlock block, Model model, Trainer trainer, DecoderState state) {
         this.block = block;
         this.model = model;
         this.trainer = trainer;
+        this.state = state;
     }
 
-    static LmTrainingLoop create(GenericDecoderBlock block, float learningRate,
-                                 int warmupSteps, float weightDecay) {
-        Model model = Model.newInstance("cortexj-lm", "PyTorch");
-        model.setBlock(block);
-        Tracker tracker = Tracker.warmUp()
-                .setMainTracker(Tracker.fixed(learningRate))
-                .optWarmUpSteps(Math.max(1, warmupSteps))
-                .optWarmUpBeginValue(0f)
-                .optWarmUpMode(WarmUpTracker.Mode.LINEAR)
-                .build();
-        Optimizer optimizer = Optimizer.adamW()
-                .optLearningRateTracker(tracker)
-                .optWeightDecays(weightDecay)
-                .build();
-        Trainer trainer = model.newTrainer(
-                new DefaultTrainingConfig(new MaskedCausalCrossEntropy())
-                        .optOptimizer(optimizer));
-        return new LmTrainingLoop(block, model, trainer);
+    static LmTrainingLoop create(GenericDecoderBlock block, float rate, int warmup, float decay) {
+        return create(block, rate, warmup, decay, new byte[32]);
     }
+
+    static LmTrainingLoop create(GenericDecoderBlock block, float rate, int warmup, float decay, byte[] binding) {
+        DecoderState state = new DecoderState(rate, warmup, decay, binding);
+        Model model = Model.newInstance("cortexj-lm", ai.djl.Device.cpu(), "PyTorch");
+        model.setBlock(block);
+        Trainer trainer = model.newTrainer(new DefaultTrainingConfig(new MaskedCausalCrossEntropy())
+                .optDevices(new ai.djl.Device[]{ai.djl.Device.cpu()}));
+        return new LmTrainingLoop(block, model, trainer, state);
+    }
+
+    int epochs() { return state.epochs(); }
+    long updates() { return state.updates(); }
 
     NDManager modelManager() {
         return model.getNDManager();
@@ -66,6 +61,7 @@ final class LmTrainingLoop {
 
     void initialize(int maxSeqLen) {
         trainer.initialize(new Shape(1, maxSeqLen));
+        state.initialize(block);
     }
 
     /** Eval-mode forward over one (1, T) id batch: logits (1, T, vocab). */
@@ -81,6 +77,11 @@ final class LmTrainingLoop {
     Map<String, Double> run(List<LmBatcher.LmBatch> trainBatches,
                             List<LmBatcher.LmBatch> evalBatches,
                             int epochs, int accumulation) {
+        return run(trainBatches, evalBatches, epochs, accumulation, (name, value) -> { });
+    }
+
+    Map<String, Double> run(List<LmBatcher.LmBatch> trainBatches, List<LmBatcher.LmBatch> evalBatches,
+                            int epochs, int accumulation, java.util.function.BiConsumer<String, Double> emit) {
         if (epochs < 0) {
             throw new IllegalArgumentException("epochs must be >= 0, got " + epochs);
         }
@@ -89,29 +90,30 @@ final class LmTrainingLoop {
         }
         double firstLoss = Double.NaN;
         double lastLoss = Double.NaN;
-        long steps = 0;
-        int micro = 0;
+        long start = state.updates();
+        Map<String, Double> metrics = new LinkedHashMap<>();
         for (int epoch = 0; epoch < epochs; epoch++) {
-            for (LmBatcher.LmBatch batch : trainBatches) {
-                lastLoss = stepLoss(batch, accumulation);
-                if (Double.isNaN(firstLoss)) {
-                    firstLoss = lastLoss;
+            for (int i = 0; i < trainBatches.size();) {
+                int group = Math.min(accumulation, trainBatches.size() - i);
+                for (int j = 0; j < group; j++) {
+                    lastLoss = stepLoss(trainBatches.get(i++), group);
+                    if (!Double.isFinite(lastLoss)) {
+                        throw new IllegalStateException("Non-finite training loss");
+                    }
+                    if (Double.isNaN(firstLoss)) {
+                        firstLoss = lastLoss;
+                    }
                 }
-                micro++;
-                if (micro % accumulation == 0) {
-                    trainer.step();
-                    steps++;
-                }
+                state.step();
+                String key = "loss." + state.updates();
+                metrics.put(key, lastLoss);
+                emit.accept(key, lastLoss);
             }
+            state.finishEpoch();
         }
-        if (micro % accumulation != 0) {
-            trainer.step();
-            steps++;
-        }
-        Map<String, Double> metrics = new LinkedHashMap<String, Double>();
         metrics.put("train.loss.first", firstLoss);
         metrics.put("train.loss.last", lastLoss);
-        metrics.put("steps", (double) steps);
+        metrics.put("steps", (double) (state.updates() - start));
         if (!evalBatches.isEmpty()) {
             metrics.put("eval.loss", evalLoss(evalBatches));
         }
@@ -119,54 +121,23 @@ final class LmTrainingLoop {
     }
 
     void saveCheckpoint(java.nio.file.Path directory) {
-        Map<String, double[]> state = new LinkedHashMap<String, double[]>();
-        Map<String, long[]> shapes = new LinkedHashMap<String, long[]>();
-        for (Map.Entry<String, LoraLinear> entry : block.loraChildren().entrySet()) {
-            String name = entry.getKey();
-            float[][] a = entry.getValue().matrixA();
-            float[][] b = entry.getValue().matrixB();
-            state.put(name + ".A", toDoubles(a));
-            state.put(name + ".B", toDoubles(b));
-            shapes.put(name + ".A", new long[]{a.length, a.length > 0 ? a[0].length : 0});
-            shapes.put(name + ".B", new long[]{b.length, b.length > 0 ? b[0].length : 0});
-        }
         try {
-            io.cortexj.train.distributed.CheckpointShards.saveWithShapes(
-                    state, shapes, directory, 1);
+            state.save(directory);
         } catch (IOException e) {
-            throw new CortexJException("CORTEXJ-TRAIN-0111",
-                    "checkpoint save failed: " + e.getMessage(),
+            throw new CortexJException("CORTEXJ-TRAIN-0111", "checkpoint save failed: " + e.getMessage(),
                     "Check the output directory permissions.");
         }
     }
 
-    /** Loads A/B from a checkpoint into an already-initialized block; null is a no-op. */
     void restoreFromCheckpoint(java.nio.file.Path directory) {
         if (directory == null) {
             return;
         }
-        Map<String, double[]> state;
-        Map<String, long[]> shapes;
         try {
-            state = io.cortexj.train.distributed.CheckpointShards.load(directory);
-            shapes = io.cortexj.train.distributed.CheckpointShards.shapesOf(directory);
-        } catch (IOException e) {
-            throw new CortexJException("CORTEXJ-TRAIN-0111",
-                    "checkpoint is not readable: " + directory,
-                    "Point resumeFrom at a checkpoint directory from a previous run.");
-        }
-        for (Map.Entry<String, LoraLinear> entry : block.loraChildren().entrySet()) {
-            String name = entry.getKey();
-            double[] a = state.get(name + ".A");
-            double[] b = state.get(name + ".B");
-            if (a == null || b == null || !shapes.containsKey(name + ".A")) {
-                CortexJException failure = new CortexJException("CORTEXJ-TRAIN-0111",
-                        "checkpoint does not cover the LoRA module " + name,
-                        "Resume with the same LoRA target modules as the checkpoint.");
-                failure.detail("module", name);
-                throw failure;
-            }
-            entry.getValue().loadLora(toFloats(a), toFloats(b));
+            state.restore(directory);
+        } catch (IOException | IllegalArgumentException e) {
+            throw new CortexJException("CORTEXJ-TRAIN-0111", "checkpoint rejected: " + e.getMessage(),
+                    "Resume with matching model, data, LoRA settings and optimizer state.");
         }
     }
 
@@ -246,25 +217,6 @@ final class LmTrainingLoop {
         float[] flat = new float[values.length * width];
         for (int i = 0; i < values.length; i++) {
             System.arraycopy(values[i], 0, flat, i * width, width);
-        }
-        return flat;
-    }
-
-    private static double[] toDoubles(float[][] matrix) {
-        int columns = matrix.length > 0 ? matrix[0].length : 0;
-        double[] flat = new double[matrix.length * columns];
-        for (int r = 0; r < matrix.length; r++) {
-            for (int c = 0; c < columns; c++) {
-                flat[r * columns + c] = matrix[r][c];
-            }
-        }
-        return flat;
-    }
-
-    private static float[] toFloats(double[] values) {
-        float[] flat = new float[values.length];
-        for (int i = 0; i < values.length; i++) {
-            flat[i] = (float) values[i];
         }
         return flat;
     }
