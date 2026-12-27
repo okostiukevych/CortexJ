@@ -14,7 +14,8 @@ def require(module, suite, *methods):
         raise SystemExit(f"{module}/{suite} missing successful tests: {sorted(missing)}")
 
 
-shared = ("numpyFixtures", "broadcastValuesAndShapes", "invalidShapesAndNormalization",
+shared = ("sameDeviceTransfersHaveIndependentLifetimes", "numpyFixtures", "broadcastValuesAndShapes",
+          "invalidShapesAndNormalization",
           "memoryLifecycleAndLeakContract", "nestedViewsShareStorageAndCloseIndependently",
           "lifecycleStress2000TensorsAndViews", "stateDictRoundTrip")
 require("tensor/tensor-cpu", "CpuBackendContractTest", *shared,
@@ -26,6 +27,13 @@ require("tensor/autograd", "AutogradNnOpsGradientSuiteTest",
         "sigmoidTanhGeluReluGradientsMatchFiniteDifference",
         "softmaxLogSoftmaxAndLayerNormGradientsMatchFiniteDifference",
         "matmulTransposeReshapeAndBroadcastGradientsMatchFiniteDifference")
+require("tensor/autograd", "AutogradMutationTest",
+        "scalarLeafAccumulatesAndFiresHooks", "staleBranchFailsBeforeAnyGradientOrHookChanges",
+        "sharedStorageAndDetachedAliasesInvalidateSavedValues", "constantsOutputsAndCheckpointInputsAreGuarded",
+        "restoredValuesAndWritesThroughTransferStillInvalidateTheOriginalPass",
+        "externallyOwnedArraysUseSnapshotValidation",
+        "implicitCheckpointTracksExternalInputsWithoutRetainingItsInternalGraph")
+require("tensor/tensor-vector", "TensorConformanceTest", "unwrapIsDocumentedEscapeHatch")
 require("research/nn", "LinearGradientContractTest", "scheduledLinearAndBothShardLayoutsMatchNumpy")
 require("examples/java21", "TwoLayerMlpDemoTest", "deterministicTrainingAndExactRestore")
 print("CPU, Vector, gradients, checkpoints and MLP verified")

@@ -19,7 +19,7 @@ public interface Tensor extends AutoCloseable {
     double get(long... index);
 
     /**
-     * Flat row-major view of the values (a copy for native backends).
+     * Independent row-major copy of the visible elements. Write through {@link #setAll}.
      */
     double[] toArray();
 
@@ -30,7 +30,8 @@ public interface Tensor extends AutoCloseable {
 
     /**
      * Explicit device transfer; unsupported combinations fail typed,
-     * never silently degrade to CPU.
+     * never silently degrade to CPU. Close the returned handle independently.
+     * On CPU and Vector, CPU and AUTO return views of the same range.
      */
     Tensor to(Device device);
 
@@ -40,6 +41,17 @@ public interface Tensor extends AutoCloseable {
      * tensor fails typed.
      */
     void setAll(double[] values);
+
+    /**
+     * Nonnegative revision shared by all views of the same storage.
+     * A change in values must advance it, including writes through aliases.
+     * Return -1 if writes cannot be tracked. Autograd then checks a snapshot.
+     * Data access on a closed handle fails as for {@link #toArray()}.
+     * Callers must serialize writes and differentiation.
+     */
+    default long mutationVersion() {
+        return -1;
+    }
 
     @Override
     void close();

@@ -91,9 +91,9 @@ public interface TensorBackend {
     Tensor slice(Tensor tensor, long from, long to);
 
     /**
-     * Backend-specific escape hatch, isolated: returns the native handle
-     * (the storage array for the reference backend). Never part of the
-     * portable contract; backends document what they return.
+     * Backend-specific escape hatch. CPU and Vector return a detached
+     * double[] copy limited to the visible range, just like {@link Tensor#toArray()}.
+     * Other providers must document ownership and mutability.
      */
     Object unwrap(Tensor tensor);
 

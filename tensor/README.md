@@ -37,14 +37,63 @@ python3 .github/scripts/check-tensor.py
   and layer normalization use the last axis. Layer normalization uses
   population variance and finite positive epsilon. Duplicate scatter
   indices add. Both backends reject F64 creation and unsupported transfers.
-* [ADR-024](../docs/adr/ADR-024-tensor-memory-ownership.md) applies to every
-  handle. Results own storage except row slices `[from,to)` and reshapes,
-  which alias the same range. Use `setAll` to write through a view.
-  Closing one handle releases its reference and leaves sibling views usable.
-  Close is idempotent. Metadata stays available. Data access after close
-  fails with `CORTEXJ-TENSOR-0004`. Use try-with-resources for every handle.
-  The suite exercises 2,000 parent/view pairs and weak-reference probes.
-  The probes require a JVM that permits explicit collection.
+
+## Which objects must I close?
+
+These rules apply to CPU and Vector in the source tree after 1.0.4-RC1.
+See [ADR-024](../docs/adr/ADR-024-tensor-memory-ownership.md).
+
+| Operation | Storage and lifetime |
+| --- | --- |
+| `create` and ordinary math results | Fresh storage. Close the returned tensor. |
+| `slice`, `reshape`, `to(CPU)`, `to(AUTO)` | A new view of the same storage, limited to the selected range. Close each handle independently. In RC1, same-device transfer returned the original handle. |
+| `Variable.detach()` | A variable borrowing the very same tensor handle. Closing its data also closes the original. |
+| `toArray()`, CPU and Vector `unwrap` | A detached copy of the visible elements. Write through `setAll` or `Variable.loadValues` to update shared storage. |
+
+Close is idempotent. Shape, dtype and device remain readable. Reading or
+writing data after close raises `CORTEXJ-TENSOR-0004`. The lifecycle suite
+exercises 2,000 parent/view pairs and weak-reference probes on a JVM that
+permits explicit collection.
+
+## Gradients and changes to saved values
+
+Each `backward(x)` on a trainable scalar leaf adds one to its gradient
+and notifies its hooks. Replaying a computed loss clears reachable
+intermediate gradients and accumulates contributions into leaves.
+Call `zeroGrad()` to start a new accumulation window.
+
+Keep forward inputs, constants and results open and unchanged until the
+last backward pass. A change through **any** view of a CPU or Vector buffer
+invalidates earlier uses of that buffer, even after restoring its contents.
+Rewriting identical values is a no-op. Autograd checks only the subgraph
+that produced the selected loss. A stale graph raises `CORTEXJ-TENSOR-0006`
+before gradient changes or hook calls. Recompute the forward pass after a
+weight update. Discard unused history with `clearTape()`.
+
+```java
+var ag = new Autograd(new CpuBackend());
+var x = ag.variable(new double[]{2}, Shape.of(1));
+try (var input = x.data()) {
+    var y = ag.mul(x, x);
+    try (var result = y.data()) {
+        ag.backward(y);  // x.grad()[0] == 4
+        ag.backward(x);  // x.grad()[0] == 5
+        ag.clearTape();
+    }
+    x.zeroGrad();
+    x.loadValues(new double[]{5});
+    var next = ag.mul(x, x);
+    try (var result = next.data()) {
+        ag.backward(next);  // x.grad()[0] == 10
+        ag.clearTape();
+    }
+}
+```
+
+Custom rules must declare all values they read. Checkpoint bodies must be
+deterministic and list any inputs read outside recorded Autograd operations.
+Do not write to tensors in hooks or run concurrent updates on a live graph.
+See [ADR-026](../docs/adr/ADR-026-autograd-graph-model.md).
 
 ## Reference data
 

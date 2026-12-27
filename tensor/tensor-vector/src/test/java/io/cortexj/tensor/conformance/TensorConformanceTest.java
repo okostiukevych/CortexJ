@@ -265,12 +265,16 @@ class TensorConformanceTest {
 
     @Test
     void unwrapIsDocumentedEscapeHatch() {
-        Tensor a = CPU.create(new double[]{1, 2}, Shape.of(2), DType.F32, Device.CPU);
-        Object handle = CPU.unwrap(a);
-        assertTrue(handle instanceof double[]);
-        assertEquals(2, ((double[]) handle).length);
-        Object vectorHandle = VECTOR.unwrap(a);
-        assertTrue(vectorHandle instanceof double[]);
+        for (var backend : new TensorBackend[]{CPU, VECTOR}) {
+            try (var a = backend.create(new double[]{1, 2}, Shape.of(2, 1), DType.F32, Device.CPU);
+                 var slice = backend.slice(a, 1, 2)) {
+                double[] copy = (double[]) backend.unwrap(slice);
+                assertEquals(1, copy.length);
+                assertEquals(2, copy[0]);
+                copy[0] = 9;
+                assertEquals(2, a.get(1, 0));
+            }
+        }
     }
 
     private static void assertParity(double[] reference, double[] accelerated) {

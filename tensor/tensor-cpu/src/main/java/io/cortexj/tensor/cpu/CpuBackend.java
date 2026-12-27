@@ -7,6 +7,9 @@ import io.cortexj.tensor.Shape;
 import io.cortexj.tensor.Tensor;
 import io.cortexj.tensor.TensorBackend;
 
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
  * Scalar reference tensor backend (ADR-025): simple loops, correctness
  * first. Results own their storage; views share the parent storage and
@@ -33,7 +36,7 @@ public class CpuBackend implements TensorBackend {
             throw new IllegalArgumentException("value count " + (values == null ? 0 : values.length)
                     + " does not match shape size " + shape.size());
         }
-        return new CpuTensor(shape, dtype, values.clone(), null);
+        return new CpuTensor(shape, dtype, values.clone());
     }
 
     @Override
@@ -59,7 +62,7 @@ public class CpuBackend implements TensorBackend {
                 }
             }
         }
-        return new CpuTensor(Shape.of(rows, columns), a.dtype(), result, null);
+        return new CpuTensor(Shape.of(rows, columns), a.dtype(), result);
     }
 
     @Override
@@ -79,7 +82,7 @@ public class CpuBackend implements TensorBackend {
         for (double element : value.toArray()) {
             total += element;
         }
-        return new CpuTensor(Shape.of(1), value.dtype(), new double[]{total}, null);
+        return new CpuTensor(Shape.of(1), value.dtype(), new double[]{total});
     }
 
     @Override
@@ -87,7 +90,7 @@ public class CpuBackend implements TensorBackend {
         CpuTensor value = checked(tensor);
         try (Tensor total = sum(value)) {
             return new CpuTensor(Shape.of(1), value.dtype(),
-                    new double[]{total.get(0) / value.shape().size()}, null);
+                    new double[]{total.get(0) / value.shape().size()});
         }
     }
 
@@ -114,7 +117,7 @@ public class CpuBackend implements TensorBackend {
                 result[rowOffset + c] /= total;
             }
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -125,7 +128,7 @@ public class CpuBackend implements TensorBackend {
         for (int i = 0; i < data.length; i++) {
             result[i] = 1.0 / (1.0 + Math.exp(-data[i]));
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -136,7 +139,7 @@ public class CpuBackend implements TensorBackend {
         for (int i = 0; i < data.length; i++) {
             result[i] = Math.tanh(data[i]);
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -149,7 +152,7 @@ public class CpuBackend implements TensorBackend {
             result[i] = 0.5 * x * (1.0 + Math.tanh(Math.sqrt(2.0 / Math.PI)
                     * (x + 0.044715 * x * x * x)));
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -180,7 +183,7 @@ public class CpuBackend implements TensorBackend {
                 result[offset + c] = (data[offset + c] - mean) * scale;
             }
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -206,7 +209,7 @@ public class CpuBackend implements TensorBackend {
                 result[i * columns + c] = value.get(indices[i], c);
             }
         }
-        return new CpuTensor(Shape.of(indices.length, columns), value.dtype(), result, null);
+        return new CpuTensor(Shape.of(indices.length, columns), value.dtype(), result);
     }
 
     @Override
@@ -237,7 +240,7 @@ public class CpuBackend implements TensorBackend {
                 result[row * columns + c] += data[i * columns + c];
             }
         }
-        return new CpuTensor(targetShape, value.dtype(), result, null);
+        return new CpuTensor(targetShape, value.dtype(), result);
     }
 
     @Override
@@ -253,7 +256,7 @@ public class CpuBackend implements TensorBackend {
             for (int i = 0; i < a.length; i++) {
                 result[i] = op.applyAsDouble(a[i], 0.0);
             }
-            return new CpuTensor(left.shape(), left.dtype(), result, null);
+            return new CpuTensor(left.shape(), left.dtype(), result);
         }
         long[] outShape = broadcastShape(left.shape(), right.shape());
         Shape shape = Shape.of(outShape);
@@ -271,7 +274,7 @@ public class CpuBackend implements TensorBackend {
                     a[(int) broadcastOffset(flat, outShape, outStrides, aDims, aStrides)],
                     b[(int) broadcastOffset(flat, outShape, outStrides, bDims, bStrides)]);
         }
-        return new CpuTensor(shape, left.dtype(), result, null);
+        return new CpuTensor(shape, left.dtype(), result);
     }
 
     /**
@@ -324,8 +327,7 @@ public class CpuBackend implements TensorBackend {
         if (value.shape().size() != shape.size()) {
             throw new IllegalArgumentException("reshape needs the same element count");
         }
-        double[] storage = value.storage();
-        return new CpuTensor(shape, value.dtype(), storage, value.offset(), (int) shape.size(), storage);
+        return value.view(shape, 0);
     }
 
     @Override
@@ -343,13 +345,13 @@ public class CpuBackend implements TensorBackend {
                 result[c * rows + r] = value.get(r, c);
             }
         }
-        return new CpuTensor(Shape.of(columns, rows), value.dtype(), result, null);
+        return new CpuTensor(Shape.of(columns, rows), value.dtype(), result);
     }
 
     @Override
     public Tensor zeros(Shape shape, DType dtype, Device device) {
         requireSupported(dtype, device);
-        return new CpuTensor(shape, dtype, new double[checkedIntSize(shape.size(), "zeros")], null);
+        return new CpuTensor(shape, dtype, new double[checkedIntSize(shape.size(), "zeros")]);
     }
 
     @Override
@@ -357,7 +359,7 @@ public class CpuBackend implements TensorBackend {
         requireSupported(dtype, device);
         double[] data = new double[checkedIntSize(shape.size(), "fill")];
         java.util.Arrays.fill(data, value);
-        return new CpuTensor(shape, dtype, data, null);
+        return new CpuTensor(shape, dtype, data);
     }
 
     @Override
@@ -371,7 +373,7 @@ public class CpuBackend implements TensorBackend {
         for (int i = 0; i < data.length; i++) {
             data[i] = random.nextDouble() * 2 - 1;
         }
-        return new CpuTensor(shape, dtype, data, null);
+        return new CpuTensor(shape, dtype, data);
     }
 
     @Override
@@ -403,7 +405,7 @@ public class CpuBackend implements TensorBackend {
                 }
             }
         }
-        return new CpuTensor(Shape.of(batch, rows, columns), a.dtype(), result, null);
+        return new CpuTensor(Shape.of(batch, rows, columns), a.dtype(), result);
     }
 
     @Override
@@ -429,7 +431,7 @@ public class CpuBackend implements TensorBackend {
                 result[rowOffset + c] = data[rowOffset + c] - max - logTotal;
             }
         }
-        return new CpuTensor(value.shape(), value.dtype(), result, null);
+        return new CpuTensor(value.shape(), value.dtype(), result);
     }
 
     @Override
@@ -440,16 +442,11 @@ public class CpuBackend implements TensorBackend {
             throw new IllegalArgumentException("slice needs 0 <= from < to <= rows of a 2D tensor");
         }
         int columns = (int) shape[1];
-        double[] storage = value.storage();
-        int viewOffset = value.offset() + (int) (from * columns);
-        int viewLength = (int) ((to - from) * columns);
-        return new CpuTensor(Shape.of(to - from, columns), value.dtype(),
-                storage, viewOffset, viewLength, storage);
+        return value.view(Shape.of(to - from, columns), (int) (from * columns));
     }
 
     @Override
     public Object unwrap(Tensor tensor) {
-        // the reference escape hatch: the raw storage array
         return checked(tensor).toArray();
     }
 
@@ -491,6 +488,12 @@ public class CpuBackend implements TensorBackend {
         private final int offset;
         private final int length;
         private final boolean view;
+        // The counter must not retain the backing array after the last handle closes.
+        private final AtomicLong revision;
+
+        private CpuTensor(Shape shape, DType dtype, double[] owned) {
+            this(shape, dtype, owned, 0, owned.length, false, new AtomicLong());
+        }
 
         public CpuTensor(Shape shape, DType dtype, double[] storage, double[] sharedWith) {
             this(shape, dtype, storage, 0, (int) shape.size(), sharedWith);
@@ -498,6 +501,13 @@ public class CpuBackend implements TensorBackend {
 
         public CpuTensor(Shape shape, DType dtype, double[] storage,
                          int offset, int length, double[] sharedWith) {
+            // Public constructors accept externally mutable arrays. A private
+            // counter could miss a write through the original array.
+            this(shape, dtype, storage, offset, length, sharedWith != null, null);
+        }
+
+        private CpuTensor(Shape shape, DType dtype, double[] storage, int offset,
+                          int length, boolean view, AtomicLong revision) {
             this.shape = shape;
             this.dtype = dtype;
             // audit 2026-10-10: NO defensive copies here - views intentionally
@@ -507,7 +517,19 @@ public class CpuBackend implements TensorBackend {
             this.storage = storage;
             this.offset = offset;
             this.length = length;
-            this.view = sharedWith != null;
+            this.view = view;
+            this.revision = revision;
+        }
+
+        private CpuTensor view(Shape shape, int start) {
+            return new CpuTensor(shape, dtype, storage(), offset + start,
+                    (int) shape.size(), true, revision);
+        }
+
+        @Override
+        public long mutationVersion() {
+            requireOpen();
+            return revision == null ? -1 : revision.get();
         }
 
         @Override
@@ -532,7 +554,7 @@ public class CpuBackend implements TensorBackend {
 
         @Override
         public double[] toArray() {
-            return java.util.Arrays.copyOfRange(storage(), offset, offset + length);
+            return Arrays.copyOfRange(storage(), offset, offset + length);
         }
 
         double[] storage() {
@@ -544,11 +566,6 @@ public class CpuBackend implements TensorBackend {
             return current;
         }
 
-        int offset() {
-            requireOpen();
-            return offset;
-        }
-
         @Override
         public boolean isView() {
             return view;
@@ -558,7 +575,7 @@ public class CpuBackend implements TensorBackend {
         public Tensor to(Device device) {
             requireOpen();
             if (device == Device.CPU || device == Device.AUTO) {
-                return this;
+                return view(shape, 0);
             }
             CortexJException failure = new CortexJException("CORTEXJ-TENSOR-0003",
                     "the cpu reference backend cannot transfer to " + device,
@@ -575,7 +592,14 @@ public class CpuBackend implements TensorBackend {
                         + (values == null ? 0 : values.length)
                         + " does not match tensor size " + length);
             }
-            System.arraycopy(values, 0, storage(), offset, length);
+            double[] target = storage();
+            // Re-loading identical shard weights between micro-batches is a no-op.
+            if (!Arrays.equals(target, offset, offset + length, values, 0, length)) {
+                System.arraycopy(values, 0, target, offset, length);
+                if (revision != null) {
+                    revision.incrementAndGet();
+                }
+            }
         }
 
         public void requireOpen() {
