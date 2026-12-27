@@ -5,9 +5,8 @@ package io.cortexj.tensor;
  * creates tensors; the operation families are the shared contract.
  *
  * <p>Evaluation is eager: every op executes immediately and returns an
- * owning result tensor (or a view for {@link #slice}). There is no lazy
- * graph, no deferred execution, so lazy/eager behavior is never
- * ambiguous.</p>
+ * owning result tensor (or a shared view for {@link #slice} and {@link #reshape}).
+ * Execution is never deferred.</p>
  */
 public interface TensorBackend {
 
@@ -55,7 +54,7 @@ public interface TensorBackend {
 
     /**
      * Layer normalization over the last dimension: (x - mean) /
-     * sqrt(variance + epsilon), scaled and shifted if gamma/beta given.
+     * sqrt(variance + epsilon), with finite, strictly positive epsilon.
      */
     Tensor layerNorm(Tensor tensor, double epsilon);
 
@@ -72,6 +71,7 @@ public interface TensorBackend {
 
     Tensor relu(Tensor tensor);
 
+    /** A row-major view with the same number of elements and independent close lifetime. */
     Tensor reshape(Tensor tensor, Shape shape);
 
     Tensor transpose(Tensor tensor);

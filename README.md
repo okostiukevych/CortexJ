@@ -36,6 +36,8 @@ execution path was selected.
 > dependency set below matches the versions CI runs against. Limitations are stated in the
 > [docs](https://okostiukevych.github.io/CortexJ-site/), not hidden.
 
+For JVM-authored networks, see the [Tensor contract and two-layer training example](tensor/README.md) (JDK 21+).
+
 ## Quick start
 
 **60 seconds, nothing to download.** The CLI reports what it *would* do on your

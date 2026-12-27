@@ -237,6 +237,7 @@
         <module>platform/java21</module>
         <module>starters/java21</module>
         <module>tensor/tensor-api</module>
+        <module>tck/tensor</module>
         <module>tensor/tensor-cpu</module>
         <module>tensor/tensor-vector</module>
         <module>tensor/autograd</module>

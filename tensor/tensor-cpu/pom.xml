@@ -29,5 +29,11 @@
       <artifactId>cortexj-tensor-api</artifactId>
       <version>${cortexj.tensor.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-tensor-tck</artifactId>
+      <version>${project.parent.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>

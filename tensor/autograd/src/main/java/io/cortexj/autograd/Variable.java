@@ -99,6 +99,13 @@ public final class Variable {
     }
 
     /**
+     * Clears the accumulated gradient (trainable variables report zeros) before the next training step.
+     */
+    public void zeroGrad() {
+        clearGradient();
+    }
+
+    /**
      * A detached copy: same data, no gradient tracking.
      */
     public Variable detach() {

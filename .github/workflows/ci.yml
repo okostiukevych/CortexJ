@@ -57,6 +57,9 @@ jobs:
         run: |
           python3 .github/scripts/check-lab.py
           mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
+      - name: Verify CPU, Vector, gradient and checkpoint conformance
+        if: matrix.java == '21' || matrix.java == '25'
+        run: python3 .github/scripts/check-tensor.py
       - name: Verify track versions, protection and registered adapter suites
         if: matrix.java == '25'
         run: python3 .github/scripts/check-tracks.py

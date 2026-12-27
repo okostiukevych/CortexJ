@@ -153,6 +153,140 @@ public final class Autograd {
         return output;
     }
 
+    public Variable sigmoid(Variable input) {
+        Tensor result = backend.sigmoid(input.data());
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            double[] s = result.toArray();
+            double[] gradient = new double[gradOutput.length];
+            for (int i = 0; i < gradient.length; i++) {
+                gradient[i] = gradOutput[i] * s[i] * (1.0 - s[i]);
+            }
+            return new double[][]{gradient};
+        });
+        return output;
+    }
+
+    public Variable tanh(Variable input) {
+        Tensor result = backend.tanh(input.data());
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            double[] t = result.toArray();
+            double[] gradient = new double[gradOutput.length];
+            for (int i = 0; i < gradient.length; i++) {
+                gradient[i] = gradOutput[i] * (1.0 - t[i] * t[i]);
+            }
+            return new double[][]{gradient};
+        });
+        return output;
+    }
+
+    public Variable gelu(Variable input) {
+        Tensor result = backend.gelu(input.data());
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            double[] xs = input.data().toArray();
+            double[] gradient = new double[gradOutput.length];
+            double c = Math.sqrt(2.0 / Math.PI);
+            for (int i = 0; i < gradient.length; i++) {
+                double x = xs[i];
+                double inner = c * (x + 0.044715 * x * x * x);
+                double th = Math.tanh(inner);
+                double sech2 = 1.0 - th * th;
+                double dInner = c * (1.0 + 3.0 * 0.044715 * x * x);
+                double dGelu = 0.5 * (1.0 + th) + 0.5 * x * sech2 * dInner;
+                gradient[i] = gradOutput[i] * dGelu;
+            }
+            return new double[][]{gradient};
+        });
+        return output;
+    }
+
+    public Variable logSoftmax(Variable input) {
+        Tensor result = backend.logSoftmax(input.data());
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            double[] logProbs = result.toArray();
+            long[] dims = input.shape().dimensions();
+            int cols = (int) dims[dims.length - 1];
+            int rows = logProbs.length / cols;
+            double[] gradient = new double[gradOutput.length];
+            for (int r = 0; r < rows; r++) {
+                int offset = r * cols;
+                double sumGrad = 0.0;
+                for (int c = 0; c < cols; c++) {
+                    sumGrad += gradOutput[offset + c];
+                }
+                for (int c = 0; c < cols; c++) {
+                    gradient[offset + c] = gradOutput[offset + c] - Math.exp(logProbs[offset + c]) * sumGrad;
+                }
+            }
+            return new double[][]{gradient};
+        });
+        return output;
+    }
+
+    public Variable layerNorm(Variable input, double epsilon) {
+        Tensor result = backend.layerNorm(input.data(), epsilon);
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            double[] xs = input.data().toArray();
+            long[] dims = input.shape().dimensions();
+            int cols = (int) dims[dims.length - 1];
+            int rows = xs.length / cols;
+            double[] gradient = new double[gradOutput.length];
+            for (int r = 0; r < rows; r++) {
+                int offset = r * cols;
+                double mean = 0.0;
+                for (int c = 0; c < cols; c++) {
+                    mean += xs[offset + c];
+                }
+                mean /= cols;
+                double var = 0.0;
+                for (int c = 0; c < cols; c++) {
+                    double d = xs[offset + c] - mean;
+                    var += d * d;
+                }
+                var /= cols;
+                double invStd = 1.0 / Math.sqrt(var + epsilon);
+                double sumDy = 0.0;
+                double sumDyXhat = 0.0;
+                for (int c = 0; c < cols; c++) {
+                    double xhat = (xs[offset + c] - mean) * invStd;
+                    double dy = gradOutput[offset + c];
+                    sumDy += dy;
+                    sumDyXhat += dy * xhat;
+                }
+                for (int c = 0; c < cols; c++) {
+                    double xhat = (xs[offset + c] - mean) * invStd;
+                    double dy = gradOutput[offset + c];
+                    gradient[offset + c] = (invStd / cols) * (cols * dy - sumDy - xhat * sumDyXhat);
+                }
+            }
+            return new double[][]{gradient};
+        });
+        return output;
+    }
+
+    public Variable reshape(Variable input, Shape shape) {
+        Tensor result = backend.reshape(input.data(), shape);
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> new double[][]{gradOutput.clone()});
+        return output;
+    }
+
+    public Variable transpose(Variable input) {
+        Tensor result = backend.transpose(input.data());
+        Variable output = new Variable(result, isRecording() && input.requiresGradient());
+        record(output, List.of(input), gradOutput -> {
+            try (Tensor g = tensorOf(gradOutput, output.shape());
+                 Tensor gt = backend.transpose(g)) {
+                return new double[][]{gt.toArray()};
+            }
+        });
+        return output;
+    }
+
     /**
      * Custom op registration: the caller owns the forward result and the
      * backward rule; the tape handles accumulation (ADR-026).
