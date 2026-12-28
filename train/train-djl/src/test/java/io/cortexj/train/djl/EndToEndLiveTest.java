@@ -23,6 +23,7 @@ import io.cortexj.train.TrainingStrategy;
 import io.cortexj.train.data.LmDatasets;
 import io.cortexj.train.djl.models.ArchitectureConfig;
 import io.cortexj.train.djl.models.ArchitectureConfigs;
+import io.cortexj.train.djl.models.DecoderFamily;
 import io.cortexj.train.djl.models.DjlHfTokenizer;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -61,20 +64,24 @@ class EndToEndLiveTest {
         assumeTrue(Files.isRegularFile(baseGguf), "base-q8_0.gguf missing in the model dir");
 
         Path work = Files.createTempDirectory("cortexj-e2e");
-        try {
+        try (var tokenizer = DjlHfTokenizer.load(dir.resolve("tokenizer.json"))) {
             Path sft = writeToySft(work);
-            DjlHfTokenizer tokenizer = DjlHfTokenizer.load(dir.resolve("tokenizer.json"));
             LmDataset dataset = LmDatasets.jsonlSft(sft, tokenizer, 256);
             Path out = work.resolve("adapter");
 
+            ArchitectureConfig config = ArchitectureConfigs.parse(dir.resolve("config.json"));
+            // Llama GGUF packs rotary Q/K rows differently. Use the native V/O layouts.
+            boolean llama = config.family() == DecoderFamily.LLAMA;
+            String projection = llama ? "o_proj" : "q_proj";
+            int rank = llama ? 8 : 4;
             TrainingRequest request = TrainingRequest.builder()
                     .model("local/e2e")
                     .dataset(dataset.fingerprint())
                     .strategy(TrainingStrategy.LORA)
-                    .lora(LoraSettings.of(4, 8, Arrays.asList("q_proj", "v_proj")))
+                    .lora(LoraSettings.of(rank, 2 * rank, Arrays.asList(projection, "v_proj")))
                     .lmData(dataset)
                     .epochs(5)
-                    .learningRate(5e-4)
+                    .learningRate(llama ? 0.001 : 5e-4)
                     .parameter("modelPath", dir.toString())
                     .parameter("seqLen", "256")
                     .parameter("batchSize", "1")
@@ -96,18 +103,29 @@ class EndToEndLiveTest {
             io.cortexj.train.TrainingContracts.verifyArtifacts(result.manifest().orElseThrow(), out);
             var control = backend.train(request.toBuilder()
                     .parameter("outputDir", work.resolve("control").toString()).build(), support);
-            org.junit.jupiter.api.Assertions.assertEquals(control.provenance().checksums(), result.provenance().checksums());
+            int firstSteps = first.metrics().get("steps").intValue();
+            int totalSteps = control.metrics().get("steps").intValue();
+            assertEquals(totalSteps,
+                    firstSteps + result.metrics().get("steps").intValue());
+            for (int step = 1; step <= totalSteps; step++) {
+                String key = "loss." + step;
+                assertNotNull(control.metrics().get(key), key);
+                var part = step <= firstSteps ? first : result;
+                assertEquals(control.metrics().get(key), part.metrics().get(key), key);
+            }
+            assertEquals(2 * config.numLayers() + 1, result.provenance().checksums().size());
+            assertEquals(control.provenance().checksums(), result.provenance().checksums());
+            System.out.println("E2E-REPLAY steps=" + totalSteps + " files=" + result.provenance().checksums().size());
             assertTrue(result.metrics().get("train.loss.last")
                             < first.metrics().get("train.loss.first"),
                     "the toy data must be learned: " + result.metrics());
 
             // ADR-029 merge into the quantized base; the layer bound comes
             // from the parsed config, never a test constant
-            ArchitectureConfig config = ArchitectureConfigs.parse(dir.resolve("config.json"));
             List<LoraMerge.Mapping> mappings = new ArrayList<LoraMerge.Mapping>();
             for (int layer = 0; layer < config.numLayers(); layer++) {
-                mappings.add(new LoraMerge.Mapping("blk." + layer + ".attn_q.weight",
-                        adapterFile(out, "q_proj", layer)));
+                mappings.add(new LoraMerge.Mapping("blk." + layer + (llama ? ".attn_output.weight" : ".attn_q.weight"),
+                        adapterFile(out, projection, layer)));
                 mappings.add(new LoraMerge.Mapping("blk." + layer + ".attn_v.weight",
                         adapterFile(out, "v_proj", layer)));
             }
@@ -129,13 +147,13 @@ class EndToEndLiveTest {
             System.out.println("E2E-BASE-OTHER=[" + baseOther + "]");
             System.out.println("E2E-MERGED-OTHER=[" + mergedOther + "]");
             assertNotNull(baseTrained);
+            assertFalse(baseTrained.contains("cortexj-rocks"), "base already knows the test answer");
             // (1) the fact was learned: the trained pattern completes with the magic word
             assertTrue(mergedTrained.contains("cortexj-rocks"),
                     "the merged model must emit the trained fact: " + mergedTrained);
-            // (2) no catastrophic drift or leakage: unrelated prompts still
-            // generate sanely and do not emit the trained fact
-            assertTrue(!mergedOther.trim().isEmpty(), "merged model must generate");
-            assertTrue(!mergedOther.contains("cortexj-rocks"),
+            // (2) the unrelated prompt yields text without the trained answer
+            assertFalse(mergedOther.isBlank(), "merged model must generate");
+            assertFalse(mergedOther.contains("cortexj-rocks"),
                     "the trained fact must not leak into unrelated prompts: "
                             + mergedOther);
         } finally {
@@ -212,7 +230,8 @@ class EndToEndLiveTest {
         assumeTrue(binary != null,
                 "no llama-server binary found - reference generation skipped loudly");
         Process server = new ProcessBuilder(binary, "-m", gguf.toString(),
-                "--host", "127.0.0.1", "--port", String.valueOf(port))
+                "--host", "127.0.0.1", "--port", String.valueOf(port),
+                "--threads", "2", "--ctx-size", "512", "--parallel", "1", "--n-gpu-layers", "0")
                 .redirectErrorStream(true)
                 .start();
         try {

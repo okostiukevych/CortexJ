@@ -133,7 +133,16 @@ double Adam moments and global epoch and update counters. Warmup continues
 from the restored update count. The seeded split and batch order repeat
 across epochs. Each epoch flushes a short final accumulation group using
 its actual size. The miniature decoder test compares two plus two epochs
-with four uninterrupted epochs on the same CPU engine.
+with four uninterrupted epochs on the same CPU engine. The provisioned
+test compares two plus three with five, including every reported step loss
+and the digest of each exported file. Keep CPU thread settings fixed
+between the resumed run and its control.
+
+For `decoder.v2`, `TrainingContracts.verifyArtifacts` checks the model and
+data digest formats, LoRA targets, numeric settings and resume counters.
+A fresh run starts at epoch and step zero with no parent. A resumed run
+references one checkpoint digest and starts at a completed epoch boundary.
+Keep the trusted manifest and parent checkpoint alongside your inputs.
 
 The backend estimates F32 base storage, LoRA factors and gradients,
 double optimizer buffers, hidden activations and logits before loading
@@ -167,14 +176,35 @@ number in the report check. For the native CPU tests on macOS arm64
 with JDK 21 run
 
 ```sh
-mvn -B -Plive-engine -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
+export OMP_NUM_THREADS=4
+mvn -B -Plive-engine '-DargLine=-Xmx2500m -Dai.djl.pytorch.num_threads=4' \
+  -pl train/train-djl,train/train-remote,train/train-experiments,train/train-multinode,examples/north-star,research/research \
+  -am clean verify
 python3 -B .github/scripts/check-training.py 21 --live
 ```
 
-For the additional release check, set `CORTEXJ_E2E_MODEL_DIR` to a
-compatible local base containing config, safetensors, tokenizer and
-`base-q8_0.gguf`. Make llama-server available on PATH or set
-`CORTEXJ_LLAMACPP_SERVER`. Rerun the live build and then run
-`python3 -B .github/scripts/check-training.py 21 --release`.
-A skipped or missing resumed GGUF test fails this check. Promotion and
-release remain a separate decision in #224.
+For the release check, provision a local copy of
+[SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M/tree/93efa2f097d58c2a74874c7e644dbc9b0cee75a2)
+with `config.json`, `model.safetensors` and `tokenizer.json`. Convert the same
+weights and tokenizer to llama.cpp F16 `reference.gguf`, then quantize that
+file with `llama-quantize reference.gguf base-q8_0.gguf Q8_0 2`. Keep both
+files next to the original weights. Prebuilt GGUFs can use a different
+revision even when their model names match. See [ADR-036](../docs/adr/ADR-036-train-peft-promotion.md)
+for the fixture and the scope of the evidence.
+
+Set these variables **before** repeating the live build above.
+
+```sh
+export CORTEXJ_E2E_MODEL_DIR=/absolute/path/to/smollm2-135m
+export CORTEXJ_PARITY_MODEL_DIR="$CORTEXJ_E2E_MODEL_DIR"
+export CORTEXJ_TEST_TOKENIZER_JSON="$CORTEXJ_E2E_MODEL_DIR/tokenizer.json"
+export CORTEXJ_LLAMACPP_SERVER="$(command -v llama-server)"
+export CORTEXJ_LLAMA_SERVER_BIN="$CORTEXJ_LLAMACPP_SERVER"
+```
+
+After the build run `python3 -B .github/scripts/check-training.py 21 --release`.
+This requires a real tokenizer, frozen decoder parity and resumed GGUF
+deployment in addition to the live contracts. Missing or skipped cases fail
+the check. Run one build at a time on a laptop. The heap limit applies only
+to the test JVM. PyTorch and llama.cpp also allocate native memory.
+Promotion and release remain a separate decision in #224.

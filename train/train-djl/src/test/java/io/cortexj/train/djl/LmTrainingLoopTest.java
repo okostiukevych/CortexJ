@@ -22,6 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class LmTrainingLoopTest {
@@ -44,6 +45,48 @@ class LmTrainingLoopTest {
             return 64;
         }
     };
+
+    @Test
+    void gradientResetClearsExistingNativeViews() {
+        assumeTrue(MaskedCausalCrossEntropyTest.enginePresent());
+        try (var manager = ai.djl.ndarray.NDManager.newBaseManager(ai.djl.Device.cpu(), "PyTorch");
+             var gradient = manager.create(new float[]{1.5f, -2f});
+             var view = gradient.reshape(1, 2)) {
+            org.junit.jupiter.api.Assertions.assertArrayEquals(
+                    new double[]{1.5, -2}, DecoderState.takeGradient(gradient));
+            for (float value : view.toFloatArray()) {
+                assertEquals(0f, value, 0f);
+            }
+            try (var invalid = manager.create(new float[]{Float.NaN})) {
+                assertThrows(IllegalStateException.class, () -> DecoderState.takeGradient(invalid));
+            }
+        }
+    }
+
+    @Test
+    void frozenDecoderCanEvaluateButCannotTrainOrCheckpoint() throws IOException {
+        assumeTrue(MaskedCausalCrossEntropyTest.enginePresent());
+        var fixture = new MiniModelFixture(temp);
+        var config = ArchitectureConfigs.parse(fixture.directory().resolve("config.json"));
+        var block = GenericDecoderBlock.build(config, Collections.emptySet(), 1, 1.0f);
+        var loop = LmTrainingLoop.create(block, 0.01f, 0, 0.0f);
+        try {
+            loop.initialize(8);
+            block.loadWeights(HfWeightLoader.load(fixture.directory()), loop.modelManager());
+            try (var logits = loop.evalForward(new int[]{1, 2, 3})) {
+                assertEquals(3L * config.vocabSize(), logits.singletonOrThrow().size());
+                for (float value : logits.singletonOrThrow().toFloatArray()) {
+                    assertTrue(Float.isFinite(value));
+                }
+            }
+            assertThrows(IllegalStateException.class, () -> loop.run(List.of(), List.of(), 1, 1));
+            assertThrows(IllegalStateException.class, () -> loop.saveCheckpoint(temp.resolve("invalid")));
+            assertThrows(IllegalStateException.class, () -> loop.restoreFromCheckpoint(temp));
+            assertEquals(0, loop.updates());
+        } finally {
+            loop.close();
+        }
+    }
 
     @Test
     void miniModelLearnsItsToyDataAndCheckpointsRoundTrip() throws IOException {

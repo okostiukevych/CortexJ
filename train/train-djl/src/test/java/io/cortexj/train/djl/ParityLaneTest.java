@@ -64,17 +64,16 @@ class ParityLaneTest {
                         + "safetensors->GGUF converter first");
 
         ArchitectureConfig config = ArchitectureConfigs.parse(dir.resolve("config.json"));
-        DjlHfTokenizer tokenizer = DjlHfTokenizer.load(dir.resolve("tokenizer.json"));
         GenericDecoderBlock block = GenericDecoderBlock.build(config,
                 Collections.<String>emptySet(), 1, 1.0f);
         LmTrainingLoop loop = LmTrainingLoop.create(block, 1e-4f, 1, 0.0f);
-        try {
+        try (var tokenizer = DjlHfTokenizer.load(dir.resolve("tokenizer.json"))) {
             loop.initialize(512);
             block.loadWeights(HfWeightLoader.load(dir), loop.modelManager());
 
             Process server = new ProcessBuilder(binEnv, "-m", gguf.toString(),
                     "--host", "127.0.0.1", "--port", "18099", "--threads",
-                    String.valueOf(Runtime.getRuntime().availableProcessors()))
+                    "2", "--ctx-size", "512", "--parallel", "1", "--n-gpu-layers", "0")
                     .redirectErrorStream(true)
                     .start();
             try {
@@ -121,9 +120,11 @@ class ParityLaneTest {
             for (int i = 0; i < current.length; i++) {
                 current[i] = ids.get(i);
             }
-            ai.djl.ndarray.NDList logits = loop.evalForward(current);
-            float[] lastPosition = logits.singletonOrThrow()
-                    .get("0, " + (current.length - 1) + ", :").toFloatArray();
+            float[] lastPosition;
+            try (var logits = loop.evalForward(current);
+                 var last = logits.singletonOrThrow().get("0, " + (current.length - 1) + ", :")) {
+                lastPosition = last.toFloatArray();
+            }
             int best = 0;
             for (int v = 1; v < lastPosition.length; v++) {
                 if (lastPosition[v] > lastPosition[best]) {

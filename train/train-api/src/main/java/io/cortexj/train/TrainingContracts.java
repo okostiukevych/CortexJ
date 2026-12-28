@@ -83,15 +83,64 @@ public final class TrainingContracts {
                 || p.get("optimizer").isBlank() || p.get("loss").isBlank()) {
             throw new IllegalArgumentException("Missing effective training policies");
         }
-        if ("decoder.v2".equals(p.get("checkpointFormat"))) {
-            if (!p.keySet().containsAll(Set.of("rank", "alpha", "targets", "accumulation", "evalSplit",
-                    "seqLen", "batchSize", "warmupSteps", "modelDigest", "dataDigest", "startStep",
-                    "startEpoch", "beta1", "beta2", "epsilon", "weightDecay"))
-                    || !"adamw".equals(p.get("optimizer")) || !"masked-causal-cross-entropy".equals(p.get("loss"))
-                    || !"CPU".equals(p.get("device")) || !"LORA".equals(p.get("strategy"))
-                    || (Long.parseLong(p.get("startStep")) > 0 && manifest.parentArtifacts().isEmpty())) {
-                throw new IllegalArgumentException("Incomplete decoder replay inputs");
+        if ("decoder.v2".equals(p.get("checkpointFormat"))
+                || "masked-causal-cross-entropy".equals(p.get("loss"))) {
+            requireDecoderInputs(manifest);
+        }
+    }
+
+    private static void requireDecoderInputs(ProvenanceManifest manifest) {
+        var p = manifest.parameters();
+        if (!"decoder.v2".equals(p.get("checkpointFormat"))
+                || !"adamw".equals(p.get("optimizer")) || !"masked-causal-cross-entropy".equals(p.get("loss"))
+                || !"CPU".equals(p.get("device")) || !"LORA".equals(p.get("strategy"))
+                || !"F32".equals(p.get("requestedPrecision"))
+                || !p.keySet().containsAll(Set.of("rank", "alpha", "targets", "accumulation", "evalSplit",
+                "seqLen", "batchSize", "warmupSteps", "modelDigest", "dataDigest", "startStep",
+                "startEpoch", "beta1", "beta2", "epsilon", "weightDecay"))) {
+            throw new IllegalArgumentException("Incomplete decoder replay inputs");
+        }
+        for (String key : List.of("rank", "alpha", "batchSize", "accumulation", "seqLen", "warmupSteps")) {
+            int minimum = switch (key) {
+                case "seqLen" -> 2;
+                case "warmupSteps" -> 0;
+                default -> 1;
+            };
+            if (Integer.parseInt(p.get(key)) < minimum) {
+                throw new IllegalArgumentException("Invalid decoder " + key);
             }
+        }
+        var targets = List.of(p.get("targets").split(",", -1));
+        if (Set.copyOf(targets).size() != targets.size()
+                || !Set.of("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+                        .containsAll(targets)) {
+            throw new IllegalArgumentException("Invalid decoder LoRA targets");
+        }
+        for (String key : List.of("evalSplit", "beta1", "beta2")) {
+            double value = Double.parseDouble(p.get(key));
+            if (!(value >= 0 && value < 1)) {
+                throw new IllegalArgumentException("Invalid decoder " + key);
+            }
+        }
+        double epsilon = Double.parseDouble(p.get("epsilon"));
+        double decay = Double.parseDouble(p.get("weightDecay"));
+        if (!Double.isFinite(epsilon) || epsilon <= 0 || !Double.isFinite(decay) || decay < 0
+                || (float) Double.parseDouble(p.get("learningRate")) <= 0) {
+            throw new IllegalArgumentException("Invalid decoder optimizer settings");
+        }
+        if (!p.get("modelDigest").matches("sha256:[0-9a-f]{64}")
+                || !p.get("dataDigest").matches("sha256:[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("Invalid decoder model or data digest");
+        }
+        int epoch = Integer.parseInt(p.get("startEpoch"));
+        long step = Long.parseLong(p.get("startStep"));
+        var parents = manifest.parentArtifacts();
+        // A checkpoint is written after a whole number of identical, nonempty epochs.
+        if (epoch < 0 || epoch > Integer.MAX_VALUE - Integer.parseInt(p.get("epochs"))
+                || step < epoch || step > (1L << 53)
+                || (epoch == 0 ? step != 0 || !parents.isEmpty()
+                    : step % epoch != 0 || parents.size() != 1 || !parents.get(0).matches("sha256:[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("Inconsistent decoder counters or checkpoint lineage");
         }
     }
 

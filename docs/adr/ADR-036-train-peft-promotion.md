@@ -1,11 +1,12 @@
 # ADR-036 — Train and PEFT promotion review
 
-**Proposed on 2026-12-27. Train remains incubating.**
+**Proposed on 2026-12-27. Updated on 2026-12-28. Train remains incubating.**
 [Issue #224](https://github.com/okostiukevych/CortexJ/issues/224) tracks
 promotion. [ADR-035](ADR-035-tensor-autograd-promotion.md) already covers
 Tensor and Autograd. Its acceptance cleared the final track prerequisite.
 This record compares [the audited main revision](https://github.com/okostiukevych/CortexJ/commit/5c3e1a6c951c9de74445e9b331fcdbb11a6ca9d5)
-with the recovery and deployment changes proposed here. Maintainer approval,
+with [the first recovery fixes](https://github.com/okostiukevych/CortexJ/pull/289)
+and the follow-up checks below. Maintainer approval,
 release verification and publication remain outstanding.
 
 ## Proposed contract
@@ -42,6 +43,17 @@ cross-engine parity remain outside this proposal.
 | P1-2. Listeners only saw the final result map | [ExperimentTrainingListenerTest](../../train/train-experiments/src/test/java/io/cortexj/train/experiments/ExperimentTrainingListenerTest.java) verifies that a failed second projection leaves the first loss visible. Built-in loops emit step events as they run. The job signals completion once on success. The default SPI overload preserves legacy providers. |
 | P1-3. Native tests could skip and the documented plan failed compilation | [CI](../../.github/workflows/ci.yml) adds a macOS arm64 DJL lane. [Report checks](../../.github/scripts/check-training.py) require successful test cases. The [external consumer](../../.github/scripts/consumer/src/test/java/RatingPlan.java) compiles the corrected [site example](https://github.com/okostiukevych/CortexJ-site/pull/1) and validates its plan. |
 
+### Follow-up after #289
+
+The initial miniature run missed three failures on
+[main at e35b800](https://github.com/okostiukevych/CortexJ/commit/e35b800a47177faedd1eb4a76ec76f0e02ffa552).
+
+| Finding | Correction and regression |
+| --- | --- |
+| P0. A multithreaded resume could diverge from uninterrupted training. | `DecoderState` reads finite gradients, clears the native accumulator in place and closes its temporary handle. [LmTrainingLoopTest](../../train/train-djl/src/test/java/io/cortexj/train/djl/LmTrainingLoopTest.java) observes the reset through an existing view. Restoring the old `set(float[])` in isolation left 1.5 in that view instead of zero. The real-model test requires exact loss at every update and identical checksums for every adapter and its sidecar. |
+| P1. A frozen decoder could not run the reference comparison. | Initialize optimizer factors only for trainable projections. Test finite logits with no adapters and reject training, checkpoint writes and restores in that mode. |
+| P1. Malformed decoder manifests passed artifact verification. | [TrainingContractsAndResumeTest](../../train/train-api/src/test/java/io/cortexj/train/TrainingContractsAndResumeTest.java) covers corrupted digests, LoRA targets, numeric bounds, non-finite policies, missing format and inconsistent resume counters or parents. The verifier checks structure. Authenticating the manifest and retaining the referenced checkpoint remain the consumer's responsibility. |
+
 ### Format and migration
 
 Keep the [rank-one CJTENSOR format](../../train/README.md#checkpoint-and-reproducibility).
@@ -62,13 +74,13 @@ tensor naming schemes require conversion.
 
 | # | Criterion | Evidence and boundary |
 | --- | --- | --- |
-| 1 | Production PEFT | CPU miniature decoder passed locally. Qualifying a pinned production model remains pending. |
-| 2 | Checkpoint and resume | Scalar 5+5 and decoder 2+2 agree exactly with their controls under the tested conditions. Resume is at completed epoch boundaries. |
+| 1 | Production PEFT | CPU miniature decoder and pinned SmolLM2-135M passed locally. Scope is limited to the configurations below. |
+| 2 | Checkpoint and resume | Scalar 5+5, miniature decoder 2+2 and SmolLM2 2+3 agree exactly with their controls under the tested conditions. Resume is at completed epoch boundaries. |
 | 3 | Provenance | Effective parameters, revision, input identity, environment, seeds, parent checkpoint and artifact checksums are recorded. Consumers must retain the referenced inputs and trusted manifest. |
 | 4 | Metrics | Step metrics and experiment persistence passed. No live Lab UI observation is claimed. |
 | 5 | Memory | Planner payload, overflow and budget checks passed. Estimates exclude native workspaces, transient copies and process overhead. |
 | 6 | Backends | [Shared scalar TCK](../../tck/train/src/main/java/io/cortexj/train/tck/TrainingBackendContract.java) ran on DJL and Remote. Only DJL executes decoder training. |
-| 7 | Runtime | Scalar ONNX passed. The [resumed decoder merge](../../train/train-djl/src/test/java/io/cortexj/train/djl/EndToEndLiveTest.java) requires the provisioned GGUF run below. |
+| 7 | Runtime | Scalar ONNX passed. The [resumed decoder merge](../../train/train-djl/src/test/java/io/cortexj/train/djl/EndToEndLiveTest.java) passed on the provisioned Q8_0 base below. |
 | 8 | Early rejection | Device, unsupported precision and policy conflicts, invalid dimensions and unsafe budgets fail before expensive work. |
 | 9 | Precision | CPU F32. Scalar strict F16/BF16 requests fail. Explicit fallback records requested and effective precision. Decoder requires F32. |
 | 10 | Reproducibility | Exact local comparisons require fixed model, input order, seed, policies, backend and software environment. No cross-platform guarantee. |
@@ -81,14 +93,17 @@ with zero failures and errors. The Train column counts modules under
 
 | Build | All modules in run | Train |
 | --- | ---: | ---: |
-| JDK 17 targeted | 462 / 25 | 95 / 19 |
-| JDK 21 macOS arm64 with DJL/PyTorch and multinode | 505 / 10 | 119 / 3 |
-| JDK 25 full reactor, 97 modules, coverage and compatibility | 1139 / 39 | 103 / 19 |
+| JDK 17 targeted | 463 / 27 | 96 / 21 |
+| JDK 21 macOS arm64 with DJL/PyTorch and multinode | 511 / 7 | 125 / 0 |
+| JDK 25 full reactor, 97 modules, coverage and compatibility | 1140 / 41 | 104 / 21 |
 
 SpotBugs passed on the Train DJL, Remote and North Star reactor.
-All ten Train compatibility reports passed against published 1.0.4-RC1.
+All ten Train compatibility reports showed no API changes against published
+1.0.4-RC1. JDK 17 and the full reactor omit the native profile. JDK 21 ran
+every Train test with the local fixture.
 The external Maven consumer passed the original, mixed-version and restored
-BOM scenarios. The site passed strict MkDocs and the plan compiled on JDK 17.
+BOM scenarios. The companion site change passed strict MkDocs and plan
+compilation on JDK 17 during the earlier review.
 
 ```sh
 mvn -B clean verify -Pcoverage,compat \
@@ -99,15 +114,43 @@ python3 -B .github/scripts/check-tracks.py
 python3 -B .github/scripts/test-release.py
 ```
 
-Use the [live CPU instructions](../../train/README.md#alignment-and-tests)
-on JDK 21. The three skipped Train tests lacked `CORTEXJ_E2E_MODEL_DIR`,
-`CORTEXJ_PARITY_MODEL_DIR` and `CORTEXJ_TEST_TOKENIZER_JSON`. The
-`--live` check passed. The separate `--release` check correctly failed
-on the skipped GGUF test. Before promotion, provision matching weights,
-tokenizer, configuration, Q8_0 base and llama-server. Repeat the live build
-and require `python3 -B .github/scripts/check-training.py 21 --release`.
-That test compares 2+3 epochs against 5, verifies the export, merges the
-resumed adapter and checks generation through Runtime.
+### Provisioned CPU smoke
+
+Follow the [live CPU instructions](../../train/README.md#alignment-and-tests)
+with JDK 21 on macOS arm64. The `--release` check passed and requires tokenizer,
+parity and deployment tests. Hosted CI exercises the miniature model without
+downloading external weights.
+
+- **Fixture.** [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M/tree/93efa2f097d58c2a74874c7e644dbc9b0cee75a2)
+  uses 30 Llama layers. The original BF16 safetensors weigh 257 MiB.
+  Prebuilt GGUF weights differed. For the local F16 reference we retained the
+  [GGUF layout and tokenizer metadata](https://huggingface.co/prithivMLmods/SmolLM2-135M-GGUF/tree/0271e1009059f0662ddba6b8063c65d14acfe90f)
+  and replaced all 272 tensors from the pinned BF16 file, including the
+  Llama Q/K row permutation. llama.cpp build 11429 quantized this reference to Q8_0.
+- **Parity.** Nine of ten greedy 16-token continuations matched llama.cpp
+  exactly. “Cats are” diverged within the existing one-prompt tolerance.
+- **Replay.** DJL 0.39.0, PyTorch CPU 2.7.1, four threads, 2500 MiB test
+  heap, seed 42, batch 1, accumulation 2, warmup 5, sequence limit 256,
+  learning rate 0.001. Rank 8, alpha 16, V and output projections avoid the
+  Q/K layout conversion during merge. Two epochs plus three matched five
+  uninterrupted epochs at all 20 updates and across all 60 adapter files
+  plus the shared configuration. A second run with six threads passed the
+  same exact comparison within that run. We did not compare weights across
+  different thread counts. No numeric tolerance applies to replay.
+- **Deployment.** Runtime loaded both GGUFs. In raw llama-server completion
+  only the merged model produced the learned phrase for the training prompt.
+  A separate prompt produced text without that phrase. This probes conversion
+  and deployment. It does not assess general model quality, other target
+  layouts, larger models such as Qwen3 or other machines.
+
+Local SHA-256 values identify the exact files used. Re-encoding metadata may
+change the GGUF digests.
+
+| File | SHA-256 |
+| --- | --- |
+| `model.safetensors` | `80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1` |
+| `reference.gguf` | `d43f09e617cc188823b932877bf8333a72cc92d02247446d4d3146776f4403cc` |
+| `base-q8_0.gguf` | `8e2f80a0c4eb913068d843cd203fb73f21c5f577af584683104d8a376da266fc` |
 
 ## ADR-031 promotion gates
 
@@ -117,7 +160,7 @@ resumed adapter and checks generation through Runtime.
 | 2. SPI and TCK | Shared projection TCK passed locally. Confirm hosted coverage for the approved SPI scope. |
 | 3. Release | Pending. Train API 1.0.0 already exists. The earlier local rehearsal used Train 1.0.4, parent and BOM 1.0.4-RC3. Recheck fresh coordinates and repeat staging for the final revision under [ADR-030](ADR-030-per-track-versioning.md). |
 | 4. Compatibility | RC1 comparison passed. Enable the stable baseline after verifying the new published artifacts. |
-| 5. Smoke | ONNX passed locally. Require hosted smoke and provisioned GGUF evidence before including real decoder deployment. |
+| 5. Smoke | ONNX and the provisioned GGUF smoke passed locally. Confirm hosted smoke for the portable and miniature paths. |
 | 6. Documentation | Guide and site example updated. Keep incubation labels until publication, then update the matrix, stability tiers and landing pages and repeat the label audit. |
 | 7. ADR | Proposed. Obtain maintainer approval and link approved follow-up issues before acceptance. |
 | 8. Scope | Recorded below. Promotion remains open under [ADR-031](ADR-031-graduation-runbook.md). |
