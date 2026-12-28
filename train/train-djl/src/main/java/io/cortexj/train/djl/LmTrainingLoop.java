@@ -52,6 +52,12 @@ final class LmTrainingLoop {
         return new LmTrainingLoop(block, model, trainer, state);
     }
 
+    private void requireTrainableAdapters() {
+        if (block.loraChildren().isEmpty()) {
+            throw new IllegalStateException("A frozen decoder supports evaluation only. Select LoRA targets for training.");
+        }
+    }
+
     int epochs() { return state.epochs(); }
     long updates() { return state.updates(); }
 
@@ -61,7 +67,9 @@ final class LmTrainingLoop {
 
     void initialize(int maxSeqLen) {
         trainer.initialize(new Shape(1, maxSeqLen));
-        state.initialize(block);
+        if (!block.loraChildren().isEmpty()) {
+            state.initialize(block);
+        }
     }
 
     /** Eval-mode forward over one (1, T) id batch: logits (1, T, vocab). */
@@ -82,6 +90,7 @@ final class LmTrainingLoop {
 
     Map<String, Double> run(List<LmBatcher.LmBatch> trainBatches, List<LmBatcher.LmBatch> evalBatches,
                             int epochs, int accumulation, java.util.function.BiConsumer<String, Double> emit) {
+        requireTrainableAdapters();
         if (epochs < 0) {
             throw new IllegalArgumentException("epochs must be >= 0, got " + epochs);
         }
@@ -122,6 +131,7 @@ final class LmTrainingLoop {
 
     void saveCheckpoint(java.nio.file.Path directory) {
         try {
+            requireTrainableAdapters();
             state.save(directory);
         } catch (IOException e) {
             throw new CortexJException("CORTEXJ-TRAIN-0111", "checkpoint save failed: " + e.getMessage(),
@@ -134,6 +144,7 @@ final class LmTrainingLoop {
             return;
         }
         try {
+            requireTrainableAdapters();
             state.restore(directory);
         } catch (IOException | IllegalArgumentException e) {
             throw new CortexJException("CORTEXJ-TRAIN-0111", "checkpoint rejected: " + e.getMessage(),

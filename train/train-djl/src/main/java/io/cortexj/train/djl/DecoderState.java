@@ -52,16 +52,23 @@ final class DecoderState {
             if (factor.weights == null) {
                 factor.weights = doubles(factor.array.toFloatArray());
             }
-            NDArray gradient = factor.array.getGradient();
-            double[] values = doubles(gradient.toFloatArray());
-            if (Arrays.stream(values).anyMatch(value -> !Double.isFinite(value))) {
-                throw new IllegalStateException("Non-finite decoder gradient");
+            try (NDArray gradient = factor.array.getGradient()) {
+                factor.weights = optimizer.step(factor.weights, takeGradient(gradient));
+                factor.sync();
             }
-            factor.weights = optimizer.step(factor.weights, values);
-            factor.sync();
-            gradient.set(new float[values.length]);
         }
         updates = Math.incrementExact(updates);
+    }
+
+    static double[] takeGradient(NDArray gradient) {
+        double[] values = doubles(gradient.toFloatArray());
+        if (Arrays.stream(values).anyMatch(value -> !Double.isFinite(value))) {
+            throw new IllegalStateException("Non-finite decoder gradient");
+        }
+        // Keep the native storage shared by autograd and its views. set(float[])
+        // can rebind this temporary handle to a short-lived Java buffer.
+        gradient.muli(0f);
+        return values;
     }
 
     void save(Path directory) throws IOException {

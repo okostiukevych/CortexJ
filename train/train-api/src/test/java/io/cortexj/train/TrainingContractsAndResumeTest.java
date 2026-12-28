@@ -25,6 +25,61 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TrainingContractsAndResumeTest {
 
     @Test
+    void decoderReplayValidatesValuesAndLineage(@TempDir Path temp) throws Exception {
+        Path artifact = Files.write(temp.resolve("adapter.safetensors"), new byte[]{1, 2, 3});
+        String hash = "sha256:" + TrainingContracts.sha256(artifact);
+        Map<String, String> inputs = new java.util.HashMap<>();
+        inputs.putAll(Map.of("strategy", "LORA", "device", "CPU", "learningRate", "0.001",
+                "precision", "F32", "requestedPrecision", "F32", "epochs", "2", "optimizer", "adamw",
+                "loss", "masked-causal-cross-entropy", "checkpointFormat", "decoder.v2"));
+        inputs.putAll(Map.of("modelDigest", hash, "dataDigest", hash, "seqLen", "16", "batchSize", "2",
+                "accumulation", "2", "evalSplit", "0.25", "warmupSteps", "0", "rank", "4", "alpha", "8",
+                "targets", "q_proj,v_proj"));
+        inputs.putAll(Map.of("startStep", "4", "startEpoch", "2", "beta1", "0.9", "beta2", "0.999",
+                "epsilon", "1e-8", "weightDecay", "0.01"));
+        var valid = decoderManifest(inputs, hash, hash);
+        TrainingContracts.verifyArtifacts(valid, temp);
+        for (String mutation : List.of("modelDigest=bogus", "dataDigest=sha256:0", "seqLen=0", "seqLen=1",
+                "batchSize=-1", "accumulation=0", "evalSplit=NaN", "evalSplit=1", "warmupSteps=-1",
+                "rank=0", "alpha=-1", "targets=q_proj,q_proj", "targets=v_proj,", "beta1=1",
+                "beta2=NaN", "epsilon=Infinity", "weightDecay=-0.01", "startStep=-1", "startEpoch=-1",
+                "startStep=5", "startStep=0", "startEpoch=0", "checkpointFormat=unknown")) {
+            String[] pair = mutation.split("=", 2);
+            var changed = new java.util.HashMap<>(inputs);
+            changed.put(pair[0], pair[1]);
+            var manifest = decoderManifest(changed, hash, hash);
+            assertThrows(IllegalArgumentException.class,
+                    () -> TrainingContracts.verifyArtifacts(manifest, temp), mutation);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> TrainingContracts.requireManifest(decoderManifest(inputs, hash, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> TrainingContracts.requireManifest(decoderManifest(inputs, hash, "invalid")));
+        var incomplete = new java.util.HashMap<>(inputs);
+        incomplete.remove("checkpointFormat");
+        assertThrows(IllegalArgumentException.class,
+                () -> TrainingContracts.requireManifest(decoderManifest(incomplete, hash, hash)));
+        inputs.put("startStep", "0");
+        inputs.put("startEpoch", "0");
+        TrainingContracts.verifyArtifacts(decoderManifest(inputs, hash, null), temp);
+        assertThrows(IllegalArgumentException.class,
+                () -> TrainingContracts.requireManifest(decoderManifest(inputs, hash, hash)));
+    }
+
+    private static io.cortexj.provenance.ProvenanceManifest decoderManifest(
+            Map<String, String> parameters, String hash, String parent) {
+        var builder = io.cortexj.provenance.ProvenanceManifest.builder().producer("cortexj-train")
+                .model(io.cortexj.meta.ModelIdentity.of("test", "rev1")).backend("djl")
+                .hardware("cpu").seed("training.0", 42).datasetFingerprint(hash)
+                .checksum("adapter.safetensors", hash);
+        parameters.forEach(builder::parameter);
+        if (parent != null) {
+            builder.parentArtifact(parent);
+        }
+        return builder.build();
+    }
+
+    @Test
     void nativePlanCannotSilentlyReplaceAdamWOrPolicies() {
         var request = TrainingRequest.builder().model("tiny").dataset("test").epochs(1).learningRate(.75)
                 .strategy(TrainingStrategy.LORA).parameter("seed", "41")

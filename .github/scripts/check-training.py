@@ -17,13 +17,17 @@ def require(module, suite, *methods):
 
 if "--live" in sys.argv or "--release" in sys.argv:
     require("train/train-djl", "DjlTrainingBackendContractTest", "liveCpuAdapterResume")
+    require("train/train-djl", "LmTrainingLoopTest",
+            "gradientResetClearsExistingNativeViews", "frozenDecoderCanEvaluateButCannotTrainOrCheckpoint")
     require("train/train-djl", "BackendLlmLiveTest", "trainRunsEndToEndOnTheMiniModelAndResumes")
     require("train/train-djl", "DjlLiveTrainingTest", "liveLoraRunProducesDeployableAdapter")
     if "--release" in sys.argv:
+        require("train/train-djl-models", "DjlHfTokenizerTest", "realTokenizerEncodesWhenPresent")
+        require("train/train-djl", "ParityLaneTest", "greedyContinuationsAgreeWithTheReferenceRuntime")
         require("train/train-djl", "EndToEndLiveTest", "trainedAdapterChangesTheMergedModelBehaviour")
 
 require("train/train-api", "TrainingContractsAndResumeTest",
-        "nativePlanCannotSilentlyReplaceAdamWOrPolicies",
+        "decoderReplayValidatesValuesAndLineage", "nativePlanCannotSilentlyReplaceAdamWOrPolicies",
         "trainCheckpointResumeIsBitExactDeterminism", "rejectsTruncatedOversizedAndNonfiniteState",
         "plannerTracksTensorPayloadAndChecksBudgetBeforeDispatch", "mixedPrecisionNegotiationIsExplicitNeverSilent")
 shared = ("backendIdIsNonBlankAndStable", "evaluateReportsHonestSupportAndReason",

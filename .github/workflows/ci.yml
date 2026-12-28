@@ -79,8 +79,10 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Exercise DJL PyTorch on Apple Silicon and deploy the scalar projection
+        env:
+          OMP_NUM_THREADS: '4'
         run: |
-          mvn -B -Plive-engine -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
+          mvn -B -Plive-engine '-DargLine=-Xmx2500m -Dai.djl.pytorch.num_threads=4' -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
           python3 -B .github/scripts/check-training.py 21 --live
 
   macos:
