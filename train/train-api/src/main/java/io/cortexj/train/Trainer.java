@@ -1,8 +1,8 @@
 package io.cortexj.train;
 
 /**
- * The trainer facade: builds a plan and fits a dataset through the
- * selected backend. Synchronous and cancellable.
+ * Synchronous training facade. Use {@link Trainers} to build a plan and
+ * {@link TrainingJobs} to execute it. Cancellation is provider-specific.
  */
 public interface Trainer {
 

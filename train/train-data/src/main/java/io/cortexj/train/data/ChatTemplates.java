@@ -92,7 +92,7 @@ public final class ChatTemplates {
             }
             if (assistant && !last) {
                 throw invalid("only the final assistant turn is rendered; intermediate"
-                        + " assistant turns are not supported in 0.x");
+                        + " assistant turns are not supported by this template");
             }
             if (message.content() == null || message.content().isEmpty()) {
                 throw invalid("message content must not be empty (role "

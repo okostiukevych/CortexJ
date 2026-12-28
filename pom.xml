@@ -79,8 +79,8 @@
         <cortexj.compat.experiments.skip>true</cortexj.compat.experiments.skip>
         <cortexj.lab.baseline>none</cortexj.lab.baseline>
         <cortexj.compat.lab.skip>true</cortexj.compat.lab.skip>
-        <cortexj.train.baseline>none</cortexj.train.baseline>
-        <cortexj.compat.train.skip>true</cortexj.compat.train.skip>
+        <cortexj.train.baseline>1.0.4</cortexj.train.baseline>
+        <cortexj.compat.train.skip>false</cortexj.compat.train.skip>
         <cortexj.tensor.baseline>1.0.4</cortexj.tensor.baseline>
         <cortexj.compat.tensor.skip>false</cortexj.compat.tensor.skip>
         <cortexj.research.baseline>none</cortexj.research.baseline>

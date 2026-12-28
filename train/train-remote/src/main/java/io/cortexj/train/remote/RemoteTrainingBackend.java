@@ -134,12 +134,11 @@ public class RemoteTrainingBackend implements io.cortexj.train.AdapterTraining.P
 
     @Override
     public TrainingResult train(TrainingRequest request, Support support) {
-        // reached only with FULL support, which the remote trainer never
-        // reports in 0.x (endpoint job semantics are endpoint-dependent);
-        // a caller forcing this path gets a typed error instead of a guess
+        // The explicit adapter worker supports projections only. Generic job
+        // submission and artifact retrieval depend on the endpoint.
         io.cortexj.error.CortexJException failure = new io.cortexj.error.CortexJException(
                 "CORTEXJ-TRAIN-0002",
-                "remote trainer backend does not fully support this run in 0.x",
+                "remote trainer backend does not support generic job submission",
                 "Implement the endpoint job flow or use a local training engine.");
         failure.detail("backend", id());
         failure.detail("endpoint", effectiveBaseUrl() == null ? "none" : "configured");

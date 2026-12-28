@@ -41,7 +41,12 @@ is stable for F32 CPU and Vector on JDK 21+. See the [Tensor guide](tensor/READM
 for installation, memory ownership and the two-layer training example.
 LibTorch and HAT remain experimental.
 
-The parent and BOM at `1.0.4-RC2` select Tensor 1.0.4 and keep other
+[Train and PEFT 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/train-1.0.4)
+supports CPU F32 LoRA, checkpoint recovery and verified adapter export.
+See the [Train guide](train/README.md) for the JDK 17 core, DJL on JDK 21
+and the Remote projection worker.
+
+The parent and BOM at `1.0.4-RC3` select Train and Tensor 1.0.4 and keep other
 tracks at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
@@ -243,7 +248,7 @@ Layering rules (enforced by module boundaries):
 | `cortexj-tensor-api`, `-cpu`, `-vector`, `-tck` and `cortexj-autograd` | [Stable 1.0.4](docs/adr/ADR-035-tensor-autograd-promotion.md) on JDK 21+, including CJTENSOR v1 checkpoints |
 | `cortexj-tensor-libtorch` | Experimental native bridge. Babylon/HAT remains a separate proposal. |
 | `cortexj-nn` | Research module used by the two-layer MLP demo |
-| `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) (`TrainingBackendContract`, deterministic checkpoints, memory planner, explicit mixed precision, **GRPO & DPO** alignment) |
+| `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) 1.0.4 · stable CPU F32 LoRA, recovery and provenance. Distributed training and alignment remain experimental. |
 | `cortexj-research` | [Research workflows](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |

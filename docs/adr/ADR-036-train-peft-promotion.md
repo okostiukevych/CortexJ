@@ -173,12 +173,30 @@ change the GGUF digests.
 | --- | --- |
 | 1. API | Approved surfaces and exclusions above. No experimental package or deprecated declaration in Train or its TCK. |
 | 2. SPI and TCK | DJL and the Remote projection worker passed the shared suite. The native lane requires the DJL checks. |
-| 3. Release | The independent candidate contains ten Train modules including the TCK, plus parent and BOM. Staging preserved 7,104 historical files. |
-| 4. Compatibility | Ten comparisons against 1.0.4-RC1 showed no API changes. A negative control against staged 1.0.4 detected removal of TrainingPlan.evaluation(). Enable the published baseline after artifact verification. |
+| 3. Release | Published ten Train modules including the TCK, plus parent and BOM. Staging preserved 7,104 historical files. |
+| 4. Compatibility | Ten comparisons against 1.0.4-RC1 showed no API changes. All ten modules are protected against published 1.0.4. The negative control detected removal of TrainingPlan.evaluation(). |
 | 5. Smoke | North Star, the miniature decoder and the provisioned SmolLM2 deployment passed. The candidate passed all 125 Train tests on JDK 21. |
-| 6. Documentation | Follow the label audit and strict site build in [ADR-031](ADR-031-graduation-runbook.md) after publication. |
+| 6. Documentation | The [ADR-031](ADR-031-graduation-runbook.md) label audit and strict site build passed. Distributed training and general PyTorch interchange retain separate maturity labels. |
 | 7. ADR | Accepted with the numbered follow-ups above. |
 | 8. Scope | The seven points below apply to the two approved paths. |
+
+## Release verification
+
+[train-1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/train-1.0.4)
+was built from [0ffa166](https://github.com/okostiukevych/CortexJ/commit/0ffa166097da6244c8720c6a9f925197abf58b0b).
+All 198 files fetched from the public [Maven repository](https://github.com/okostiukevych/CortexJ-maven/commit/003141c361d736c2080bbd3103c773fa23ab9900)
+matched staging. The published [SHA256SUMS](https://github.com/okostiukevych/CortexJ/releases/download/train-1.0.4/SHA256SUMS)
+covers 12 POMs, 31 JARs and 11 CycloneDX SBOMs. A fresh JDK 21 consumer
+resolved all ten Train JARs through BOM 1.0.4-RC3, ran the rating plan,
+verified the adapter and rendered step metrics in Lab. The JDK 25 compatibility
+build covered 49 modules. The [Train regression](../../.github/scripts/test-track-compat.sh)
+requires `METHOD_REMOVED` for a deliberately changed copy of the plan API.
+
+The [public guide](https://okostiukevych.github.io/CortexJ-site/docs/platform/training/),
+[API tiers](https://okostiukevych.github.io/CortexJ-site/docs/reference/api-stability/)
+and [compatibility matrix](https://okostiukevych.github.io/CortexJ-site/docs/reference/compatibility-matrix/)
+describe the supported scope. Eight public pages matched the strict site build
+and its landing page.
 
 ## §159 scope report
 

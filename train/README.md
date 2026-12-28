@@ -2,7 +2,24 @@
 
 ## Selecting an execution path
 
-Train is incubating. `TrainingJobs.start(TrainingRequest)` selects the
+[Train and PEFT 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/train-1.0.4)
+is stable for CPU F32 LoRA, recovery and verified export under
+[ADR-036](../docs/adr/ADR-036-train-peft-promotion.md).
+Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) with
+`io.cortexj:cortexj-train-api:1.0.4` and `io.cortexj:cortexj-train-peft:1.0.4`.
+The optional `io.cortexj:cortexj-bom:1.0.4-RC3` manages Train and Tensor
+at 1.0.4. The core requires JDK 17+. Distributed training, GRPO, DPO, GPU,
+QLoRA and general remote job submission remain outside the stable contract.
+
+Choose `cortexj-train-djl` with the DJL PyTorch engine and native CPU library,
+or `cortexj-train-remote` with an explicit projection worker. The native
+decoder was verified with JDK 21 on macOS arm64, DJL 0.39.0 and PyTorch
+2.7.1. Add `cortexj-train-experiments` for the metrics bridge. Applications
+using `LocalExperimentStore` also need `cortexj-experiments-local`. The
+listener receives step events during training. The store publishes the
+completed record when the experiment closes.
+
+`TrainingJobs.start(TrainingRequest)` selects the
 first FULL provider, optionally constrained by `requireBackend`. The native
 DJL decoder takes `lmData`, `lora` and a local `modelPath`. It uses CPU
 F32 with AdamW and masked causal cross entropy. The separate tiny DJL
@@ -207,4 +224,4 @@ This requires a real tokenizer, frozen decoder parity and resumed GGUF
 deployment in addition to the live contracts. Missing or skipped cases fail
 the check. Run one build at a time on a laptop. The heap limit applies only
 to the test JVM. PyTorch and llama.cpp also allocate native memory.
-Promotion and release remain a separate decision in #224.
+See the [API stability tiers](https://okostiukevych.github.io/CortexJ-site/docs/reference/api-stability/) for the supported surface.

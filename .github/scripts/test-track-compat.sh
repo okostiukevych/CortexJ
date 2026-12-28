@@ -42,3 +42,20 @@ if ! grep -Fq 'io.cortexj.tensor.Tensor.isView():METHOD_REMOVED' "$fixture/tenso
     exit 1
 fi
 echo "Track compatibility gate detected the incompatible Tensor change"
+
+# Exercise Train's default baseline on an isolated copy, including internal callers.
+mkdir -p "$fixture/train/train-api"
+cp -R train/train-api/{src,pom.xml} "$fixture/train/train-api/"
+for name in TrainingPlan TrainingJobs AdapterTraining; do
+    source="train/train-api/src/main/java/io/cortexj/train/$name.java"
+    sed 's/evaluation()/removedEvaluationForTest()/g' "$source" > "$fixture/$source"
+done
+if mvn -B -f "$fixture/train/train-api/pom.xml" verify -Pcompat -Dmaven.test.skip=true > "$fixture/train.log" 2>&1; then
+    echo "Train compatibility gate accepted a breaking change" >&2
+    exit 1
+fi
+if ! grep -Fq 'io.cortexj.train.TrainingPlan.evaluation():METHOD_REMOVED' "$fixture/train.log"; then
+    cat "$fixture/train.log" >&2
+    exit 1
+fi
+echo "Train compatibility gate detected the incompatible TrainingPlan change"

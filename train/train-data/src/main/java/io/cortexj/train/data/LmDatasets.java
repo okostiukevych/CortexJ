@@ -19,7 +19,7 @@ import java.util.List;
  * JSONL corpora for LM fine-tuning. Format A (raw text): one
  * {"text": ...} per line, loss on everything. Format B (SFT): one
  * {"prompt": ..., "response": ...} per line, loss on the response
- * only (0.x convention: raw concatenation, no chat template).
+ * only (raw concatenation without a chat template).
  * Malformed lines fail typed with the line number (0110).
  */
 public final class LmDatasets {

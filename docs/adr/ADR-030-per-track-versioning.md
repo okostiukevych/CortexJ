@@ -31,7 +31,9 @@ The maintainer chose explicit module versions without flattening. This preserves
 existing dependency resolution. These inherited historical numbers do **not**
 certify maturity. Each track must pass the gates in ADR-031 independently.
 [ADR-035](ADR-035-tensor-autograd-promotion.md) records the first stable
-Tensor and Autograd release.
+Tensor and Autograd release. [ADR-036](ADR-036-train-peft-promotion.md)
+records Train and PEFT 1.0.4. Parent and BOM 1.0.4-RC3 select both stable
+tracks at 1.0.4 and keep Runtime dependencies at 1.0.4-RC1.
 
 - The published 1.0.3 parent predates track properties. Use a fresh parent
   coordinate whenever those properties change. Every child references that

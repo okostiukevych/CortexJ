@@ -299,12 +299,12 @@ jobs:
             ${{ runner.os }}-maven-
       - name: japicmp against the published baseline
         run: |
-          modules=api,spi,model,planner
+          modules=api,spi,model,planner,tck/train,tck/tensor
           for pom in {data,experiments,lab,train,tensor,research,eval}/*/pom.xml; do
             modules+=",${pom%/pom.xml}"
           done
           mvn -B verify -pl "$modules" -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
-      - name: Check method removals against synthetic Data and published Tensor baselines
+      - name: Check method removals against synthetic Data and published Tensor and Train baselines
         run: bash .github/scripts/test-track-compat.sh
       - name: Verify that removing a public method fails even at identical coordinates
         run: bash .github/scripts/test-compat.sh "$COMPAT_BASELINE"
