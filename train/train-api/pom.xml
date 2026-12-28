@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC2</version>
+    <version>1.0.4-RC3</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-api</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Train API</name>
   <description>Backend-neutral training contracts: TrainingJob/Trainer/Optimizer/Loss/Checkpoint plus backend SPI (ADR-021). Java 17.</description>
   <properties>

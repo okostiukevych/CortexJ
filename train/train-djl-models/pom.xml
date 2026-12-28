@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC2</version>
+    <version>1.0.4-RC3</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-djl-models</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Train DJL Models</name>
   <description>Generic Llama-family decoder as pure-Java DJL blocks, HF safetensors weight loading, LoRA wiring (ADR-021/022). Depends on the DJL engine only.</description>
   <properties>

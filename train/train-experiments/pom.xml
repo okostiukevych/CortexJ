@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC2</version>
+    <version>1.0.4-RC3</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-experiments</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Train Experiments</name>
   <description>Training metrics stream into the experiment store (ADR-021). Thin bridge, no engine. Java 17.</description>
   <properties>

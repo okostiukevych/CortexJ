@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC2</version>
+    <version>1.0.4-RC3</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-train-distributed</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Train Distributed</name>
   <description>Phase A: single-node data-parallel gradients with the collective SPI (ADR-027). Java 21.</description>
   <properties>

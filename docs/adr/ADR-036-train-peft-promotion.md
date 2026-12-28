@@ -1,19 +1,18 @@
-# ADR-036 — Train and PEFT promotion review
+# ADR-036 — Train and PEFT 1.0.4
 
-**Proposed on 2026-12-27. Updated on 2026-12-28. Train remains incubating.**
-[Issue #224](https://github.com/okostiukevych/CortexJ/issues/224) tracks
-promotion. [ADR-035](ADR-035-tensor-autograd-promotion.md) already covers
-Tensor and Autograd. Its acceptance cleared the final track prerequisite.
-This record compares [the audited main revision](https://github.com/okostiukevych/CortexJ/commit/5c3e1a6c951c9de74445e9b331fcdbb11a6ca9d5)
-with [the first recovery fixes](https://github.com/okostiukevych/CortexJ/pull/289)
-and the follow-up checks below. Maintainer approval,
-release verification and publication remain outstanding.
+**Accepted on 2026-12-28.** The maintainer approved the two CPU paths below
+for [#224](https://github.com/okostiukevych/CortexJ/issues/224).
+[ADR-035](ADR-035-tensor-autograd-promotion.md) covers Tensor and Autograd.
+[ADR-030](ADR-030-per-track-versioning.md) requires fresh coordinates because
+Train 1.0.0 was already published. The first stable Train contract uses
+`train-1.0.4`, parent and BOM 1.0.4-RC3. Tensor stays at 1.0.4 and Runtime
+dependencies stay at 1.0.4-RC1. Runtime 1.0.3 remains the general release.
 
-## Proposed contract
+## Accepted contract
 
 A JVM application must be able to resume training with its optimizer history,
 identify the exact inputs and load the resulting adapter into Runtime.
-Qualify two CPU paths with different evidence.
+The contract covers two CPU paths.
 
 - **Scalar reference.** `TrainingJobs.fit(plan, listener)` and
   `start(plan)` with `adapterMode=rank-one-v1` execute the Java loss and
@@ -23,14 +22,30 @@ Qualify two CPU paths with different evidence.
 - **DJL decoder.** `start(request)` uses CPU F32 LoRA, masked causal loss,
   AdamW and warmup. Require the same model, inputs, options and execution
   environment for exact replay. The miniature decoder establishes recovery.
-  A separate provisioned GGUF test must establish real-model deployment.
+  A provisioned GGUF test establishes deployment for the fixture below.
 
 `Trainer` is an interface. `Trainers` constructs plans and `TrainingJobs`
 executes them. Data-bearing plans that would discard Java policy objects
 now fail before dispatch. Use a request for native training. The tiny DJL
 SGD example exports only a first-layer delta. GPU, native half precision,
 QLoRA, generic remote submission, distributed training, alignment and
-cross-engine parity remain outside this proposal.
+cross-engine parity remain outside this contract.
+
+### API and follow-ups
+
+The JDK 17 API covers request and plan construction, `TrainingJobs`, the
+`Trainer` interface, scalar loss and checkpointable AdamW, precision negotiation,
+memory planning, step listeners, provenance verification and LoRA artifacts.
+The provider contract covers `TrainingBackend` and `AdapterTraining.Provider`
+as exercised by the shared TCK. A synchronous projection worker does not
+provide a general remote fine-tuning service. The interface makes no
+cancellation guarantee. The DJL CPU path was verified on JDK 21, macOS arm64.
+Other native environments need independent qualification.
+
+- [#179](https://github.com/okostiukevych/CortexJ/issues/179) tracks two general FULL backends.
+- [#228](https://github.com/okostiukevych/CortexJ/issues/228) tracks distributed training and multinode contracts.
+- [#229](https://github.com/okostiukevych/CortexJ/issues/229) tracks broader PyTorch interchange and deployment.
+- [#178](https://github.com/okostiukevych/CortexJ/issues/178) tracks CUDA verification. Alignment, QLoRA and native half precision remain experimental.
 
 ## Findings and regression evidence
 
@@ -77,7 +92,7 @@ tensor naming schemes require conversion.
 | 1 | Production PEFT | CPU miniature decoder and pinned SmolLM2-135M passed locally. Scope is limited to the configurations below. |
 | 2 | Checkpoint and resume | Scalar 5+5, miniature decoder 2+2 and SmolLM2 2+3 agree exactly with their controls under the tested conditions. Resume is at completed epoch boundaries. |
 | 3 | Provenance | Effective parameters, revision, input identity, environment, seeds, parent checkpoint and artifact checksums are recorded. Consumers must retain the referenced inputs and trusted manifest. |
-| 4 | Metrics | Step metrics and experiment persistence passed. No live Lab UI observation is claimed. |
+| 4 | Metrics | The listener receives every step. The external JDK 17 consumer rendered Lab SVG during callbacks and from the saved experiment. LocalExperimentStore publishes the record on close. |
 | 5 | Memory | Planner payload, overflow and budget checks passed. Estimates exclude native workspaces, transient copies and process overhead. |
 | 6 | Backends | [Shared scalar TCK](../../tck/train/src/main/java/io/cortexj/train/tck/TrainingBackendContract.java) ran on DJL and Remote. Only DJL executes decoder training. |
 | 7 | Runtime | Scalar ONNX passed. The [resumed decoder merge](../../train/train-djl/src/test/java/io/cortexj/train/djl/EndToEndLiveTest.java) passed on the provisioned Q8_0 base below. |
@@ -156,14 +171,14 @@ change the GGUF digests.
 
 | Gate | Disposition |
 | --- | --- |
-| 1. API | Proposed policy and migration above. Review and record stable packages before freeze. |
-| 2. SPI and TCK | Shared projection TCK passed locally. Confirm hosted coverage for the approved SPI scope. |
-| 3. Release | Pending. Train API 1.0.0 already exists. The earlier local rehearsal used Train 1.0.4, parent and BOM 1.0.4-RC3. Recheck fresh coordinates and repeat staging for the final revision under [ADR-030](ADR-030-per-track-versioning.md). |
-| 4. Compatibility | RC1 comparison passed. Enable the stable baseline after verifying the new published artifacts. |
-| 5. Smoke | ONNX and the provisioned GGUF smoke passed locally. Confirm hosted smoke for the portable and miniature paths. |
-| 6. Documentation | Guide and site example updated. Keep incubation labels until publication, then update the matrix, stability tiers and landing pages and repeat the label audit. |
-| 7. ADR | Proposed. Obtain maintainer approval and link approved follow-up issues before acceptance. |
-| 8. Scope | Recorded below. Promotion remains open under [ADR-031](ADR-031-graduation-runbook.md). |
+| 1. API | Approved surfaces and exclusions above. No experimental package or deprecated declaration in Train or its TCK. |
+| 2. SPI and TCK | DJL and the Remote projection worker passed the shared suite. The native lane requires the DJL checks. |
+| 3. Release | The independent candidate contains ten Train modules including the TCK, plus parent and BOM. Staging preserved 7,104 historical files. |
+| 4. Compatibility | Ten comparisons against 1.0.4-RC1 showed no API changes. A negative control against staged 1.0.4 detected removal of TrainingPlan.evaluation(). Enable the published baseline after artifact verification. |
+| 5. Smoke | North Star, the miniature decoder and the provisioned SmolLM2 deployment passed. The candidate passed all 125 Train tests on JDK 21. |
+| 6. Documentation | Follow the label audit and strict site build in [ADR-031](ADR-031-graduation-runbook.md) after publication. |
+| 7. ADR | Accepted with the numbered follow-ups above. |
+| 8. Scope | The seven points below apply to the two approved paths. |
 
 ## §159 scope report
 
