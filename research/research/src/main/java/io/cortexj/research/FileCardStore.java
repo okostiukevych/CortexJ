@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,11 +35,41 @@ public final class FileCardStore implements CardStore {
         if (id == null || !id.matches(ID)) {
             throw new IllegalArgumentException("invalid card id");
         }
-        Path path = directory(type).resolve(id + ".json");
+        // The prefix is outside the legacy alphabet. Hex never aliases across case folds.
+        Path path = directory(type).resolve("~" + HexFormat.of().formatHex(
+                id.getBytes(StandardCharsets.US_ASCII)) + ".json");
         if (Files.isSymbolicLink(path)) {
             throw new IOException("card cannot be a link");
         }
         return path;
+    }
+
+    private Path existing(String type, String id) throws IOException {
+        Path encoded = path(type, id);
+        if (!Files.notExists(encoded)) {
+            return encoded;
+        }
+        Path legacy = directory(type).resolve(id + ".json");
+        if (Files.isSymbolicLink(legacy)) {
+            throw new IOException("card cannot be a link");
+        }
+        if (!Files.notExists(legacy)) {
+            // A lookup by path alone may resolve a different spelling on APFS or NTFS.
+            try (var files = Files.list(directory(type))) {
+                if (files.anyMatch(p -> p.getFileName().toString().equals(id + ".json"))) {
+                    return legacy;
+                }
+            }
+        }
+        return encoded;
+    }
+
+    private static String decodeId(String name) {
+        String stem = name.substring(0, name.length() - 5);
+        if (stem.matches("~(?:[0-9a-f]{2}){1,120}")) {
+            return new String(HexFormat.of().parseHex(stem.substring(1)), StandardCharsets.US_ASCII);
+        }
+        return stem;
     }
 
     private static void save(Path path, byte[] bytes) throws IOException {
@@ -79,8 +111,24 @@ public final class FileCardStore implements CardStore {
         try (var paths = Files.list(dir)) {
             return paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
                     .map(p -> String.valueOf(p.getFileName())).filter(n -> n.endsWith(".json"))
-                    .map(n -> n.substring(0, n.length() - 5)).filter(n -> n.matches(ID)).sorted().toList();
+                    .map(FileCardStore::decodeId).filter(n -> n.matches(ID)).distinct().sorted().toList();
         }
+    }
+
+    @Override
+    public void saveExperimentCard(String id, Cards.ExperimentCard card) throws IOException {
+        save(path("experiments", id), CardJson.render(card));
+    }
+
+    @Override
+    public Optional<Cards.ExperimentCard> findExperimentCard(String id) throws IOException {
+        Path file = existing("experiments", id);
+        return Files.notExists(file) ? Optional.empty() : Optional.of(CardJson.readExperiment(read(file)));
+    }
+
+    @Override
+    public List<String> listExperimentCardIds() throws IOException {
+        return list("experiments");
     }
 
     @Override
@@ -90,7 +138,7 @@ public final class FileCardStore implements CardStore {
 
     @Override
     public Optional<Cards.ModelCard> findModelCard(String id) throws IOException {
-        Path file = path("models", id);
+        Path file = existing("models", id);
         return Files.notExists(file) ? Optional.empty() : Optional.of(CardJson.readModel(read(file)));
     }
 
@@ -106,7 +154,7 @@ public final class FileCardStore implements CardStore {
 
     @Override
     public Optional<Cards.DatasetCard> findDatasetCard(String id) throws IOException {
-        Path file = path("datasets", id);
+        Path file = existing("datasets", id);
         return Files.notExists(file) ? Optional.empty() : Optional.of(CardJson.readDataset(read(file)));
     }
 

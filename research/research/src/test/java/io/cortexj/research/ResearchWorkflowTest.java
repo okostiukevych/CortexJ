@@ -39,6 +39,25 @@ class ResearchWorkflowTest extends CardStoreContract {
         assertEquals(Long.MIN_VALUE, TrainingCheckpoint.load(path).seed());
     }
 
+    // Produced by ResearchTrackContractTest on 68b0471 before the v2 writer.
+    @Test
+    void legacyIntegrityDoesNotEstablishAttribution(@TempDir Path root) throws Exception {
+        var archive = root.resolve("legacy.zip");
+        try (var input = getClass().getResourceAsStream("/cards/archive-v1.fixture")) {
+            Files.copy(input, archive);
+        }
+        var loaded = ExperimentBundleExporter.load(archive);
+        assertEquals(1, loaded.run().version());
+        assertTrue(ExperimentBundleExporter.verify(archive));
+        assertThrows(IOException.class, loaded::experimentCard);
+        var m = io.cortexj.provenance.ProvenanceManifest.builder()
+                .model(loaded.modelCard().identity()).datasetFingerprint(loaded.datasetCard().fingerprint())
+                .backend("reference").jdk("21").osArch("arm64").build();
+        var trusted = new io.cortexj.experiments.ExperimentRecord("test", "demo", Map.of(), Map.of(),
+                List.of(), m.datasetFingerprint(), m.jdk(), m.osArch(), m.backend(), m.hardware(), m);
+        assertFalse(ExperimentBundleExporter.verify(archive, trusted));
+    }
+
     @Test
     void benchmarkCaptureAndPortableReplay(@TempDir Path dir) throws Exception {
         var identity = ModelIdentity.of("scalar", "rev1");
@@ -61,11 +80,36 @@ class ResearchWorkflowTest extends CardStoreContract {
         var citation = new Cards.Citation(List.of("CortexJ"), "Scalar benchmark", 2026, "Demo", "");
         var model = new Cards.ModelCard(identity, "benchmark", "scalar only", "MIT", citation, link);
         var dataset = new Cards.DatasetCard(fingerprint, "synthetic", 1, "MIT", null, link);
-        var bundle = new Cards.ExperimentBundle(manifest, model, dataset, manifest.checksums());
+        var bundle = Cards.ExperimentBundle.recorded(record, model, dataset);
         Path archive = dir.resolve("run.zip");
-        ExperimentBundleExporter.export(bundle, archive, Map.of("input.txt", input), record.metrics());
+        var payload = Map.of("input.txt", input);
+        var wrong = new Cards.RunLink("absent-run", identity.revision(), fingerprint);
+        assertNull(store.get(wrong.runId()));
+        var wrongModel = new Cards.ModelCard(identity, "benchmark", "", "", null, wrong);
+        var wrongData = new Cards.DatasetCard(fingerprint, "synthetic", 1, "", null, wrong);
+        var forged = Cards.ExperimentBundle.recorded(record, wrongModel, wrongData);
+        assertThrows(IOException.class, () -> ExperimentBundleExporter.export(forged, archive, payload));
+        var unbound = new Cards.ExperimentBundle(manifest, model, dataset, manifest.checksums());
+        assertThrows(IOException.class, () -> ExperimentBundleExporter.export(unbound, archive, payload, record.metrics()));
+        var changed = record.metrics();
+        changed.put("result", "999");
+        assertThrows(IOException.class, () -> ExperimentBundleExporter.export(bundle, archive, payload, changed));
+        assertFalse(Files.exists(archive));
+        ExperimentBundleExporter.export(bundle, archive, payload);
+        assertTrue(ExperimentBundleExporter.verify(archive, record));
+        assertFalse(ExperimentBundleExporter.verify(archive, store.get(wrong.runId())));
+        var other = new io.cortexj.experiments.ExperimentRecord(id, record.name(), record.parameters(), changed,
+                record.artifacts(), fingerprint, record.jdk(), record.osArch(), record.backend(), record.hardware(), manifest);
+        assertFalse(ExperimentBundleExporter.verify(archive, other));
         Files.delete(input);
         var restored = ExperimentBundleExporter.load(archive);
+        var experiment = restored.experimentCard();
+        assertEquals(record.metrics(), experiment.metrics());
+        var markdown = BibTeXRenderer.toMarkdown(experiment);
+        assertTrue(markdown.contains("**result:** 4.0"));
+        assertTrue(markdown.contains("**elapsed.ns:** " + record.metrics().get("elapsed.ns")));
+        assertTrue(markdown.contains("**Backend:** java-reference"));
+        assertTrue(markdown.contains("**Run:** " + id));
         assertEquals(id, restored.run().link().runId());
         assertEquals(record.metrics(), restored.run().metrics());
         assertEquals(record.parameters(), restored.run().parameters());
@@ -91,7 +135,10 @@ class ResearchWorkflowTest extends CardStoreContract {
         var citation = new Cards.Citation(List.of("A"), "x} & {y", 2026, "", "");
         var card = new Cards.ModelCard(ModelIdentity.of("demo", "1"), "<img>\n#x", "", "", citation);
         store.saveModelCard("demo", card);
-        Path file = dir.resolve("models/demo.json");
+        Path file;
+        try (var files = Files.list(dir.resolve("models"))) {
+            file = files.findFirst().orElseThrow();
+        }
         Files.writeString(file, Files.readString(file).replace("\"schemaVersion\":1", "\"schemaVersion\":2"));
         assertThrows(IOException.class, () -> store.findModelCard("demo"));
         assertFalse(BibTeXRenderer.toMarkdown(card).contains("<img>"));
@@ -109,8 +156,19 @@ class ResearchWorkflowTest extends CardStoreContract {
         assertThrows(IOException.class, () -> store.findModelCard("demo"));
     }
 
+    private record Defaults(TrustPolicy trust, boolean offline, boolean remote, String base,
+                            String proxy, String nativePath, List<?> repositories, List<?> providers) {
+        static Defaults fresh() {
+            var builder = io.cortexj.CortexJ.builder();
+            return new Defaults(builder.trustPolicy(), builder.isOffline(), builder.isRemoteRuntimeAllowed(),
+                    builder.remoteBaseUrl(), builder.proxyHost(), System.getProperty("java.library.path"),
+                    List.copyOf(builder.repositoryProviders()), List.copyOf(builder.runtimeProviders()));
+        }
+    }
+
     @Test
     void isolationCannotChangeRuntimeDefaults() {
+        var before = Defaults.fresh();
         var runtime = io.cortexj.CortexJ.builder().trustPolicy(TrustPolicy.TRUSTED_ONLY).allowRemoteRuntime(false);
         String nativePath = System.getProperty("java.library.path");
         var repositories = runtime.repositoryProviders();
@@ -135,6 +193,41 @@ class ResearchWorkflowTest extends CardStoreContract {
         assertEquals(nativePath, System.getProperty("java.library.path"));
         assertEquals(repositories, runtime.repositoryProviders());
         assertEquals(providers, runtime.runtimeProviders());
+        assertEquals(before, Defaults.fresh());
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "cortexj.test.workerImage", matches = ".+")
+    void workersPreserveFreshRuntimeDefaults() throws Exception {
+        var before = Defaults.fresh();
+        var strict = ContainerIsolationProfile.strict();
+        for (var worker : ContainerIsolationProfile.Worker.values()) {
+            for (boolean available : new boolean[]{true, false}) {
+                String image = available ? System.getProperty("cortexj.test.workerImage")
+                        : "cortexj-absent-" + java.util.UUID.randomUUID();
+                Process process = ContainerIsolationProfile.startUntrusted(worker, strict, image);
+                try {
+                    try (var stdin = process.getOutputStream()) {
+                        if (available) {
+                            stdin.write("probe\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                    assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+                    String output = new String(process.getInputStream().readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8).trim();
+                    if (available) {
+                        assertEquals(0, process.exitValue(), () -> "worker failed: " + output);
+                        assertEquals(worker.name().toLowerCase(java.util.Locale.ROOT) + "-isolated", output);
+                    } else {
+                        assertNotEquals(0, process.exitValue());
+                        assertTrue(output.isEmpty());
+                    }
+                } finally {
+                    process.destroyForcibly();
+                }
+                assertEquals(before, Defaults.fresh());
+            }
+        }
     }
 
     private static ContainerIsolationProfile profile(String user, boolean offline, double cpus) {

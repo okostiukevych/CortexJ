@@ -32,4 +32,27 @@ abstract class CardStoreContract {
         assertArrayEquals(CardJson.render(model), CardJson.render(reopened.findModelCard("m").orElseThrow()));
         assertThrows(IllegalArgumentException.class, () -> store.saveModelCard("../model", model));
     }
+
+    @Test
+    void caseSensitiveIdsInAllNamespaces(@TempDir Path dir) throws Exception {
+        var store = open(dir);
+        var link = new Cards.RunLink("r", "v1", "fp");
+        var ids = List.of("TestCase", "testcase");
+        for (var id : ids) {
+            store.saveModelCard(id, new Cards.ModelCard(ModelIdentity.of(id, "v1"), "", "", "", null, link));
+            store.saveDatasetCard(id, new Cards.DatasetCard("fp", id, 1, "", null, link));
+            store.saveExperimentCard(id, new Cards.ExperimentCard(1, link, id, "cpu", java.util.Map.of()));
+        }
+        var reopened = open(dir);
+        assertEquals(ids, reopened.listModelCardIds());
+        assertEquals(ids, reopened.listDatasetCardIds());
+        assertEquals(ids, reopened.listExperimentCardIds());
+        for (var id : ids) {
+            assertEquals(id, reopened.findModelCard(id).orElseThrow().identity().id());
+            assertEquals(id, reopened.findDatasetCard(id).orElseThrow().source());
+            assertEquals(id, reopened.findExperimentCard(id).orElseThrow().modelId());
+        }
+        assertTrue(reopened.findExperimentCard("TESTCASE").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> reopened.findExperimentCard("../escape"));
+    }
 }

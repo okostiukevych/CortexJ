@@ -1,5 +1,6 @@
 """Require executed contracts on the JDKs that include each track."""
 from pathlib import Path
+import os
 import sys
 import xml.etree.ElementTree as ET
 
@@ -45,7 +46,13 @@ require("examples/north-star", "NorthStarDemoTest", "endToEndChainIsDeterministi
 if int(sys.argv[1]) >= 21:
     require("research/research", "ResearchWorkflowTest", "benchmarkCaptureAndPortableReplay",
             "isolationCannotChangeRuntimeDefaults", "bothCardTypesPreserveLinksAndAuthors",
-            "tensorCodecReadsTrainingState", "rejectsUnknownSchemaAndUnsafeMarkup")
+            "tensorCodecReadsTrainingState", "rejectsUnknownSchemaAndUnsafeMarkup",
+            "caseSensitiveIdsInAllNamespaces", "legacyIntegrityDoesNotEstablishAttribution")
+    require("research/research", "CardSchemaTest", "stableWireAndMarkdown",
+            "rejectsCoercionAndInvalidMetadata", "migrationKeepsExactLegacySpelling")
+    require("research/research", "CitationContractTest", "citationsRoundTrip")
+    if os.environ.get("CORTEXJ_WORKER_IMAGE"):
+        require("research/research", "ResearchWorkflowTest", "workersPreserveFreshRuntimeDefaults")
     require("research/research", "ResearchTrackContractTest",
             "bibtexMarkdownAndExperimentBundleExportVerifyAndTamperDetection")
 print("Training and applicable Research contracts passed")

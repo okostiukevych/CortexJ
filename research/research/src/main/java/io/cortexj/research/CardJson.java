@@ -4,6 +4,9 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.cfg.CoercionAction;
+import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.type.LogicalType;
 import io.cortexj.meta.ModelIdentity;
 
 import java.io.IOException;
@@ -17,6 +20,17 @@ public final class CardJson {
             .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
             .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+
+    static {
+        JSON.coercionConfigFor(LogicalType.Integer)
+                .setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail);
+        JSON.coercionConfigFor(LogicalType.Textual)
+                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
+    }
 
     private CardJson() {
     }
@@ -60,6 +74,14 @@ public final class CardJson {
     public static byte[] render(Cards.DatasetCard card) throws IOException {
         return encode(new Dataset(CardStore.SCHEMA_VERSION, card.fingerprint(), card.source(), card.rows(),
                 card.license(), Citation.from(card.citation()), card.link()));
+    }
+
+    public static byte[] render(Cards.ExperimentCard card) throws IOException {
+        return encode(card);
+    }
+
+    public static Cards.ExperimentCard readExperiment(byte[] bytes) throws IOException {
+        return decode(bytes, Cards.ExperimentCard.class);
     }
 
     public static Cards.ModelCard readModel(byte[] bytes) throws IOException {

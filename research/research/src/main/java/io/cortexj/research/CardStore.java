@@ -12,6 +12,19 @@ public interface CardStore {
 
     int SCHEMA_VERSION = 1;
 
+    /** Optional for legacy providers. IDs are case-sensitive within each card type. */
+    default void saveExperimentCard(String id, Cards.ExperimentCard card) throws IOException {
+        throw new UnsupportedOperationException("experiment cards");
+    }
+
+    default Optional<Cards.ExperimentCard> findExperimentCard(String id) throws IOException {
+        throw new UnsupportedOperationException("experiment cards");
+    }
+
+    default List<String> listExperimentCardIds() throws IOException {
+        throw new UnsupportedOperationException("experiment cards");
+    }
+
     void saveModelCard(String id, Cards.ModelCard card) throws IOException;
 
     Optional<Cards.ModelCard> findModelCard(String id) throws IOException;

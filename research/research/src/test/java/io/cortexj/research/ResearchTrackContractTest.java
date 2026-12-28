@@ -69,8 +69,10 @@ class ResearchTrackContractTest {
                 .model(ModelIdentity.of("llama-3.2-1b", "main"))
                 .datasetFingerprint("sha256:cafe1234").backend("reference").jdk("21").osArch("arm64")
                 .build();
-        Cards.ExperimentBundle bundle = new Cards.ExperimentBundle(
-                manifest, mc, dc, Map.of());
+        var record = new io.cortexj.experiments.ExperimentRecord("test", "demo", Map.of(), Map.of(),
+                List.of(), manifest.datasetFingerprint(), manifest.jdk(), manifest.osArch(), manifest.backend(),
+                manifest.hardware(), manifest);
+        var bundle = Cards.ExperimentBundle.recorded(record, mc, dc);
 
         Path bundleDir = tempDir.resolve("bundle");
         ExperimentBundleExporter.export(bundle, bundleDir);

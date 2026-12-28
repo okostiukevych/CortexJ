@@ -49,8 +49,13 @@ jobs:
           key: ${{ runner.os }}-maven-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             ${{ runner.os }}-maven-
+      - name: Prepare offline Research worker fixture
+        if: matrix.java == '25'
+        run: |
+          docker build --network=none -t cortexj-research-worker:test research/research/src/test/worker
+          echo "CORTEXJ_WORKER_IMAGE=cortexj-research-worker:test" >> "$GITHUB_ENV"
       - name: Build and test (shared core + JDK-profile modules)
-        run: mvn -B clean install
+        run: mvn -B clean install ${CORTEXJ_WORKER_IMAGE:+-Dcortexj.test.workerImage=$CORTEXJ_WORKER_IMAGE}
       - name: Verify Lab wire tests and run the exported Maven project
         if: matrix.java == '25'
         shell: bash

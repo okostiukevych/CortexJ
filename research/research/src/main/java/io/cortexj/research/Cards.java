@@ -1,6 +1,6 @@
 package io.cortexj.research;
 
-import java.util.ArrayList;
+import io.cortexj.experiments.ExperimentRecord;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +20,20 @@ public final class Cards {
                     || datasetFingerprint == null || datasetFingerprint.isBlank()) {
                 throw new IllegalArgumentException("run ID, model revision and dataset fingerprint are required");
             }
+        }
+    }
+
+    /** Recorded measurements. Metric keys carry units, for example elapsed.ns. */
+    public record ExperimentCard(int schemaVersion, RunLink link, String modelId,
+                                 String backend, Map<String, String> metrics) {
+        public ExperimentCard {
+            if (schemaVersion != CardStore.SCHEMA_VERSION || link == null || modelId == null
+                    || modelId.isBlank() || backend == null || backend.isBlank() || metrics == null
+                    || metrics.entrySet().stream().anyMatch(e -> e.getKey() == null
+                    || e.getKey().isBlank() || e.getValue() == null)) {
+                throw new IllegalArgumentException("invalid experiment card");
+            }
+            metrics = Map.copyOf(metrics);
         }
     }
 
@@ -185,12 +199,13 @@ public final class Cards {
 
         public Citation(List<String> authors, String title, int year,
                         String venue, String identifier) {
-            if (title == null || title.isEmpty()) {
+            if (title == null || title.isBlank() || year < 0) {
                 throw new IllegalArgumentException("citation title is required");
             }
-            this.authors = authors == null
-                    ? Collections.<String>emptyList()
-                    : Collections.unmodifiableList(new ArrayList<>(authors));
+            if (authors != null && authors.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new IllegalArgumentException("null citation author");
+            }
+            this.authors = authors == null ? List.of() : List.copyOf(authors);
             this.title = title;
             this.year = year;
             this.venue = orEmpty(venue);
@@ -252,10 +267,30 @@ public final class Cards {
         private final ModelCard modelCard;
         private final DatasetCard datasetCard;
         private final Map<String, String> checksums;
+        private final ExperimentRecord record;
+
+        /** Bind publication to a snapshot obtained from the trusted experiment store. */
+        public static ExperimentBundle recorded(ExperimentRecord record, ModelCard model, DatasetCard dataset) {
+            if (record == null || record.provenance() == null) {
+                throw new IllegalArgumentException("recorded provenance is required");
+            }
+            return new ExperimentBundle(record.provenance(), model, dataset, record.provenance().checksums(), record);
+        }
+
+        ExperimentRecord record() {
+            return record;
+        }
 
         public ExperimentBundle(io.cortexj.provenance.ProvenanceManifest manifest,
                                 ModelCard modelCard, DatasetCard datasetCard,
                                 Map<String, String> checksums) {
+            this(manifest, modelCard, datasetCard, checksums, null);
+        }
+
+        private ExperimentBundle(io.cortexj.provenance.ProvenanceManifest manifest,
+                                 ModelCard modelCard, DatasetCard datasetCard,
+                                 Map<String, String> checksums, ExperimentRecord record) {
+            this.record = record;
             if (manifest == null) {
                 throw new IllegalArgumentException("provenance manifest is required");
             }

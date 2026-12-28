@@ -1,0 +1,4 @@
+research/src/test/resources/cards/*.md text eol=lf
+research/src/test/resources/cards/*.json text eol=lf
+research/src/test/resources/cards/*.fixture binary
+research/src/test/worker/*.sh text eol=lf
