@@ -72,10 +72,17 @@ public final class FileCardStore implements CardStore {
         return stem;
     }
 
-    private static void save(Path path, byte[] bytes) throws IOException {
+    @FunctionalInterface
+    private interface Validator {
+        void validate(byte[] bytes) throws IOException;
+    }
+
+    private static void save(Path path, byte[] bytes, Validator validator) throws IOException {
         if (bytes.length > LIMIT) {
             throw new IOException("card exceeds 1 MiB");
         }
+        // Validate the exact wire representation before replacing a readable card.
+        validator.validate(bytes);
         Path dir = path.getParent();
         if (dir == null) {
             throw new IOException("missing card directory");
@@ -117,7 +124,7 @@ public final class FileCardStore implements CardStore {
 
     @Override
     public void saveExperimentCard(String id, Cards.ExperimentCard card) throws IOException {
-        save(path("experiments", id), CardJson.render(card));
+        save(path("experiments", id), CardJson.render(card), CardJson::readExperiment);
     }
 
     @Override
@@ -133,7 +140,7 @@ public final class FileCardStore implements CardStore {
 
     @Override
     public void saveModelCard(String id, Cards.ModelCard card) throws IOException {
-        save(path("models", id), CardJson.render(card));
+        save(path("models", id), CardJson.render(card), CardJson::readModel);
     }
 
     @Override
@@ -149,7 +156,7 @@ public final class FileCardStore implements CardStore {
 
     @Override
     public void saveDatasetCard(String id, Cards.DatasetCard card) throws IOException {
-        save(path("datasets", id), CardJson.render(card));
+        save(path("datasets", id), CardJson.render(card), CardJson::readDataset);
     }
 
     @Override

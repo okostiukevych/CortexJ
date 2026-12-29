@@ -66,17 +66,26 @@ public final class CardJson {
         return value;
     }
 
+    private static void requireCard(Object card) {
+        if (card == null) {
+            throw new IllegalArgumentException("card is required");
+        }
+    }
+
     public static byte[] render(Cards.ModelCard card) throws IOException {
+        requireCard(card);
         return encode(new Model(CardStore.SCHEMA_VERSION, card.identity().id(), card.identity().revision(),
                 card.intendedUse(), card.limitations(), card.license(), Citation.from(card.citation()), card.link()));
     }
 
     public static byte[] render(Cards.DatasetCard card) throws IOException {
+        requireCard(card);
         return encode(new Dataset(CardStore.SCHEMA_VERSION, card.fingerprint(), card.source(), card.rows(),
                 card.license(), Citation.from(card.citation()), card.link()));
     }
 
     public static byte[] render(Cards.ExperimentCard card) throws IOException {
+        requireCard(card);
         return encode(card);
     }
 

@@ -2,7 +2,9 @@
 
 **Proposed on 2026-12-28. Research and NN remain incubating.**
 The changes for [#227](https://github.com/okostiukevych/CortexJ/issues/227)
-address four correctness defects and six gaps in the initial review.
+address four correctness defects and six gaps in the initial review,
+plus two data integrity defects found during candidate verification
+on 2026-12-29.
 Graduation still requires CI evidence, maintainer approval and a verified
 release. This proposal does not change version numbers or maturity labels.
 
@@ -29,6 +31,9 @@ describes the migration and supported operations.
   New local files have a distinct hex encoding. An exact legacy spelling
   remains readable until superseded. Saving preserves the old file.
   Legacy providers inherit explicit unsupported experiment operations.
+  Model IDs must be nonblank. Each save rejects null and checks the
+  serialized bytes against the corresponding reader before replacing a
+  file. A failed validation preserves the previous card.
 - Only an immutable ExperimentRecord from a trusted source can bind an
   export. Migrate manifest-only drafts to `ExperimentBundle.recorded`.
   Export checks identity, revision, fingerprint, environment, parameters,
@@ -45,6 +50,13 @@ describes the migration and supported operations.
   errors as suppressed exceptions. Callers own the lifetime of writable
   tensors and exclude concurrent mutation. Shared parameter paths and
   arbitrary Module children cannot be serialized by this contract.
+  In a tree with multiple state entries, both snapshot and restore require
+  distinct owning tensors with tracked mutation versions. The check uses
+  tensor identity across the complete tree. A second Variable can wrap the
+  same handle. Views and untracked buffers may overlap even with distinct
+  handles. Tensor 1.0.4 has no public storage range identity, so the check
+  conservatively rejects these handles even for disjoint ranges. A single
+  entry cannot collide with another path and keeps its previous behaviour.
 - The numerical scope is local CPU and Vector on [Tensor and Autograd
   1.0.4](ADR-035-tensor-autograd-promotion.md). The shard tests exercise
   local mathematics. Pipeline scheduling, distributed execution
@@ -77,6 +89,18 @@ and [citation tests](../../research/research/src/test/java/io/cortexj/research/C
 | P1.5 | Tests inspected arguments and one configured builder. | Run notebook and training workers with a local image and a missing image. Check container restrictions, no host fallback and fresh Runtime defaults after every launch. |
 | P1.6 | NaN coefficients poisoned sharded moments. Xavier fan addition could overflow. | Check both coefficients, finite initialization and gradients, unchanged state after rejection and extreme fan sizes. |
 
+### Candidate verification after [#291](https://github.com/okostiukevych/CortexJ/pull/291)
+
+A separate JDK 21 consumer of the local candidate built from
+[d08a53b](https://github.com/okostiukevych/CortexJ/commit/d08a53beed7a460ca81e862ae2dd963f11bfda16)
+reproduced three failures. The shared store contract and NN suite now
+exercise all three on every required CI run.
+
+| Finding | Reproduction | Required behaviour |
+| --- | --- | --- |
+| P0.5 Card replacement | A blank model ID or null experiment overwrote a valid file. The next read failed. | Reject both writes. Reopen the store and compare the saved model, dataset and experiment. |
+| P0.6 Shared weights | Two Variables referenced one Tensor. Loading 7 and 9 returned 9 for both entries. | Reject the state before any write. Preserve the mutation version, pending backward pass and values. Cover nested aliases, transfers, reshapes, slices, untracked arrays and independent tensors with equal values. |
+
 ## §161 evidence
 
 | # | Criterion | Evidence in this change |
@@ -84,7 +108,7 @@ and [citation tests](../../research/research/src/test/java/io/cortexj/research/C
 | 1 | Schema | [CardJson](../../research/research/src/main/java/io/cortexj/research/CardJson.java), typed experiment card and v1 fixtures |
 | 2 | Rendering | Exact UTF-8 JSON and Markdown for model, dataset and experiment |
 | 3 | Citations | Deterministic BibTeX and CSL-JSON with independent semantic checks for the supported subset |
-| 4 | Store | FileCardStore runs the shared contract in all three namespaces |
+| 4 | Store | FileCardStore runs the shared contract in all three namespaces, including rejected replacements and reopen checks |
 | 5 | Benchmark | Scalar capture, measured card and archive replay in the required workflow test |
 | 6 | Isolation | [Worker fixture](../../research/research/src/test/worker/Dockerfile) required in Linux JDK 25 CI. Other hosts can opt in. |
 | 7 | Provenance | [Record-bound export](../../research/research/src/main/java/io/cortexj/research/ExperimentBundleExporter.java), canonical inventory and independent attribution checks |
@@ -94,20 +118,25 @@ and [citation tests](../../research/research/src/test/java/io/cortexj/research/C
 
 ## Local verification
 
-On JDK 25, the full `mvn -B -ntp clean install` built all 97 modules
+On 2026-12-29, the full JDK 25 `mvn -B -ntp clean install` built all 97 modules
 with the two Docker test properties from the guide. Surefire recorded
-1,151 passes, 40 skips and zero failures or errors. Research and NN each
-passed 21 tests without skips, including the v1 reader, the offline
-container and both worker entry points. All three architecture tests
-passed. The Training, Tensor, Lab and track checks passed, including
-33 track artifacts and eight adapter suites.
+1,156 passes, 40 skips and zero failures or errors. All 23 Research and
+24 NN tests passed, including the v1 reader, the offline container,
+both worker entry points and the five additional regression tests.
+All three architecture tests passed. The Training, Tensor, Lab and
+track checks passed, including 33 track artifacts and eight adapter suites.
 
-The 17-module JDK 21 verification passed all 209 tests with the same
-Docker fixtures. A separate JDK 25 SpotBugs and compatibility build
-reported zero findings or analysis errors in 16 analyzed modules.
-japicmp found no binary incompatibilities in either module against the
-published 1.0.4-RC1 JARs. The stricter export and registration rules
-above are intentional behaviour changes for incubating callers.
+The JDK 21 build of the two modules and their dependencies passed all
+214 tests across 17 modules with the same two Docker fixtures.
+The JDK 25 candidate build passed SpotBugs and japicmp for both
+libraries against the published 1.0.4-RC1 references. The same external
+JDK 21 consumer that found the three failures on d08a53b passed all four
+checks using the rebuilt 1.0.4 JARs and BOM 1.0.4-RC4. Its fourth check
+verified experiment replay and the result of inference after a rejected
+restore.
+
+The stricter card validation and state ownership rules above are
+intentional behaviour changes for incubating callers.
 
 The [Research check](../../.github/scripts/check-training.py) and
 [NN check](../../.github/scripts/check-tensor.py) require successful
@@ -121,11 +150,12 @@ Following [ADR-030](ADR-030-per-track-versioning.md), the rehearsal used
 1.0.4 for Research and NN with parent and BOM 1.0.4-RC4. These provisional
 versions were applied only to a disposable copy. Recheck availability
 before tagging. Tensor and Train stayed at 1.0.4 and the remaining groups
-at 1.0.4-RC1.
+at 1.0.4-RC1. Staging produced four POMs, six JARs and three CycloneDX
+documents. All 7,266 files in prior version directories remained unchanged.
 
 Repeat the [release plan](../../.github/scripts/release_plan.py) and
 [consumer test](../../.github/scripts/test-release.py) on the final commit.
-The original rehearsal preceded these fixes and cannot validate the release.
+Use a fresh repository copy to avoid reusing any provisional artifacts.
 
 ## [ADR-031](ADR-031-graduation-runbook.md) gates
 

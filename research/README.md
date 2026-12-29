@@ -8,7 +8,10 @@ The local `FileCardStore` keeps JSON in `models/`, `datasets/` and
 An ID starts with an ASCII letter, digit, underscore or hyphen. Subsequent
 characters can also include dots. The limit is 120 characters. The store
 rejects symlinks, replaces files atomically, lists IDs in sorted order
-and limits each file to 1 MiB.
+and limits each file to 1 MiB. A model must have a nonblank model ID.
+Saving a null card fails in all three namespaces. FileCardStore decodes
+the proposed bytes with the corresponding schema reader before touching
+the destination. A validation error leaves the previous card readable.
 
 IDs are case-sensitive on every platform. New files use a tilde followed
 by lowercase hex of the ASCII ID and the suffix `.json`. An exact legacy
@@ -73,6 +76,18 @@ nonblank path segments without dots. Shared state paths and cyclic trees
 are unsupported. Loading checks all names and lengths before writing,
 keeps gradients and attempts rollback on a backend write failure. Use
 live writable tensors and exclude concurrent access during restore.
+
+For a tree with multiple state entries, both `stateDict()` and
+`loadStateDict()` require a distinct owning tensor with a tracked mutation
+version for each parameter. Wrapping the same tensor in two variables
+still shares memory. The current Tensor API cannot prove that two views
+or externally managed arrays are disjoint, so multi-entry state rejects
+them even if their values differ. For independent trainable parameters,
+copy the values at construction with `ag.variable(t.toArray(), t.shape())`
+for each slot. This changes weight sharing semantics. Tied weights are
+outside the supported state format. Single-entry state can still use a
+view or an untracked tensor.
+
 Both shard layouts require a matrix shaped `[inputSize, batch]`.
 Initialization values, uniform bounds and moment coefficients must be
 finite. Distributed execution remains outside this local contract.

@@ -1,9 +1,11 @@
 package io.cortexj.nn;
 
 import io.cortexj.autograd.Variable;
+import io.cortexj.tensor.Tensor;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,10 +87,21 @@ public abstract class TensorModule implements Module {
     private Map<String, Variable> slots() {
         Map<String, Variable> slots = new LinkedHashMap<>();
         collect("", slots);
-        var unique = Collections.newSetFromMap(new java.util.IdentityHashMap<Variable, Boolean>());
-        for (Variable variable : slots.values()) {
-            if (!unique.add(variable)) {
-                throw new IllegalArgumentException("ambiguous shared parameter in module tree");
+        if (slots.size() < 2) {
+            return slots;
+        }
+        // Different Variables can borrow one Tensor. Distinct views and external
+        // buffers can also overlap, and Tensor exposes no storage range identity.
+        var owners = new IdentityHashMap<Tensor, String>();
+        for (var entry : slots.entrySet()) {
+            Tensor tensor = entry.getValue().data();
+            if (tensor.isView() || tensor.mutationVersion() < 0) {
+                throw new IllegalArgumentException("multi-parameter state requires owned, versioned storage for "
+                        + entry.getKey());
+            }
+            String previous = owners.put(tensor, entry.getKey());
+            if (previous != null) {
+                throw new IllegalArgumentException("shared tensor for " + previous + " and " + entry.getKey());
             }
         }
         return slots;
