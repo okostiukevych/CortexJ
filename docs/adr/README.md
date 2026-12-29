@@ -54,4 +54,4 @@ decision.
 | [ADR-034](ADR-034-babylon-hat-gpu-kernel-spike.md) | Babylon and HAT feasibility for Tensor |
 | [ADR-035](ADR-035-tensor-autograd-promotion.md) | Tensor and Autograd promotion contract |
 | [ADR-036](ADR-036-train-peft-promotion.md) | Train and PEFT 1.0.4 (accepted, CPU F32) |
-| [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract (proposed) |
+| [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract |

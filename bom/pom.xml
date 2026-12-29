@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-bom</artifactId>
-  <version>1.0.4-RC3</version>
+  <version>1.0.4-RC4</version>
   <packaging>pom</packaging>
   <name>CortexJ BOM</name>
   <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
@@ -22,7 +22,7 @@
     <cortexj.lab.version>1.0.4-RC1</cortexj.lab.version>
     <cortexj.train.version>1.0.4</cortexj.train.version>
     <cortexj.tensor.version>1.0.4</cortexj.tensor.version>
-    <cortexj.research.version>1.0.4-RC1</cortexj.research.version>
+    <cortexj.research.version>1.0.4</cortexj.research.version>
   </properties>
 
   <licenses>

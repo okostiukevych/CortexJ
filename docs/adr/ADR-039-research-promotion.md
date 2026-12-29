@@ -1,12 +1,14 @@
 # ADR-039 — Research and NN promotion review
 
-**Proposed on 2026-12-28. Research and NN remain incubating.**
+**Accepted on 2026-12-29. Proposed on 2026-12-28.**
 The changes for [#227](https://github.com/okostiukevych/CortexJ/issues/227)
 address four correctness defects and six gaps in the initial review,
 plus two data integrity defects found during candidate verification
 on 2026-12-29.
-Graduation still requires CI evidence, maintainer approval and a verified
-release. This proposal does not change version numbers or maturity labels.
+The maintainer approved the scope below after confirming green CI for
+[#291](https://github.com/okostiukevych/CortexJ/pull/291) and
+[#292](https://github.com/okostiukevych/CortexJ/pull/292). Graduation
+requires verification of the published artifacts and compatibility checks.
 
 The original review covered [main at 68b0471](https://github.com/okostiukevych/CortexJ/commit/68b04719b167c054b2d07f19a76f06bd1c0a0b3d).
 [ADR-032](ADR-032-research-dod.md) defines the ten criteria. The original
@@ -16,7 +18,7 @@ and [#229](https://github.com/okostiukevych/CortexJ/issues/229).
 The seven dependencies of #227 are closed
 (#190, #191, #193, #194, #217, #225 and #226), as is #232.
 
-## Proposed contract
+## Accepted contract
 
 A Java 21 application can share a measured result with its model, dataset,
 input artifacts and run metadata. A second application can verify the
@@ -63,7 +65,7 @@ describes the migration and supported operations.
   ([#228](https://github.com/okostiukevych/CortexJ/issues/228)), GPU
   backends and general PyTorch interchange
   ([#229](https://github.com/okostiukevych/CortexJ/issues/229)) remain
-  outside this proposal. Untrusted execution follows
+  outside this contract. Untrusted execution follows
   [ADR-028](ADR-028-research-isolation.md) on a provisioned container host.
 
 ## Findings and regression evidence
@@ -114,7 +116,7 @@ exercise all three on every required CI run.
 | 7 | Provenance | [Record-bound export](../../research/research/src/main/java/io/cortexj/research/ExperimentBundleExporter.java), canonical inventory and independent attribution checks |
 | 8 | Tensor foundation | Tensor and Autograd 1.0.4. [LinearGradientContractTest](../../research/nn/src/test/java/io/cortexj/nn/LinearGradientContractTest.java) compares CPU and Vector with the NumPy fixture. |
 | 9 | Boundaries | [ArchitectureGuardTest](../../cli/src/test/java/io/cortexj/cli/ArchitectureGuardTest.java) covers both Research and NN. Runtime has no dependency on the track. |
-| 10 | Documentation and graduation | Guide updated. Hosted verification, approval, publication, public documentation and compatibility enforcement are pending. |
+| 10 | Documentation and graduation | Guide updated. The remaining release checks cover publication, public documentation and compatibility enforcement. |
 
 ## Local verification
 
@@ -146,12 +148,9 @@ Surefire reports for the new tests. Local results do not certify hosted runs.
 
 The requested 1.0.0 coordinates already exist in the
 [Maven snapshot](https://github.com/okostiukevych/CortexJ-maven/commit/003141c361d736c2080bbd3103c773fa23ab9900).
-Following [ADR-030](ADR-030-per-track-versioning.md), the rehearsal used
-1.0.4 for Research and NN with parent and BOM 1.0.4-RC4. These provisional
-versions were applied only to a disposable copy. Recheck availability
-before tagging. Tensor and Train stayed at 1.0.4 and the remaining groups
-at 1.0.4-RC1. Staging produced four POMs, six JARs and three CycloneDX
-documents. All 7,266 files in prior version directories remained unchanged.
+Following [ADR-030](ADR-030-per-track-versioning.md), release Research and
+NN at 1.0.4 with parent and BOM 1.0.4-RC4. Tensor and Train stay at 1.0.4
+and the remaining groups at 1.0.4-RC1.
 
 Repeat the [release plan](../../.github/scripts/release_plan.py) and
 [consumer test](../../.github/scripts/test-release.py) on the final commit.
@@ -161,14 +160,14 @@ Use a fresh repository copy to avoid reusing any provisional artifacts.
 
 | Gate | Review and remaining work |
 | --- | --- |
-| 1. API | **Proposed.** Both namespaces are free of experimental packages. Freeze the boundaries above after approval. |
+| 1. API | Both namespaces are free of experimental packages. The contract above defines the frozen surface. |
 | 2. SPI and TCK | FileCardStore is the reference provider. CI requires the shared suite. The TCK is currently in test sources. Module and InitializationPolicy are user extension points. |
 | 3. Release | **Open.** Repeat staging, publish and verify the selected coordinates. |
 | 4. Compatibility | **Partial.** [Root POM](../../pom.xml) defaults remain `none` and `true`. Add both controls to the [CI regression](../../.github/scripts/test-track-compat.sh) and enable the actual published baseline once available. |
-| 5. Smoke | The scalar replay asserts the rendered measurements. Hosted confirmation is pending. |
+| 5. Smoke | The scalar replay asserts the rendered measurements. The maintainer confirmed green CI for #292. |
 | 6. Documentation | **Open.** Update the README, examples, [site](https://github.com/okostiukevych/CortexJ-site/tree/5d92ef94e3155e889d6b1fa02e562ac3041b6661/site-docs/docs/platform), maturity table, landing page and API tiers after verification. Repeat the label audit and strict site build. |
-| 7. ADR | **Proposed.** Record maintainer approval, actual evidence and numbered follow-ups before closing #227. |
-| 8. Scope | **Draft below.** Exit conditions remain open. |
+| 7. ADR | Approved for the scope above. Follow-ups are #228 and #229. |
+| 8. Scope | See §159 below for the scope and exit conditions. |
 
 ## §159 scope report
 

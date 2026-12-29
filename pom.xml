@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-parent</artifactId>
-  <version>1.0.4-RC3</version>
+  <version>1.0.4-RC4</version>
   <packaging>pom</packaging>
 
   <name>CortexJ Parent</name>
@@ -59,7 +59,7 @@
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
         <!-- ADR-030: track versions are independent of Runtime. -->
-        <cortexj.bom.version>1.0.4-RC3</cortexj.bom.version>
+        <cortexj.bom.version>1.0.4-RC4</cortexj.bom.version>
         <cortexj.runtime.version>1.0.4-RC1</cortexj.runtime.version>
         <cortexj.data.version>1.0.4-RC1</cortexj.data.version>
         <cortexj.eval.version>1.0.4-RC1</cortexj.eval.version>
@@ -67,7 +67,7 @@
         <cortexj.lab.version>1.0.4-RC1</cortexj.lab.version>
         <cortexj.train.version>1.0.4</cortexj.train.version>
         <cortexj.tensor.version>1.0.4</cortexj.tensor.version>
-        <cortexj.research.version>1.0.4-RC1</cortexj.research.version>
+        <cortexj.research.version>1.0.4</cortexj.research.version>
         <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
              Flip a graduated track independently without forcing baselines on
              other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
