@@ -2,49 +2,80 @@
 
 ## Cards and citations
 
-`CardStore` separates model and dataset IDs. The local `FileCardStore`
-stores JSON in `models/` and `datasets/` under a caller-owned root. Use
-a trusted directory without concurrent untrusted filesystem writers.
-Names start with an ASCII letter, digit, underscore or hyphen and may also
-contain dots after the first character. The maximum is 120 characters.
-The store rejects symlinked card directories and files, uses atomic
-replacement, lists IDs in sorted order and limits each file to 1 MiB.
+`CardStore` has independent model, dataset and experiment namespaces.
+The local `FileCardStore` keeps JSON in `models/`, `datasets/` and
+`experiments/` under a trusted, caller-owned root. Use the SPI for lookup.
+An ID starts with an ASCII letter, digit, underscore or hyphen. Subsequent
+characters can also include dots. The limit is 120 characters. The store
+rejects symlinks, replaces files atomically, lists IDs in sorted order
+and limits each file to 1 MiB.
 
-Card schema v1 preserves nullable revisions, structured authors, optional
-citations and an optional run link. A run link contains a run ID, model
-revision and dataset fingerprint. Model cards include model ID, revision,
-intended use, limitations and license. Dataset cards include fingerprint,
-source, row count and license. Existing in-memory constructors remain
-available. Archive export requires linked cards. Readers reject unsupported
-versions, duplicate keys and missing fields. Changes to the wire shape need
-a new version and an explicit migration. Keep existing fixtures readable
-or document a migration before advancing the version.
+IDs are case-sensitive on every platform. New files use a tilde followed
+by lowercase hex of the ASCII ID and the suffix `.json`. An exact legacy
+filename remains readable. Saving the same ID creates an encoded file
+which takes precedence. The original stays on disk. Back up the directory
+before removing migrated originals. Older clients cannot see encoded writes.
+Third-party providers can adopt experiment operations separately. The
+default methods throw `UnsupportedOperationException`.
 
-`CardJson` renders and reads UTF-8 cards. `BibTeXRenderer` emits Markdown
-and BibTeX with escaped fields. The [benchmark test](research/src/test/java/io/cortexj/research/ResearchWorkflowTest.java)
-runs a scalar operation, records its inputs, elapsed time and result in
-LocalExperimentStore, renders a linked card with a citation and replays
-the exported data after removing the original input. The timing belongs
-to this example only.
+Card schema v1 preserves nullable model revisions, optional citations,
+literal author lists and optional draft links. A link contains a run ID,
+revision and dataset fingerprint. The experiment schema starts at v1 and
+requires that link, model ID, backend and a string map of recorded metrics.
+Use unit-bearing keys such as `elapsed.ns`. Readers reject unsupported
+versions, duplicate keys, missing fields and numeric coercion.
+[Fixtures](research/src/test/resources/cards) fix UTF-8 JSON and Markdown
+for all three types. Changes require a new version and a migration path.
+
+`BibTeXRenderer.toBibTeX` emits a braced misc entry.
+`BibTeXRenderer.toCslJson` emits one UTF-8 CSL item with literal authors.
+A bare identifier starting with `10.` maps to DOI. Other identifiers map to
+a note. Year zero means unknown. The [benchmark](research/src/test/java/io/cortexj/research/ResearchWorkflowTest.java)
+records a Java scalar square, backend, result and elapsed nanoseconds.
+Only the deterministic result is compared during replay. Timing describes
+this example on its original host.
 
 ## Portable experiment archive
 
-Call `ExperimentBundleExporter.export(bundle, zip, artifacts, metrics)`
-with the run's provenance v2 manifest, both linked cards and the recorded
-artifact checksums. Artifact maps use simple file names. Include the data
-and parameters needed by the receiving application. Load with
-`ExperimentBundleExporter.load(zip)` and use `run()`, `modelCard()`,
-`datasetCard()` and `artifact(name)`. No entry is extracted or executed.
+Obtain the record from a trusted store after the run completes. Provide
+linked model and dataset cards and all recorded files by simple filename.
 
-Archive v1 stores manifest.json, JSON and Markdown cards, citations.bib,
-the artifact bytes and a canonical SHA-256 inventory. The manifest captures
-the run ID, parameters, seeds, runtime environment, parent lineage and
-metrics. Loading requires a matching inventory, artifact digests, run
-links, model revision and dataset fingerprint. The limits are 256 entries
-and 32 MiB uncompressed. Hashes establish internal consistency. Verify
-publisher authenticity separately when accepting an external archive.
-The replay example compares exact deterministic results. Timing is recorded
-as an observation and can vary on another machine.
+```java
+var record = store.get(runId);
+var bundle = Cards.ExperimentBundle.recorded(record, modelCard, datasetCard);
+ExperimentBundleExporter.export(bundle, zip, artifacts);
+if (!ExperimentBundleExporter.verify(zip, record)) {
+    throw new IOException("record and archive disagree");
+}
+var loaded = ExperimentBundleExporter.load(zip);
+String report = BibTeXRenderer.toMarkdown(loaded.experimentCard());
+```
+
+Archive v2 includes the canonical run, JSON and Markdown for all three
+cards, BibTeX, artifact bytes and a SHA-256 inventory. The original
+manifest-only constructor still creates in-memory drafts. Exporting
+those drafts now fails. Migrate to `recorded` and omit the metrics argument.
+If supplied, metrics must equal the snapshot. The archive is limited to
+256 entries and 32 MiB uncompressed. Loading never extracts or executes
+entries. It checks artifact digests, inventory, links and rendered content.
+
+`verify(zip)` checks internal integrity for v1 and v2. Only
+`verify(zip, trustedRecord)` additionally compares the v2 run, including
+measurements and artifact digests, against independent evidence. Keep that
+record separate from the archive. Publisher authentication is external.
+A v1 archive has no experiment card and cannot pass attribution. Re-export
+from the original trusted record to migrate.
+
+## NN state
+
+Register distinct parameters and TensorModule children under unique,
+nonblank path segments without dots. Shared state paths and cyclic trees
+are unsupported. Loading checks all names and lengths before writing,
+keeps gradients and attempts rollback on a backend write failure. Use
+live writable tensors and exclude concurrent access during restore.
+Both shard layouts require a matrix shaped `[inputSize, batch]`.
+Initialization values, uniform bounds and moment coefficients must be
+finite. Distributed execution remains outside this local contract.
 
 ## Untrusted experiments
 
@@ -69,17 +100,16 @@ Run the suite with `mvn -B -pl research/research -am clean verify`.
 For the opt-in container smoke test set
 `-Dcortexj.test.image=python:3.12-alpine` with that image already installed.
 
+To exercise both worker entry points, build the test fixture with
+`docker build --network=none -t cortexj-research-worker:test research/research/src/test/worker`
+and set `-Dcortexj.test.workerImage=cortexj-research-worker:test` on the
+same Maven command. The fixture requires the Python base image. The worker
+itself never pulls an image. The Linux JDK 25 CI lane requires both workers
+to pass success and missing-image checks.
+
 ## Research 1.0 checklist
 
-| [ADR-032](../docs/adr/ADR-032-research-dod.md) criterion | Evidence or remaining work |
-| --- | --- |
-| 1. Card versioning | Versioned JSON cards and archive manifest |
-| 2. Rendering | Markdown and JSON tests |
-| 3. Citations | BibTeX and inline output covered. CSL-JSON round-trip remains a promotion check |
-| 4. Store | CardStoreContract against FileCardStore |
-| 5. Benchmark | LocalExperimentStore capture, card render and replay |
-| 6. Isolation | Negative policy tests, opt-in Docker smoke |
-| 7. Provenance | Linked model and dataset cards, run metadata and checksummed data |
-| 8. Tensor foundation | Separate promotion decision #217 |
-| 9. Boundaries | Runtime ArchitectureGuardTest |
-| 10. Release gates | Maintainer review #227 under ADR-031 |
+[ADR-039](../docs/adr/ADR-039-research-promotion.md) tracks all ten
+[ADR-032](../docs/adr/ADR-032-research-dod.md) criteria, the approved
+[Tensor foundation](../docs/adr/ADR-035-tensor-autograd-promotion.md)
+and the remaining release gates for #227. Research and NN remain incubating.

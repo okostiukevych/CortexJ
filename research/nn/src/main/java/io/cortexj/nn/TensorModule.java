@@ -1,14 +1,8 @@
 package io.cortexj.nn;
 
-import io.cortexj.autograd.Autograd;
 import io.cortexj.autograd.Variable;
-import io.cortexj.tensor.DType;
-import io.cortexj.tensor.Device;
-import io.cortexj.tensor.Shape;
-import io.cortexj.tensor.TensorBackend;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,26 +20,38 @@ public abstract class TensorModule implements Module {
     private final Map<String, Variable> namedParameters = new LinkedHashMap<>();
     private boolean training = true;
 
-    /**
-     * Registers a parameter under a path-qualified name.
-     */
+    private final Map<String, TensorModule> namedSubmodules = new LinkedHashMap<>();
+
+    private void checkName(String name) {
+        if (name == null || name.isBlank() || name.contains(".")
+                || namedParameters.containsKey(name) || namedSubmodules.containsKey(name)) {
+            throw new IllegalArgumentException("invalid or duplicate module path segment: " + name);
+        }
+    }
+
     protected Variable register(String name, Variable parameter) {
+        checkName(name);
+        if (parameter == null || parameters.contains(parameter)) {
+            throw new IllegalArgumentException("expected a distinct parameter");
+        }
         parameters.add(parameter);
         namedParameters.put(name, parameter);
         return parameter;
     }
 
-    private final Map<String, Module> namedSubmodules = new LinkedHashMap<String, Module>();
-
-    /**
-     * Registers a submodule under a path-qualified name.
-     */
     protected Module register(String name, Module submodule) {
-        if (name != null && !name.isEmpty()) {
-            namedSubmodules.put(name, submodule);
+        checkName(name);
+        if (!(submodule instanceof TensorModule child) || child.containsModule(this)
+                || submodules.contains(child)) {
+            throw new IllegalArgumentException("expected a distinct TensorModule subtree");
         }
-        submodules.add(submodule);
-        return submodule;
+        namedSubmodules.put(name, child);
+        submodules.add(child);
+        return child;
+    }
+
+    private boolean containsModule(TensorModule other) {
+        return this == other || namedSubmodules.values().stream().anyMatch(child -> child.containsModule(other));
     }
 
     @Override
@@ -71,56 +77,62 @@ public abstract class TensorModule implements Module {
         }
     }
 
-    @Override
-    public Map<String, double[]> stateDict() {
-        Map<String, double[]> state = new LinkedHashMap<String, double[]>();
-        for (Map.Entry<String, Variable> entry : namedParameters.entrySet()) {
-            state.put(entry.getKey(), entry.getValue().data().toArray());
-        }
-        for (Map.Entry<String, Module> sub : namedSubmodules.entrySet()) {
-            if (sub.getValue() instanceof TensorModule tensorModule) {
-                String prefix = sub.getKey() + ".";
-                for (Map.Entry<String, double[]> entry : tensorModule.stateDict().entrySet()) {
-                    state.put(prefix + entry.getKey(), entry.getValue());
-                }
+    private void collect(String prefix, Map<String, Variable> slots) {
+        namedParameters.forEach((name, variable) -> slots.put(prefix + name, variable));
+        namedSubmodules.forEach((name, child) -> child.collect(prefix + name + ".", slots));
+    }
+
+    private Map<String, Variable> slots() {
+        Map<String, Variable> slots = new LinkedHashMap<>();
+        collect("", slots);
+        var unique = Collections.newSetFromMap(new java.util.IdentityHashMap<Variable, Boolean>());
+        for (Variable variable : slots.values()) {
+            if (!unique.add(variable)) {
+                throw new IllegalArgumentException("ambiguous shared parameter in module tree");
             }
         }
+        return slots;
+    }
+
+    @Override
+    public Map<String, double[]> stateDict() {
+        Map<String, double[]> state = new LinkedHashMap<>();
+        slots().forEach((name, parameter) -> state.put(name, parameter.data().toArray()));
         return state;
     }
 
     @Override
     public void loadStateDict(Map<String, double[]> state) {
-        java.util.Set<String> consumed = new java.util.HashSet<String>();
-        for (Map.Entry<String, Variable> entry : namedParameters.entrySet()) {
-            double[] values = state.get(entry.getKey());
-            if (values == null) {
-                throw new IllegalArgumentException("state dict is missing parameter: " + entry.getKey());
-            }
-            Variable parameter = entry.getValue();
-            if (values.length != (int) parameter.shape().size()) {
-                throw new IllegalArgumentException("state dict parameter " + entry.getKey()
-                        + " has " + values.length + " values, expected " + parameter.shape().size());
-            }
-            parameter.loadValues(values);
-            consumed.add(entry.getKey());
+        var slots = slots();
+        if (state == null || !slots.keySet().equals(state.keySet())) {
+            throw new IllegalArgumentException("state dict contains missing or unknown parameter names");
         }
-        for (Map.Entry<String, Module> sub : namedSubmodules.entrySet()) {
-            if (sub.getValue() instanceof TensorModule tensorModule) {
-                String prefix = sub.getKey() + ".";
-                Map<String, double[]> subState = new LinkedHashMap<String, double[]>();
-                for (Map.Entry<String, double[]> entry : state.entrySet()) {
-                    if (entry.getKey().startsWith(prefix)) {
-                        subState.put(entry.getKey().substring(prefix.length()), entry.getValue());
-                        consumed.add(entry.getKey());
-                    }
+        // Validate the entire tree and snapshot storage before the first in-place write.
+        record Update(Variable target, double[] before, double[] after) {}
+        var updates = new ArrayList<Update>();
+        slots.forEach((name, parameter) -> {
+            double[] values = state.get(name);
+            if (values == null || values.length != parameter.shape().size()) {
+                throw new IllegalArgumentException("incorrect state dict length for " + name);
+            }
+            updates.add(new Update(parameter, parameter.data().toArray(), values.clone()));
+        });
+        int index = 0;
+        try {
+            for (; index < updates.size(); index++) {
+                Update update = updates.get(index);
+                update.target().loadValues(update.after());
+            }
+        } catch (RuntimeException failure) {
+            for (; index >= 0; index--) {
+                Update update = updates.get(index);
+                try {
+                    update.target().loadValues(update.before());
+                } catch (RuntimeException rollback) {
+                    failure.addSuppressed(rollback);
                 }
-                tensorModule.loadStateDict(subState);
             }
-        }
-        for (String key : state.keySet()) {
-            if (!consumed.contains(key)) {
-                throw new IllegalArgumentException("state dict contains unknown parameter: " + key);
-            }
+            throw failure;
         }
     }
 

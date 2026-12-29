@@ -154,6 +154,9 @@ public final class ShardedLinear extends TensorModule {
         if (shard < 0 || shard >= shards) {
             throw new IllegalArgumentException("shard out of range");
         }
+        if (x == null || x.shape().rank() != 2 || x.shape().dimensions()[0] != weight.shape().dimensions()[1]) {
+            throw new IllegalArgumentException("expected [inputSize, batch] for sharded linear");
+        }
         double[] weights = weight.data().toArray();
         double[] inputs = x.data().toArray();
         long[] shape = weight.shape().dimensions();

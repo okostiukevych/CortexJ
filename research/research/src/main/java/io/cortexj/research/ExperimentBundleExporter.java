@@ -1,5 +1,6 @@
 package io.cortexj.research;
 
+import io.cortexj.experiments.ExperimentRecord;
 import io.cortexj.provenance.ProvenanceManifest;
 
 import java.io.IOException;
@@ -27,6 +28,8 @@ public final class ExperimentBundleExporter {
     private static final Set<String> REQUIRED = Set.of("manifest.json", "model-card.json",
             "dataset-card.json", "model-card.md", "dataset-card.md", "citations.bib");
 
+    private static final Set<String> EXPERIMENT = Set.of("experiment-card.json", "experiment-card.md");
+
     private ExperimentBundleExporter() {
     }
 
@@ -35,7 +38,7 @@ public final class ExperimentBundleExporter {
                       long createdAtMillis, Map<String, String> parameters, Map<String, Long> seeds,
                       List<String> parents, Map<String, String> metrics, Map<String, String> artifacts) {
         public Run {
-            if (version != 1 || !ProvenanceManifest.SCHEMA_VERSION.equals(schema) || link == null
+            if ((version != 1 && version != 2) || !ProvenanceManifest.SCHEMA_VERSION.equals(schema) || link == null
                     || model == null || model.isBlank() || jdk == null || jdk.isBlank()
                     || os == null || os.isBlank() || backend == null || backend.isBlank()) {
                 throw new IllegalArgumentException("incomplete or unknown experiment manifest");
@@ -61,6 +64,13 @@ public final class ExperimentBundleExporter {
             return run;
         }
 
+        public Cards.ExperimentCard experimentCard() throws IOException {
+            if (run.version() == 1) {
+                throw new IOException("legacy bundle has no experiment card");
+            }
+            return CardJson.readExperiment(entries.get("experiment-card.json"));
+        }
+
         public byte[] artifact(String name) {
             if (!run.artifacts().containsKey(name)) {
                 throw new IllegalArgumentException("unknown artifact");
@@ -78,23 +88,57 @@ public final class ExperimentBundleExporter {
     }
 
     public static Path export(Cards.ExperimentBundle bundle, Path archive) throws IOException {
-        return export(bundle, archive, Map.of(), Map.of());
+        return export(bundle, archive, Map.of());
+    }
+
+    public static Path export(Cards.ExperimentBundle bundle, Path archive, Map<String, Path> artifacts)
+            throws IOException {
+        var run = recordedRun(bundle.record());
+        return write(bundle, archive, artifacts, run);
+    }
+
+    private static Run recordedRun(ExperimentRecord record) throws IOException {
+        if (record == null || record.provenance() == null) {
+            throw new IOException("export requires an experiment record");
+        }
+        var m = record.provenance();
+        if (!record.parameters().equals(m.parameters()) || !record.backend().equals(m.backend())
+                || !record.datasetFingerprint().equals(m.datasetFingerprint())
+                || !record.jdk().equals(m.jdk()) || !record.osArch().equals(m.osArch())
+                || !record.hardware().equals(m.hardware()) || m.model() == null
+                || record.artifacts().size() != m.checksums().size()
+                || !record.artifacts().stream().map(path -> Path.of(path).getFileName().toString())
+                        .collect(java.util.stream.Collectors.toSet()).equals(m.checksums().keySet())) {
+            throw new IOException("experiment snapshot and provenance disagree");
+        }
+        var link = new Cards.RunLink(record.id(), m.model().revision(), m.datasetFingerprint());
+        return new Run(2, m.schemaVersion(), m.producer(), m.model().id(), link, m.platformVersion(),
+                m.jdk(), m.osArch(), m.backend(), m.hardware(), m.createdAtMillis(), m.parameters(), m.seeds(),
+                m.parentArtifacts(), record.metrics(), m.checksums());
     }
 
     public static Path export(Cards.ExperimentBundle bundle, Path archive, Map<String, Path> artifacts,
                               Map<String, String> metrics) throws IOException {
+        var run = recordedRun(bundle.record());
+        if (!run.metrics().equals(metrics)) {
+            throw new IOException("metrics disagree with recorded experiment");
+        }
+        return write(bundle, archive, artifacts, run);
+    }
+
+    private static Path write(Cards.ExperimentBundle bundle, Path archive, Map<String, Path> artifacts,
+                              Run run) throws IOException {
         var model = bundle.modelCard();
         var dataset = bundle.datasetCard();
         var m = bundle.manifest();
-        if (model == null || dataset == null || model.link() == null || !m.model().equals(model.identity())
+        if (model == null || dataset == null || !run.link().equals(model.link())
+                || !m.model().equals(model.identity())
                 || !m.datasetFingerprint().equals(dataset.fingerprint())
                 || !model.link().equals(dataset.link()) || !bundle.checksums().keySet().equals(artifacts.keySet())
-                || !m.checksums().equals(bundle.checksums()) || artifacts.size() > MAX_ENTRIES - REQUIRED.size() - 1) {
+                || !m.checksums().equals(bundle.checksums())
+                || artifacts.size() > MAX_ENTRIES - REQUIRED.size() - EXPERIMENT.size() - 1) {
             throw new IOException("bundle cards, artifact inventory and provenance must agree");
         }
-        Run run = new Run(1, m.schemaVersion(), m.producer(), m.model().id(), model.link(), m.platformVersion(),
-                m.jdk(), m.osArch(), m.backend(), m.hardware(), m.createdAtMillis(), m.parameters(), m.seeds(),
-                m.parentArtifacts(), metrics, m.checksums());
         Map<String, byte[]> files = render(run, model, dataset);
         long remaining = MAX_BYTES;
         for (byte[] bytes : files.values()) {
@@ -148,12 +192,19 @@ public final class ExperimentBundleExporter {
             throws IOException {
         Map<String, byte[]> files = new TreeMap<>();
         files.put("manifest.json", CardJson.encode(run));
+        boolean legacy = run.version() == 1;
+        if (!legacy) {
+            var experiment = new Cards.ExperimentCard(CardStore.SCHEMA_VERSION, run.link(), run.model(),
+                    run.backend(), run.metrics());
+            files.put("experiment-card.json", CardJson.render(experiment));
+            files.put("experiment-card.md", BibTeXRenderer.toMarkdown(experiment).getBytes(StandardCharsets.UTF_8));
+        }
         files.put("model-card.json", CardJson.render(model));
         files.put("dataset-card.json", CardJson.render(dataset));
-        files.put("model-card.md", BibTeXRenderer.toMarkdown(model).getBytes(StandardCharsets.UTF_8));
-        files.put("dataset-card.md", BibTeXRenderer.toMarkdown(dataset).getBytes(StandardCharsets.UTF_8));
-        String bib = (model.citation() == null ? "" : BibTeXRenderer.toBibTeX("model", model.citation()))
-                + (dataset.citation() == null ? "" : BibTeXRenderer.toBibTeX("dataset", dataset.citation()));
+        files.put("model-card.md", BibTeXRenderer.markdown(model, legacy).getBytes(StandardCharsets.UTF_8));
+        files.put("dataset-card.md", BibTeXRenderer.markdown(dataset, legacy).getBytes(StandardCharsets.UTF_8));
+        String bib = (model.citation() == null ? "" : BibTeXRenderer.bib("model", model.citation(), legacy))
+                + (dataset.citation() == null ? "" : BibTeXRenderer.bib("dataset", dataset.citation(), legacy));
         files.put("citations.bib", bib.getBytes(StandardCharsets.UTF_8));
         return files;
     }
@@ -172,7 +223,7 @@ public final class ExperimentBundleExporter {
             while (entries.hasMoreElements()) {
                 var entry = entries.nextElement();
                 String name = entry.getName();
-                if (files.containsKey(name) || !(REQUIRED.contains(name) || INDEX.equals(name)
+                if (files.containsKey(name) || !(REQUIRED.contains(name) || EXPERIMENT.contains(name) || INDEX.equals(name)
                         || (name.startsWith("artifacts/") && valid(name.substring(10))))) {
                     throw new IOException("unexpected or duplicate archive member");
                 }
@@ -195,7 +246,8 @@ public final class ExperimentBundleExporter {
         var model = loaded.modelCard();
         var dataset = loaded.datasetCard();
         if (!run.link().equals(model.link()) || !run.link().equals(dataset.link())
-                || !run.model().equals(model.identity().id()) || files.size() != REQUIRED.size() + run.artifacts().size()) {
+                || !run.model().equals(model.identity().id()) || files.size() != REQUIRED.size()
+                + (run.version() == 1 ? 0 : EXPERIMENT.size()) + run.artifacts().size()) {
             throw new IOException("run identity or inventory mismatch");
         }
         for (var digest : run.artifacts().entrySet()) {
@@ -212,6 +264,19 @@ public final class ExperimentBundleExporter {
         return loaded;
     }
 
+    /** Compare the entire canonical run, including measurements and artifact digests, to independent evidence. */
+    public static boolean verify(Path archive, ExperimentRecord trusted) throws IOException {
+        if (archive == null || trusted == null) {
+            return false;
+        }
+        try {
+            return load(archive).run().equals(recordedRun(trusted));
+        } catch (IOException | IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    /** Internal integrity only. Use the record overload for attribution. */
     public static boolean verify(Path archive) throws IOException {
         if (archive == null) {
             return false;

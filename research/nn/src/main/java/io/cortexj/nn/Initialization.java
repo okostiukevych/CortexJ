@@ -20,6 +20,9 @@ public final class Initialization {
     }
 
     public static InitializationPolicy constant(double value) {
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("constant must be finite");
+        }
         return ignored -> value;
     }
 
@@ -27,7 +30,7 @@ public final class Initialization {
      * Uniform in [-bound, bound), deterministic per seed.
      */
     public static InitializationPolicy uniform(double bound, long seed) {
-        if (bound <= 0) {
+        if (!Double.isFinite(bound) || bound <= 0) {
             throw new IllegalArgumentException("bound must be positive");
         }
         Random random = new Random(seed);
@@ -45,7 +48,7 @@ public final class Initialization {
         if (fanIn < 1 || fanOut < 1) {
             throw new IllegalArgumentException("fan sizes must be positive");
         }
-        return uniform(Math.sqrt(6.0 / (fanIn + fanOut)), seed);
+        return uniform(Math.sqrt(6.0 / ((double) fanIn + fanOut)), seed);
     }
 
     /**
@@ -53,9 +56,12 @@ public final class Initialization {
      */
     public static Variable parameter(Autograd autograd, String name, io.cortexj.nn.TensorModule module,
                                      Shape shape, InitializationPolicy policy) {
-        double[] values = new double[(int) shape.size()];
+        double[] values = new double[Math.toIntExact(shape.size())];
         for (int i = 0; i < values.length; i++) {
             values[i] = policy.valueAt(i);
+            if (!Double.isFinite(values[i])) {
+                throw new IllegalArgumentException("non-finite parameter initializer");
+            }
         }
         return module.register(name, autograd.variable(values, shape));
     }

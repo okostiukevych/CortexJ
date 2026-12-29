@@ -21,7 +21,7 @@ public final class ShardedMoments {
         if (parameters < 1 || workers < 1) {
             throw new IllegalArgumentException("parameters and workers must be positive");
         }
-        if (beta1 < 0 || beta1 >= 1 || beta2 < 0 || beta2 >= 1) {
+        if (!Double.isFinite(beta1) || !Double.isFinite(beta2) || beta1 < 0 || beta1 >= 1 || beta2 < 0 || beta2 >= 1) {
             throw new IllegalArgumentException("betas must sit in [0, 1)");
         }
         this.workers = workers;
@@ -44,8 +44,13 @@ public final class ShardedMoments {
      * as unsharded AdamW moments, partitioned).
      */
     public void accumulate(double[] gradients) {
-        if (gradients.length != size) {
+        if (gradients == null || gradients.length != size) {
             throw new IllegalArgumentException("gradient shape mismatch");
+        }
+        for (double gradient : gradients) {
+            if (!Double.isFinite(gradient * gradient)) {
+                throw new IllegalArgumentException("gradient and its square must be finite");
+            }
         }
         for (int w = 0; w < workers; w++) {
             int from = shardFrom(w);
