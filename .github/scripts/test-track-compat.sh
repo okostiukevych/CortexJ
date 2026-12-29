@@ -59,3 +59,26 @@ if ! grep -Fq 'io.cortexj.train.TrainingPlan.evaluation():METHOD_REMOVED' "$fixt
     exit 1
 fi
 echo "Train compatibility gate detected the incompatible TrainingPlan change"
+
+# Run both Research modules with the defaults used by CI. A compilation
+# failure or a missing baseline must never count as a detected removal.
+check_research_removal() {
+    local module=$1 source=$2 method=$3 owner=$4
+    local dir="research/$module"
+    local log="$fixture/$module.log"
+    mkdir -p "$fixture/$dir"
+    cp -R "$dir"/{src,pom.xml} "$fixture/$dir/"
+    source="$dir/src/main/java/io/cortexj/$module/$source.java"
+    sed "s/ $method()/ removedForTest()/" "$source" > "$fixture/$source"
+    if mvn -B -f "$fixture/$dir/pom.xml" verify -Pcompat -Dmaven.test.skip=true > "$log" 2>&1; then
+        echo "Research compatibility gate accepted removal of $owner.$method()" >&2
+        exit 1
+    fi
+    if ! grep -Fq "io.cortexj.$module.$owner.$method():METHOD_REMOVED" "$log"; then
+        cat "$log" >&2
+        exit 1
+    fi
+    echo "Research compatibility gate detected removal of $owner.$method()"
+}
+check_research_removal research Cards checksumPresent 'Cards$ExperimentBundle'
+check_research_removal nn ShardedLinear shards ShardedLinear

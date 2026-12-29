@@ -1,5 +1,24 @@
 # Research workflows on Java 21+
 
+[Research and NN 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/research-1.0.4)
+is stable for cards, citations, storage, experiment replay and local NN
+state on CPU and Vector. [ADR-039](../docs/adr/ADR-039-research-promotion.md)
+records the [ten criteria](../docs/adr/ADR-032-research-dod.md), the scope
+of the guarantee and the compatibility checks for both JARs.
+
+## Install and replay
+
+Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) and
+import `io.cortexj:cortexj-bom:1.0.4-RC4`. Add `io.cortexj:cortexj-research`
+for cards and bundles. For local layers add `io.cortexj:cortexj-nn` and
+`io.cortexj:cortexj-tensor-cpu`. All three resolve to 1.0.4. See the
+[Maven example and replay program](https://okostiukevych.github.io/CortexJ-site/docs/platform/research/)
+and the [Vector setup](../tensor/README.md). Distributed scheduling
+([#228](https://github.com/okostiukevych/CortexJ/issues/228)), GPU execution
+and broader PyTorch interchange
+([#229](https://github.com/okostiukevych/CortexJ/issues/229)) remain outside
+this contract.
+
 ## Cards and citations
 
 `CardStore` has independent model, dataset and experiment namespaces.
@@ -111,7 +130,7 @@ The runtime must be configured and available locally. Trusted local
 execution remains the application's explicit responsibility. Container
 isolation depends on the host, image and runtime configuration.
 
-Run the suite with `mvn -B -pl research/research -am clean verify`.
+Run the suite with `mvn -B -pl research/research,research/nn -am clean verify`.
 For the opt-in container smoke test set
 `-Dcortexj.test.image=python:3.12-alpine` with that image already installed.
 
@@ -121,10 +140,3 @@ and set `-Dcortexj.test.workerImage=cortexj-research-worker:test` on the
 same Maven command. The fixture requires the Python base image. The worker
 itself never pulls an image. The Linux JDK 25 CI lane requires both workers
 to pass success and missing-image checks.
-
-## Research 1.0 checklist
-
-[ADR-039](../docs/adr/ADR-039-research-promotion.md) tracks all ten
-[ADR-032](../docs/adr/ADR-032-research-dod.md) criteria, the approved
-[Tensor foundation](../docs/adr/ADR-035-tensor-autograd-promotion.md)
-and the remaining release gates for #227. Research and NN remain incubating.

@@ -7,8 +7,8 @@ plus two data integrity defects found during candidate verification
 on 2026-12-29.
 The maintainer approved the scope below after confirming green CI for
 [#291](https://github.com/okostiukevych/CortexJ/pull/291) and
-[#292](https://github.com/okostiukevych/CortexJ/pull/292). Graduation
-requires verification of the published artifacts and compatibility checks.
+[#292](https://github.com/okostiukevych/CortexJ/pull/292). The release evidence below
+covers the published artifacts and independent compatibility checks.
 
 The original review covered [main at 68b0471](https://github.com/okostiukevych/CortexJ/commit/68b04719b167c054b2d07f19a76f06bd1c0a0b3d).
 [ADR-032](ADR-032-research-dod.md) defines the ten criteria. The original
@@ -116,7 +116,7 @@ exercise all three on every required CI run.
 | 7 | Provenance | [Record-bound export](../../research/research/src/main/java/io/cortexj/research/ExperimentBundleExporter.java), canonical inventory and independent attribution checks |
 | 8 | Tensor foundation | Tensor and Autograd 1.0.4. [LinearGradientContractTest](../../research/nn/src/test/java/io/cortexj/nn/LinearGradientContractTest.java) compares CPU and Vector with the NumPy fixture. |
 | 9 | Boundaries | [ArchitectureGuardTest](../../cli/src/test/java/io/cortexj/cli/ArchitectureGuardTest.java) covers both Research and NN. Runtime has no dependency on the track. |
-| 10 | Documentation and graduation | Guide updated. The remaining release checks cover publication, public documentation and compatibility enforcement. |
+| 10 | Documentation and graduation | [Release](https://github.com/okostiukevych/CortexJ/releases/tag/research-1.0.4), [guide](https://okostiukevych.github.io/CortexJ-site/docs/platform/research/) and both published baselines verified below. |
 
 ## Local verification
 
@@ -138,34 +138,49 @@ verified experiment replay and the result of inference after a rejected
 restore.
 
 The stricter card validation and state ownership rules above are
-intentional behaviour changes for incubating callers.
+intentional behaviour changes for callers migrating from earlier versions.
 
 The [Research check](../../.github/scripts/check-training.py) and
 [NN check](../../.github/scripts/check-tensor.py) require successful
 Surefire reports for the new tests. Local results do not certify hosted runs.
 
-## Release plan
+## Published release
 
 The requested 1.0.0 coordinates already exist in the
 [Maven snapshot](https://github.com/okostiukevych/CortexJ-maven/commit/003141c361d736c2080bbd3103c773fa23ab9900).
-Following [ADR-030](ADR-030-per-track-versioning.md), release Research and
+Following [ADR-030](ADR-030-per-track-versioning.md), we released Research and
 NN at 1.0.4 with parent and BOM 1.0.4-RC4. Tensor and Train stay at 1.0.4
 and the remaining groups at 1.0.4-RC1.
 
-Repeat the [release plan](../../.github/scripts/release_plan.py) and
-[consumer test](../../.github/scripts/test-release.py) on the final commit.
-Use a fresh repository copy to avoid reusing any provisional artifacts.
+The [tag](https://github.com/okostiukevych/CortexJ/tree/research-1.0.4)
+points to [9c7a12e](https://github.com/okostiukevych/CortexJ/commit/9c7a12ef28ce5791ffe089c1e56a5a7883267b42).
+A clean export of that commit passed 47 tests, SpotBugs and both
+comparisons with 1.0.4-RC1. A fresh repository copy preserved all 7,266
+files in older version directories. The [consumer test](../../.github/scripts/test-release.py)
+passed the original, mixed and restored BOM scenarios.
+
+All 51 public [Maven files](https://github.com/okostiukevych/CortexJ-maven/commit/cfbaff0c6f5ccc694631838a0c4d40f3206e606b)
+matched staging. [SHA256SUMS](https://github.com/okostiukevych/CortexJ/releases/download/research-1.0.4/SHA256SUMS)
+covers four POMs, six JARs and three CycloneDX documents. A JDK 21
+consumer with no cached CortexJ artifacts resolved the published BOM and
+both libraries, replayed the result 4 and preserved the output 3 after
+an invalid restore. It also rejected blank IDs, null replacements and
+shared state. All four consumer tests passed.
+
+The local JDK 25 compatibility build passed for all 49 selected modules.
+Both downloaded japicmp references matched the public JARs byte for byte.
+The method removal checks also passed for Runtime, Data, Tensor and Train.
 
 ## [ADR-031](ADR-031-graduation-runbook.md) gates
 
-| Gate | Review and remaining work |
+| Gate | Verification |
 | --- | --- |
 | 1. API | Both namespaces are free of experimental packages. The contract above defines the frozen surface. |
 | 2. SPI and TCK | FileCardStore is the reference provider. CI requires the shared suite. The TCK is currently in test sources. Module and InitializationPolicy are user extension points. |
-| 3. Release | **Open.** Repeat staging, publish and verify the selected coordinates. |
-| 4. Compatibility | **Partial.** [Root POM](../../pom.xml) defaults remain `none` and `true`. Add both controls to the [CI regression](../../.github/scripts/test-track-compat.sh) and enable the actual published baseline once available. |
+| 3. Release | Research and NN 1.0.4 are available with parent and BOM 1.0.4-RC4. See the checks above. |
+| 4. Compatibility | The [root POM](../../pom.xml) enables japicmp against 1.0.4 for both modules. The [CI regression](../../.github/scripts/test-track-compat.sh) detected removal of `ExperimentBundle.checksumPresent()` and `ShardedLinear.shards()` in isolated copies. |
 | 5. Smoke | The scalar replay asserts the rendered measurements. The maintainer confirmed green CI for #292. |
-| 6. Documentation | **Open.** Update the README, examples, [site](https://github.com/okostiukevych/CortexJ-site/tree/5d92ef94e3155e889d6b1fa02e562ac3041b6661/site-docs/docs/platform), maturity table, landing page and API tiers after verification. Repeat the label audit and strict site build. |
+| 6. Documentation | The README, replay example, maturity table, landing page and API tiers reflect the approved scope. Strict MkDocs and the label audit passed. Nine public pages matched the [site build](https://github.com/okostiukevych/CortexJ-site/tree/f2f8309254d4d12f77d5e4e90560e8dd612b4e37). |
 | 7. ADR | Approved for the scope above. Follow-ups are #228 and #229. |
 | 8. Scope | See §159 below for the scope and exit conditions. |
 
@@ -187,7 +202,8 @@ Use a fresh repository copy to avoid reusing any provisional artifacts.
 6. **Support cost.** Maintain JDK 21 and 25 coverage, CPU and Vector checks,
    two filesystem case behaviours and a provisioned offline Docker lane.
    No new native backend is proposed.
-7. **Exit.** Confirm the fixes in CI, repeat all ten checks and the staging
-   rehearsal, obtain approval, publish fresh coordinates, verify a clean
-   public consumer, activate compatibility enforcement and finish the
-   documentation audit. Record the outcome in #227 and [#189](https://github.com/okostiukevych/CortexJ/issues/189).
+7. **Exit.** The maintainer approved the ten criteria after the regression
+   suite passed. The public consumer, compatibility checks and documentation
+   audit confirm the released scope. Track the outcome in
+   [#227](https://github.com/okostiukevych/CortexJ/issues/227) and
+   [#189](https://github.com/okostiukevych/CortexJ/issues/189).

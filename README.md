@@ -46,7 +46,12 @@ supports CPU F32 LoRA, checkpoint recovery and verified adapter export.
 See the [Train guide](train/README.md) for the JDK 17 core, DJL on JDK 21
 and the Remote projection worker.
 
-The parent and BOM at `1.0.4-RC3` select Train and Tensor 1.0.4 and keep other
+[Research and NN 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/research-1.0.4)
+supports cards, citations, verifiable experiment archives and local NN state
+on JDK 21+. [Replay a measured result](https://okostiukevych.github.io/CortexJ-site/docs/platform/research/)
+or read the [migration and ownership rules](research/README.md).
+
+The parent and BOM at `1.0.4-RC4` select Research, Train and Tensor 1.0.4 and keep other
 tracks at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
@@ -247,9 +252,9 @@ Layering rules (enforced by module boundaries):
 | `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
 | `cortexj-tensor-api`, `-cpu`, `-vector`, `-tck` and `cortexj-autograd` | [Stable 1.0.4](docs/adr/ADR-035-tensor-autograd-promotion.md) on JDK 21+, including CJTENSOR v1 checkpoints |
 | `cortexj-tensor-libtorch` | Experimental native bridge. Babylon/HAT remains a separate proposal. |
-| `cortexj-nn` | Research module used by the two-layer MLP demo |
+| `cortexj-nn` | [Local NN 1.0.4](research/README.md) layers, gradients and validated parameter state on CPU and Vector |
 | `cortexj-train-*` | [Training & PEFT/LoRA](train/README.md) 1.0.4 · stable CPU F32 LoRA, recovery and provenance. Distributed training and alignment remain experimental. |
-| `cortexj-research` | [Research workflows](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
+| `cortexj-research` | [Research workflows 1.0.4](research/README.md) with `CardStore` SPI, BibTeX/Markdown rendering, SHA-256 experiment bundles, ADR-028 container isolation profiles |
 | `cortexj-streaming-flow` | Java `Flow.Publisher` streaming adapter (Java 11+) |
 | `cortexj-convert-gguf` | Deterministic GGUF F32↔F16 converter (Level C, provenance manifests) |
 | `cortexj-convert-safetensors` | Deterministic Safetensors→GGUF re-containerization (config.json metadata, Level C) |

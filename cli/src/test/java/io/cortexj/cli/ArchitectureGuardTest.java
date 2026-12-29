@@ -68,10 +68,8 @@ class ArchitectureGuardTest {
 
     @Test
     void experimentalApisDoNotLeakIntoStableRuntime() {
-        // ADR-016: incubating Lab/Research APIs live under
-        // io.cortexj.experimental and never in stable Runtime signatures.
-        // Vacuous until the first experimental package exists — then it
-        // guards the stabilization boundary.
+        // ADR-016: keep experimental packages out of stable Runtime signatures.
+        // The separate track dependency check also covers Research and NN.
         noClasses()
                 .that().resideInAnyPackage(
                         "io.cortexj..")

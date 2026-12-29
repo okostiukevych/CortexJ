@@ -83,8 +83,8 @@
         <cortexj.compat.train.skip>false</cortexj.compat.train.skip>
         <cortexj.tensor.baseline>1.0.4</cortexj.tensor.baseline>
         <cortexj.compat.tensor.skip>false</cortexj.compat.tensor.skip>
-        <cortexj.research.baseline>none</cortexj.research.baseline>
-        <cortexj.compat.research.skip>true</cortexj.compat.research.skip>
+        <cortexj.research.baseline>1.0.4</cortexj.research.baseline>
+        <cortexj.compat.research.skip>false</cortexj.compat.research.skip>
         <!-- audit 2026-10-07 (#148): compat scope covers api+spi+model+
              planner - default to each module's own artifactId so -Pcompat
              always compares like with like -->
