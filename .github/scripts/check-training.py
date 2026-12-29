@@ -47,7 +47,8 @@ if int(sys.argv[1]) >= 21:
     require("research/research", "ResearchWorkflowTest", "benchmarkCaptureAndPortableReplay",
             "isolationCannotChangeRuntimeDefaults", "bothCardTypesPreserveLinksAndAuthors",
             "tensorCodecReadsTrainingState", "rejectsUnknownSchemaAndUnsafeMarkup",
-            "caseSensitiveIdsInAllNamespaces", "legacyIntegrityDoesNotEstablishAttribution")
+            "caseSensitiveIdsInAllNamespaces", "legacyIntegrityDoesNotEstablishAttribution",
+            "invalidModelIdPreservesExistingCard", "nullCardPreservesAllNamespaces")
     require("research/research", "CardSchemaTest", "stableWireAndMarkdown",
             "rejectsCoercionAndInvalidMetadata", "migrationKeepsExactLegacySpelling")
     require("research/research", "CitationContractTest", "citationsRoundTrip")

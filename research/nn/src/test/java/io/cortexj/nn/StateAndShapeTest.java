@@ -2,6 +2,8 @@ package io.cortexj.nn;
 
 import io.cortexj.autograd.Autograd;
 import io.cortexj.autograd.Variable;
+import io.cortexj.tensor.DType;
+import io.cortexj.tensor.Device;
 import io.cortexj.tensor.Shape;
 import io.cortexj.tensor.cpu.CpuBackend;
 import io.cortexj.tensor.vector.VectorBackend;
@@ -19,6 +21,79 @@ class StateAndShapeTest {
 
         public Object forward(Object x) {
             return submodules().getFirst().forward(x);
+        }
+    }
+
+    private static final class Parameters extends TensorModule {
+        Parameters(Variable first) {
+            register("first", first);
+        }
+
+        @Override
+        public Object forward(Object input) {
+            return input;
+        }
+    }
+
+    @Test
+    void sharedTensorCannotOverwriteDistinctParameters() {
+        for (var backend : java.util.List.of(new CpuBackend(), new VectorBackend())) {
+            var ag = new Autograd(backend);
+            var v = ag.variable(new double[]{1}, Shape.of(1));
+            var module = new Parameters(v);
+            module.register("second", Variable.parameter(v.data()));
+            var loss = ag.sum(v);
+            long revision = v.data().mutationVersion();
+            assertThrows(IllegalArgumentException.class, () -> module.loadStateDict(
+                    Map.of("first", new double[]{7}, "second", new double[]{9})));
+            assertThrows(IllegalArgumentException.class, module::stateDict);
+            assertEquals(revision, v.data().mutationVersion());
+            assertArrayEquals(new double[]{1}, v.data().toArray());
+            ag.backward(loss);
+            assertArrayEquals(new double[]{1}, v.grad());
+        }
+    }
+
+    @Test
+    void nestedAliasesFailBeforeAnyWrite() {
+        for (var backend : java.util.List.of(new CpuBackend(), new VectorBackend())) {
+            var ag = new Autograd(backend);
+            var first = ag.variable(new double[]{1, 2}, Shape.of(2, 1));
+            var state = Map.of("first", new double[]{7, 8}, "child.first", new double[]{9, 10});
+            try (var transfer = first.data().to(Device.CPU);
+                 var reshape = backend.reshape(first.data(), Shape.of(2));
+                 var slice = backend.slice(first.data(), 0, 2)) {
+                for (var alias : java.util.List.of(first.data(), transfer, reshape, slice)) {
+                    var root = new Parameters(first);
+                    root.register("child", new Parameters(Variable.parameter(alias)));
+                    assertThrows(IllegalArgumentException.class, () -> root.loadStateDict(state));
+                    assertThrows(IllegalArgumentException.class, root::stateDict);
+                    assertArrayEquals(new double[]{1, 2}, first.data().toArray());
+                }
+            }
+            // Equal values in independent storage are valid.
+            var root = new Parameters(first);
+            var second = ag.variable(new double[]{1, 2}, Shape.of(2, 1));
+            root.register("child", new Parameters(second));
+            root.loadStateDict(state);
+            assertArrayEquals(new double[]{7, 8}, first.data().toArray());
+            assertArrayEquals(new double[]{9, 10}, second.data().toArray());
+        }
+    }
+
+    @Test
+    void untrackedArraysCannotHideSharedStorage() {
+        double[] storage = {1};
+        try (var first = new CpuBackend.CpuTensor(Shape.of(1), DType.F32, storage, null);
+             var second = new CpuBackend.CpuTensor(Shape.of(1), DType.F32, storage, null)) {
+            var module = new Parameters(Variable.parameter(first));
+            // A single slot has no other path to overwrite.
+            module.loadStateDict(Map.of("first", new double[]{3}));
+            assertArrayEquals(new double[]{3}, module.stateDict().get("first"));
+            module.register("second", Variable.parameter(second));
+            assertThrows(IllegalArgumentException.class, () -> module.loadStateDict(
+                    Map.of("first", new double[]{7}, "second", new double[]{9})));
+            assertArrayEquals(new double[]{3}, storage);
         }
     }
 

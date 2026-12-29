@@ -69,8 +69,8 @@ public final class Cards {
                 throw new IllegalArgumentException("card does not match experiment provenance");
             }
             this.link = link;
-            if (identity == null) {
-                throw new IllegalArgumentException("model identity is required");
+            if (identity == null || identity.id().isBlank()) {
+                throw new IllegalArgumentException("a nonblank model ID is required");
             }
             this.identity = identity;
             this.intendedUse = orEmpty(intendedUse);

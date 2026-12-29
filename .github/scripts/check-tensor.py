@@ -35,7 +35,9 @@ require("tensor/autograd", "AutogradMutationTest",
         "implicitCheckpointTracksExternalInputsWithoutRetainingItsInternalGraph")
 require("tensor/tensor-vector", "TensorConformanceTest", "unwrapIsDocumentedEscapeHatch")
 require("research/nn", "StateAndShapeTest", "failedRestorePreservesTreeAndGradients",
-        "bothLayoutsValidateBeforeSlicing", "invalidNumbersCannotPoisonState")
+        "bothLayoutsValidateBeforeSlicing", "invalidNumbersCannotPoisonState",
+        "sharedTensorCannotOverwriteDistinctParameters", "nestedAliasesFailBeforeAnyWrite",
+        "untrackedArraysCannotHideSharedStorage")
 require("research/nn", "LinearGradientContractTest", "scheduledLinearAndBothShardLayoutsMatchNumpy")
 require("examples/java21", "TwoLayerMlpDemoTest", "deterministicTrainingAndExactRestore")
 print("CPU, Vector, gradients, checkpoints and MLP verified")
