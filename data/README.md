@@ -32,6 +32,21 @@ proposes the following behavior for the next release.
   Read them as plain decimal text and use `new BigDecimal(text)` for arithmetic.
   Preserve trailing zeroes when comparing frames. Unsupported Parquet logical
   types, raw binary, INT96, nested and repeated fields fail on read.
+- JDBC `BINARY`, `VARBINARY`, `LONGVARBINARY` and `BLOB` produce lowercase
+  hex text, including two digits per byte and an empty string for zero bytes.
+  Decode with `HexFormat.of().parseHex(text)`. JDBC `BIT` produces a string
+  of zeroes and ones. Driver spellings `true` and `false` map to `1` and
+  `0`. A driver must preserve the bit string for leading zeroes to survive.
+  Other bit spellings fail with `SQLException`. `BOOLEAN` stays boolean.
+- Arrow IPC files and streams preserve rows with zero fields. Arrow unsigned
+  integers up to 32 bits become `LONG`. UInt64 always becomes unsigned
+  decimal text, even when every value fits in a signed long.
+- CSV and flat JSONL infer `LONG` when all present tokens fit in a signed
+  long. If a column would otherwise become `DOUBLE` and a magnitude reaches
+  2⁵³, the whole column stays text. This preserves adjacent large integers
+  when a fractional value occurs before or after them. For example, `0.5`
+  and `9007199254740993` remain distinct text tokens. Smaller floating
+  values still use ordinary double precision.
 - Row filters, shuffles, samples and splits of a `FrameDataset` retain the
   typed schema even when the result is empty. Windows contain lists of rows.
 
@@ -64,7 +79,19 @@ connections disable external access and extension autoload and lock settings.
 Use trusted SQL and bind values. Keep untrusted queries in an isolated process.
 See [DuckDB security guidance](https://duckdb.org/docs/stable/operations_manual/securing_duckdb/overview).
 
-`DuckDbFrame.arrow` exposes an Arrow C stream within a callback. Consume
-batches before the callback returns. Converting to a Frame copies values.
+DuckDB inspects the complete CSV or JSONL input for type inference. Keep
+the input file unchanged for the duration of a read. An all-empty JSONL
+object sequence has zero columns. A real field named `json` is preserved.
+For that empty schema or a potentially lossy floating column at or above
+2⁵³ in magnitude, the adapter rereads the file with the Data CSV or JSONL
+reader. Use comma-separated UTF-8 CSV or flat UTF-8 JSONL for this path.
+Both readers are now transitive dependencies of `cortexj-data-duckdb`.
+
+`DuckDbFrame.arrow` normally exports native Arrow C batches. Text files
+with inferred double columns require a range check before the first batch
+and a second scan for native export. The exact-text and empty-schema paths
+materialize a frame and an IPC stream in memory. Parquet uses native
+export directly. Consume batches within the callback. Converting to a
+frame copies values.
 The Arrow path requires native support and may require
 `--add-opens=java.base/java.nio=ALL-UNNAMED` on the classpath.

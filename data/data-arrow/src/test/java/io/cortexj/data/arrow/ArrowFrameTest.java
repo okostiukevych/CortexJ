@@ -64,4 +64,36 @@ class ArrowFrameTest {
             Files.deleteIfExists(file);
         }
     }
+
+    @Test
+    void zeroColumnProjectionSurvivesFileAndStream(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path file = dir.resolve("no-columns.arrow");
+        for (Frame original : List.of(SimpleFrame.emptyRows(0), frame().select(), SimpleFrame.emptyRows(3))) {
+            ArrowFrame.write(original, file);
+            var bytes = new java.io.ByteArrayOutputStream();
+            ArrowFrame.writeStream(original, bytes);
+            for (Frame result : List.of(ArrowFrame.read(file),
+                    ArrowFrame.readStream(new java.io.ByteArrayInputStream(bytes.toByteArray())))) {
+                assertEquals(original.rowCount(), result.rowCount());
+                assertEquals(Fingerprint.ofFrame(original), Fingerprint.ofFrame(result));
+            }
+        }
+    }
+
+    @Test
+    void countsEmptyTuplesAcrossBatches() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var root = org.apache.arrow.vector.VectorSchemaRoot.of();
+             var writer = new org.apache.arrow.vector.ipc.ArrowStreamWriter(root, null, bytes)) {
+            writer.start();
+            for (int rows : new int[]{2, 0, 3}) {
+                root.setRowCount(rows);
+                writer.writeBatch();
+            }
+            writer.end();
+        }
+        Frame result = ArrowFrame.readStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(5, result.rowCount());
+        assertEquals(0, result.schema().size());
+    }
 }

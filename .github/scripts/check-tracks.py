@@ -26,12 +26,17 @@ regressions = {
     "FrameTest": {"mismatchedColumnsFailBeforeBatching", "emptyProjectionKeepsRowsThroughHeadBatchesAndSplit",
                   "schemaBoundariesAreUnambiguousEvenWithoutRows", "frameV2MatchesReferenceEncoding"},
     "DatasetTransformsTest": {"allRowTransformsRetainSchemaIncludingEmptySubsets"},
-    "CsvFrameTest": {"quotedEmptyAndMissingRecordsSurvive", "rejectBrokenQuotesWithRecordNumber"},
-    "JsonLinesFrameTest": {"emptyObjectsKeepTheirPositions"},
-    "JdbcFrameTest": {"decimalAndNumericKeepScalePrecisionAndNulls"},
+    "ArrowFrameTest": {"zeroColumnProjectionSurvivesFileAndStream", "countsEmptyTuplesAcrossBatches"},
+    "CsvFrameTest": {"quotedEmptyAndMissingRecordsSurvive", "rejectBrokenQuotesWithRecordNumber",
+                     "inferencePreservesIntegersBeyondExactDoubleRange"},
+    "JsonLinesFrameTest": {"emptyObjectsKeepTheirPositions", "inferencePreservesIntegersBeyondExactDoubleRange"},
+    "JdbcFrameTest": {"decimalAndNumericKeepScalePrecisionAndNulls", "binaryAndBlobUseContentIncludingEmptyAndNull"},
     "ParquetDeterminismTest": {"decimalUsesDeclaredScaleForEveryPhysicalEncoding",
                                "unsupportedLogicalTypesNeverBecomeRawIntegers"},
-    "DuckDbInteropTest": {"decimalColumnsMatchAcrossNativeAndParquetReaders"},
+    "DuckDbInteropTest": {"decimalColumnsMatchAcrossNativeAndParquetReaders", "unsignedArrowMatchesDuckDbAtEveryWidth",
+                          "blobAndBitPreserveContentsAndLeadingZeros", "emptyObjectsDoNotInventAJsonColumn",
+                          "nativeTextReadersKeepLargeIntegersInMixedColumns",
+                          "ordinaryFloatingPointCsvStillUsesNativeBatches"},
 }
 for suite, methods in regressions.items():
     passed = {case.get("name", "").split("(")[0]

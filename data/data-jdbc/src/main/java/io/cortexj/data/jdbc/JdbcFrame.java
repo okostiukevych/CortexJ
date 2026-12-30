@@ -13,14 +13,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
  * JDBC adapter (ADR-019): reads a query result as a CortexJ frame.
  * Types map from JDBC metadata: BIGINT/INTEGER → LONG, DOUBLE/FLOAT/REAL
  * → DOUBLE, BOOLEAN → BOOLEAN, DECIMAL/NUMERIC → exact plain text.
- * Other types default to STRING. Zero
+ * Binary data maps to lowercase hex, BIT to its bit string. Zero
  * third-party dependencies.
  */
 public final class JdbcFrame {
@@ -45,11 +47,11 @@ public final class JdbcFrame {
         int width = metadata.getColumnCount();
         List<String> names = new ArrayList<String>(width);
         List<ColType> types = new ArrayList<ColType>(width);
-        boolean[] decimal = new boolean[width];
+        int[] jdbcTypes = new int[width];
         for (int c = 1; c <= width; c++) {
             names.add(metadata.getColumnLabel(c));
             int type = metadata.getColumnType(c);
-            decimal[c - 1] = type == java.sql.Types.DECIMAL || type == java.sql.Types.NUMERIC;
+            jdbcTypes[c - 1] = type;
             types.add(columnType(type));
         }
         List<List<Object>> columns = new ArrayList<List<Object>>(width);
@@ -58,12 +60,7 @@ public final class JdbcFrame {
         }
         while (resultSet.next()) {
             for (int c = 1; c <= width; c++) {
-                if (decimal[c - 1]) {
-                    BigDecimal value = resultSet.getBigDecimal(c);
-                    columns.get(c - 1).add(value == null ? null : value.toPlainString());
-                } else {
-                    columns.get(c - 1).add(resultSet.getObject(c));
-                }
+                columns.get(c - 1).add(cell(resultSet, c, jdbcTypes[c - 1]));
             }
         }
         List<Column<?>> frameColumns = new ArrayList<Column<?>>(width);
@@ -73,13 +70,38 @@ public final class JdbcFrame {
         return new SimpleFrame(new Schema(names, types), frameColumns);
     }
 
+    private static Object cell(ResultSet result, int column, int type) throws SQLException {
+        return switch (type) {
+            case Types.DECIMAL, Types.NUMERIC -> {
+                BigDecimal value = result.getBigDecimal(column);
+                yield value == null ? null : value.toPlainString();
+            }
+            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> {
+                byte[] bytes = result.getBytes(column);
+                yield bytes == null ? null : HexFormat.of().formatHex(bytes);
+            }
+            case Types.BIT -> {
+                String bits = result.getString(column);
+                if (bits == null || bits.matches("[01]+")) yield bits;
+                if ("true".equalsIgnoreCase(bits)) yield "1";
+                if ("false".equalsIgnoreCase(bits)) yield "0";
+                throw new SQLException("Cannot decode JDBC BIT column " + column);
+            }
+            case Types.BOOLEAN -> {
+                boolean value = result.getBoolean(column);
+                yield result.wasNull() ? null : value;
+            }
+            default -> result.getObject(column);
+        };
+    }
+
     private static ColType columnType(int jdbcType) {
         return switch (jdbcType) {
-            case java.sql.Types.BIGINT, java.sql.Types.INTEGER,
-                 java.sql.Types.SMALLINT, java.sql.Types.TINYINT -> ColType.LONG;
-            case java.sql.Types.DOUBLE, java.sql.Types.FLOAT,
-                 java.sql.Types.REAL -> ColType.DOUBLE;
-            case java.sql.Types.BOOLEAN, java.sql.Types.BIT -> ColType.BOOLEAN;
+            case Types.BIGINT, Types.INTEGER,
+                 Types.SMALLINT, Types.TINYINT -> ColType.LONG;
+            case Types.DOUBLE, Types.FLOAT,
+                 Types.REAL -> ColType.DOUBLE;
+            case Types.BOOLEAN -> ColType.BOOLEAN;
             default -> ColType.STRING;
         };
     }
@@ -103,7 +125,7 @@ public final class JdbcFrame {
             case BOOLEAN: {
                 List<Boolean> typed = new ArrayList<Boolean>(values.size());
                 for (Object value : values) {
-                    typed.add(value == null ? null : Boolean.valueOf(toBoolean(value)));
+                    typed.add((Boolean) value);
                 }
                 return new SimpleColumn<Boolean>(name, Boolean.class, typed);
             }
@@ -116,23 +138,5 @@ public final class JdbcFrame {
                 return new SimpleColumn<String>(name, String.class, typed);
             }
         }
-    }
-
-    private static boolean toBoolean(Object value) {
-        if (value instanceof Boolean) {
-            return ((Boolean) value).booleanValue();
-        }
-        if (value instanceof Number) {
-            return ((Number) value).longValue() != 0L;
-        }
-        if (value instanceof byte[]) {
-            for (byte b : (byte[]) value) {
-                if (b != 0) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        return Boolean.parseBoolean(String.valueOf(value));
     }
 }

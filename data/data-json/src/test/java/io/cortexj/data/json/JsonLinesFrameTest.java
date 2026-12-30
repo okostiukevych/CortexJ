@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -81,5 +82,27 @@ class JsonLinesFrameTest {
         assertNull(mixed.column("v").get(0));
         assertEquals(1L, mixed.column("v").get(1));
         assertNull(mixed.column("v").get(2));
+    }
+
+    @Test
+    void inferencePreservesIntegersBeyondExactDoubleRange(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path path = dir.resolve("numbers");
+        for (String[] pair : List.of(new String[]{"9223372036854775808", "9223372036854775809"},
+                new String[]{"-9223372036854775809", "-9223372036854775810"},
+                new String[]{"9007199254740993", "0.5"}, new String[]{"-9007199254740993", "0.5"})) {
+            for (int i = 0; i <= 1; i++) {
+                String first = pair[i];
+                String second = pair[1 - i];
+                Frame frame = JsonLinesFrame.read(Files.writeString(path, "{\"v\":" + first + "}\n{\"v\":" + second + "}\n"));
+                assertEquals(ColType.STRING, frame.schema().types().get(0));
+                assertEquals(first, frame.column("v").get(0));
+                assertEquals(second, frame.column("v").get(1));
+            }
+        }
+        String first = "9007199254740993";
+        String second = "9223372036854775807";
+        Frame longs = JsonLinesFrame.read(Files.writeString(path, "{\"v\":" + first + "}\n{\"v\":" + second + "}\n"));
+        assertEquals(ColType.LONG, longs.schema().types().get(0));
+        assertEquals(Long.MAX_VALUE, longs.column("v").get(1));
     }
 }

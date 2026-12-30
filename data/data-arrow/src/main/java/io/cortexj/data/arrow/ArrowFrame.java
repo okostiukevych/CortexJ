@@ -11,6 +11,10 @@ import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.Float8Vector;
+import org.apache.arrow.vector.UInt1Vector;
+import org.apache.arrow.vector.UInt2Vector;
+import org.apache.arrow.vector.UInt4Vector;
+import org.apache.arrow.vector.UInt8Vector;
 import org.apache.arrow.vector.VarCharVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowFileReader;
@@ -91,6 +95,17 @@ public final class ArrowFrame {
         for (int i = 0; i < names.size(); i++) {
             columns.add(new ArrayList<Object>());
         }
+        if (names.isEmpty()) {
+            int rows = 0;
+            while (reader.loadNextBatch()) {
+                int batch = reader.getVectorSchemaRoot().getRowCount();
+                if (batch < 0 || batch > Integer.MAX_VALUE - rows) {
+                    throw new IOException("Arrow row count outside Frame range");
+                }
+                rows += batch;
+            }
+            return SimpleFrame.emptyRows(rows);
+        }
         while (reader.loadNextBatch()) {
             VectorSchemaRoot root = reader.getVectorSchemaRoot();
             for (int c = 0; c < names.size(); c++) {
@@ -155,7 +170,9 @@ public final class ArrowFrame {
 
     private static ColType columnType(Field field) throws IOException {
         ArrowType type = field.getType();
-        if (type instanceof ArrowType.Int) {
+        if (type instanceof ArrowType.Int integer) {
+            // Use one type for the entire column, including empty batches and small values.
+            if (!integer.getIsSigned() && integer.getBitWidth() == 64) return ColType.STRING;
             return ColType.LONG;
         }
         if (type instanceof ArrowType.FloatingPoint) {
@@ -178,6 +195,12 @@ public final class ArrowFrame {
                 for (int r = 0; r < root.getRowCount(); r++) {
                     if (raw.isNull(r)) {
                         values.add(null);
+                    } else if (raw instanceof UInt1Vector v) {
+                        values.add((long) Byte.toUnsignedInt(v.get(r)));
+                    } else if (raw instanceof UInt2Vector v) {
+                        values.add((long) v.get(r));
+                    } else if (raw instanceof UInt4Vector v) {
+                        values.add(Integer.toUnsignedLong(v.get(r)));
                     } else if (raw instanceof BigIntVector v) {
                         values.add(Long.valueOf(v.get(r)));
                     } else if (raw instanceof org.apache.arrow.vector.IntVector v) {
@@ -217,6 +240,12 @@ public final class ArrowFrame {
             }
             case STRING:
             default: {
+                if (raw instanceof UInt8Vector unsigned) {
+                    for (int r = 0; r < root.getRowCount(); r++) {
+                        values.add(unsigned.isNull(r) ? null : Long.toUnsignedString(unsigned.get(r)));
+                    }
+                    break;
+                }
                 VarCharVector vector = (VarCharVector) raw;
                 for (int r = 0; r < root.getRowCount(); r++) {
                     values.add(vector.isNull(r) ? null
