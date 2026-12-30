@@ -10,12 +10,14 @@ import org.apache.parquet.example.data.Group;
 import org.apache.parquet.example.data.simple.SimpleGroupFactory;
 import org.apache.parquet.hadoop.example.ExampleParquetWriter;
 import org.apache.parquet.io.OutputFile;
+import org.apache.parquet.io.api.Binary;
 import org.apache.parquet.io.PositionOutputStream;
 import org.apache.parquet.schema.MessageType;
 import org.apache.parquet.schema.MessageTypeParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -23,6 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ParquetDeterminismTest {
 
@@ -171,5 +174,36 @@ class ParquetDeterminismTest {
         } finally {
             Files.deleteIfExists(file);
         }
+    }
+
+    @Test
+    void decimalUsesDeclaredScaleForEveryPhysicalEncoding(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws Exception {
+        var schema = MessageTypeParser.parseMessageType("message decimals { "
+                + "optional int32 a (DECIMAL(9,2)); optional int64 b (DECIMAL(18,0)); "
+                + "optional binary c (DECIMAL(30,3)); optional fixed_len_byte_array(4) d (DECIMAL(9,2)); }");
+        Path path = dir.resolve("decimal.parquet");
+        var rows = new SimpleGroupFactory(schema);
+        try (var writer = ExampleParquetWriter.builder(new NioOutputFile(path)).withType(schema).build()) {
+            writer.write(rows.newGroup().append("a", 1234).append("b", 9007199254740993L)
+                    .append("c", Binary.fromConstantByteArray(new BigInteger("-123456789012345678901230").toByteArray()))
+                    .append("d", Binary.fromConstantByteArray(new byte[]{-1, -1, -1, -1})));
+            writer.write(rows.newGroup());
+        }
+        Frame frame = ParquetFrame.read(path);
+        assertEquals(List.of(ColType.STRING, ColType.STRING, ColType.STRING, ColType.STRING), frame.schema().types());
+        assertEquals(List.of("12.34", "9007199254740993", "-123456789012345678901.230", "-0.01"), frame.rows().get(0));
+        assertEquals(Arrays.asList(null, null, null, null), frame.rows().get(1));
+    }
+
+    @Test
+    void unsupportedLogicalTypesNeverBecomeRawIntegers(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws Exception {
+        var schema = MessageTypeParser.parseMessageType("message calendar { required int32 day (DATE); }");
+        Path path = dir.resolve("date.parquet");
+        try (var writer = ExampleParquetWriter.builder(new NioOutputFile(path)).withType(schema).build()) {
+            writer.write(new SimpleGroupFactory(schema).newGroup().append("day", 1234));
+        }
+        assertThrows(java.io.IOException.class, () -> ParquetFrame.read(path));
     }
 }

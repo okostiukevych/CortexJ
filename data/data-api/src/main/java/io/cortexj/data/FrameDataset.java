@@ -50,7 +50,7 @@ public final class FrameDataset implements Dataset<List<String>> {
         List<Dataset<List<String>>> pages = new ArrayList<Dataset<List<String>>>();
         for (int from = 0; from < rows.size(); from += batchSize) {
             int to = Math.min(from + batchSize, rows.size());
-            pages.add(new FrameDataset(new SimpleFrame(frame.schema(), columnsFor(rows, from, to))));
+            pages.add(withRows(rows.subList(from, to)));
         }
         return pages;
     }
@@ -64,54 +64,54 @@ public final class FrameDataset implements Dataset<List<String>> {
         Collections.shuffle(rows, new Random(seed));
         int cut = (int) Math.round(rows.size() * trainFraction);
         return new Split<Dataset<List<String>>, Dataset<List<String>>>(
-                new FrameDataset(frameFor(rows.subList(0, cut))),
-                new FrameDataset(frameFor(rows.subList(cut, rows.size()))));
+                withRows(rows.subList(0, cut)),
+                withRows(rows.subList(cut, rows.size())));
     }
 
-    private SimpleFrame frameFor(List<List<String>> rows) {
-        return new SimpleFrame(frame.schema(), columnsFor(rows, 0, rows.size()));
-    }
-
-    private List<Column<?>> columnsFor(List<List<String>> rows, int from, int to) {
+    FrameDataset withRows(List<List<String>> rows) {
+        if (frame.schema().size() == 0) return new FrameDataset(SimpleFrame.emptyRows(rows.size()));
         List<Column<?>> columns = new ArrayList<Column<?>>(frame.schema().size());
         for (int c = 0; c < frame.schema().size(); c++) {
-            columns.add(columnFor(c, rows, from, to));
+            columns.add(columnFor(c, rows));
         }
-        return columns;
+        return new FrameDataset(new SimpleFrame(frame.schema(), columns));
     }
 
-    private Column<?> columnFor(int index, List<List<String>> rows, int from, int to) {
+    private Column<?> columnFor(int index, List<List<String>> rows) {
         String name = frame.schema().names().get(index);
         switch (frame.schema().types().get(index)) {
             case LONG: {
-                List<Long> values = new ArrayList<Long>(to - from);
-                for (int r = from; r < to; r++) {
-                    String cell = rows.get(r).get(index);
+                List<Long> values = new ArrayList<Long>(rows.size());
+                for (List<String> row : rows) {
+                    String cell = row.get(index);
                     values.add(cell == null ? null : Long.valueOf(cell));
                 }
                 return new SimpleColumn<Long>(name, Long.class, values);
             }
             case DOUBLE: {
-                List<Double> values = new ArrayList<Double>(to - from);
-                for (int r = from; r < to; r++) {
-                    String cell = rows.get(r).get(index);
+                List<Double> values = new ArrayList<Double>(rows.size());
+                for (List<String> row : rows) {
+                    String cell = row.get(index);
                     values.add(cell == null ? null : Double.valueOf(cell));
                 }
                 return new SimpleColumn<Double>(name, Double.class, values);
             }
             case BOOLEAN: {
-                List<Boolean> values = new ArrayList<Boolean>(to - from);
-                for (int r = from; r < to; r++) {
-                    String cell = rows.get(r).get(index);
+                List<Boolean> values = new ArrayList<Boolean>(rows.size());
+                for (List<String> row : rows) {
+                    String cell = row.get(index);
+                    if (cell != null && !"true".equalsIgnoreCase(cell) && !"false".equalsIgnoreCase(cell)) {
+                        throw new IllegalArgumentException("Invalid boolean in column " + name);
+                    }
                     values.add(cell == null ? null : Boolean.valueOf(cell));
                 }
                 return new SimpleColumn<Boolean>(name, Boolean.class, values);
             }
             case STRING:
             default: {
-                List<String> values = new ArrayList<String>(to - from);
-                for (int r = from; r < to; r++) {
-                    values.add(rows.get(r).get(index));
+                List<String> values = new ArrayList<String>(rows.size());
+                for (List<String> row : rows) {
+                    values.add(row.get(index));
                 }
                 return new SimpleColumn<String>(name, String.class, values);
             }

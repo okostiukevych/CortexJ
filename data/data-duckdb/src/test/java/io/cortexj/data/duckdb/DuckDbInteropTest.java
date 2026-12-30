@@ -75,4 +75,19 @@ class DuckDbInteropTest {
                 assertEquals(Fingerprint.ofFrame(ParquetFrame.read(parquet)),
                         Fingerprint.ofFrame(ArrowFrame.readBatches(reader))));
     }
+
+    @Test
+    void decimalColumnsMatchAcrossNativeAndParquetReaders(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("amounts.parquet");
+        try (var db = java.sql.DriverManager.getConnection("jdbc:duckdb:"); var stmt = db.createStatement()) {
+            stmt.execute("COPY (SELECT 12.34::DECIMAL(9,2) AS amount, "
+                    + "9007199254740993::DECIMAL(20,0) AS id) TO '"
+                    + path.toString().replace("'", "''") + "' (FORMAT PARQUET)");
+        }
+        Frame nativeFrame = DuckDbFrame.readParquet(path);
+        Frame parquet = ParquetFrame.read(path);
+        assertEquals(List.of(List.of("12.34", "9007199254740993")), nativeFrame.rows());
+        assertEquals(nativeFrame.rows(), parquet.rows());
+        assertEquals(Fingerprint.ofFrame(nativeFrame), Fingerprint.ofFrame(parquet));
+    }
 }

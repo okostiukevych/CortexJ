@@ -55,3 +55,4 @@ decision.
 | [ADR-035](ADR-035-tensor-autograd-promotion.md) | Tensor and Autograd promotion contract |
 | [ADR-036](ADR-036-train-peft-promotion.md) | Train and PEFT 1.0.4 (accepted, CPU F32) |
 | [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract |
+| [ADR-040](ADR-040-data-promotion.md) | Data promotion contract (proposed) |

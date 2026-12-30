@@ -63,6 +63,7 @@ public final class JsonLinesFrame {
         for (Map<String, String> record : records) {
             nameSet.addAll(record.keySet());
         }
+        if (nameSet.isEmpty()) return SimpleFrame.emptyRows(records.size());
         List<String> names = new ArrayList<>(nameSet);
         List<ColType> types = new ArrayList<>();
         for (String name : names) {

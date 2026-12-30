@@ -7,6 +7,7 @@ import io.cortexj.data.Schema;
 import io.cortexj.data.SimpleColumn;
 import io.cortexj.data.SimpleFrame;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -18,7 +19,8 @@ import java.util.List;
 /**
  * JDBC adapter (ADR-019): reads a query result as a CortexJ frame.
  * Types map from JDBC metadata: BIGINT/INTEGER → LONG, DOUBLE/FLOAT/REAL
- * → DOUBLE, BOOLEAN → BOOLEAN, everything else → STRING. Zero
+ * → DOUBLE, BOOLEAN → BOOLEAN, DECIMAL/NUMERIC → exact plain text.
+ * Other types default to STRING. Zero
  * third-party dependencies.
  */
 public final class JdbcFrame {
@@ -43,9 +45,12 @@ public final class JdbcFrame {
         int width = metadata.getColumnCount();
         List<String> names = new ArrayList<String>(width);
         List<ColType> types = new ArrayList<ColType>(width);
+        boolean[] decimal = new boolean[width];
         for (int c = 1; c <= width; c++) {
             names.add(metadata.getColumnLabel(c));
-            types.add(columnType(metadata.getColumnType(c)));
+            int type = metadata.getColumnType(c);
+            decimal[c - 1] = type == java.sql.Types.DECIMAL || type == java.sql.Types.NUMERIC;
+            types.add(columnType(type));
         }
         List<List<Object>> columns = new ArrayList<List<Object>>(width);
         for (int c = 0; c < width; c++) {
@@ -53,7 +58,12 @@ public final class JdbcFrame {
         }
         while (resultSet.next()) {
             for (int c = 1; c <= width; c++) {
-                columns.get(c - 1).add(resultSet.getObject(c));
+                if (decimal[c - 1]) {
+                    BigDecimal value = resultSet.getBigDecimal(c);
+                    columns.get(c - 1).add(value == null ? null : value.toPlainString());
+                } else {
+                    columns.get(c - 1).add(resultSet.getObject(c));
+                }
             }
         }
         List<Column<?>> frameColumns = new ArrayList<Column<?>>(width);
@@ -68,8 +78,7 @@ public final class JdbcFrame {
             case java.sql.Types.BIGINT, java.sql.Types.INTEGER,
                  java.sql.Types.SMALLINT, java.sql.Types.TINYINT -> ColType.LONG;
             case java.sql.Types.DOUBLE, java.sql.Types.FLOAT,
-                 java.sql.Types.REAL, java.sql.Types.DECIMAL,
-                 java.sql.Types.NUMERIC -> ColType.DOUBLE;
+                 java.sql.Types.REAL -> ColType.DOUBLE;
             case java.sql.Types.BOOLEAN, java.sql.Types.BIT -> ColType.BOOLEAN;
             default -> ColType.STRING;
         };

@@ -27,9 +27,13 @@ public final class CsvFrame {
         }
         List<String> header = records.get(0);
         List<List<String>> body = records.subList(1, records.size());
-        for (List<String> row : body) {
+        if (header.contains(null) || new java.util.HashSet<>(header).size() != header.size()) {
+            throw new IOException("Missing or duplicate column name in CSV record 1: " + path);
+        }
+        for (int index = 0; index < body.size(); index++) {
+            List<String> row = body.get(index);
             if (row.size() != header.size()) {
-                throw new IOException("CSV row has " + row.size() + " cells, header has "
+                throw new IOException("CSV record " + (index + 2) + " has " + row.size() + " cells, header has "
                         + header.size() + ": " + path);
             }
         }
@@ -47,7 +51,7 @@ public final class CsvFrame {
                 List<Long> values = new ArrayList<Long>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null || cell.isEmpty() ? null : Long.valueOf(cell));
+                    values.add(cell == null ? null : Long.valueOf(cell));
                 }
                 return new SimpleColumn<Long>(name, Long.class, values);
             }
@@ -55,7 +59,7 @@ public final class CsvFrame {
                 List<Double> values = new ArrayList<Double>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null || cell.isEmpty() ? null : Double.valueOf(cell));
+                    values.add(cell == null ? null : Double.valueOf(cell));
                 }
                 return new SimpleColumn<Double>(name, Double.class, values);
             }
@@ -63,7 +67,7 @@ public final class CsvFrame {
                 List<Boolean> values = new ArrayList<Boolean>(body.size());
                 for (List<String> row : body) {
                     String cell = row.get(index);
-                    values.add(cell == null || cell.isEmpty() ? null : Boolean.valueOf(cell));
+                    values.add(cell == null ? null : Boolean.valueOf(cell));
                 }
                 return new SimpleColumn<Boolean>(name, Boolean.class, values);
             }
@@ -87,8 +91,11 @@ public final class CsvFrame {
             boolean seen = false;
             for (List<String> row : body) {
                 String cell = row.get(c);
-                if (cell == null || cell.isEmpty()) {
-                    continue;
+                if (cell == null) continue;
+                if (cell.isEmpty()) {
+                    // A quoted empty field is text even alongside numbers or booleans.
+                    bool = integer = decimal = false;
+                    break;
                 }
                 seen = true;
                 if (!("true".equalsIgnoreCase(cell) || "false".equalsIgnoreCase(cell))) {
@@ -129,66 +136,46 @@ public final class CsvFrame {
         return types;
     }
 
-    static List<List<String>> parse(String content) {
-        List<List<String>> records = new ArrayList<List<String>>();
-        List<String> row = new ArrayList<String>();
+    private enum State { START, TEXT, QUOTED, AFTER_QUOTE }
+
+    static List<List<String>> parse(String content) throws IOException {
+        List<List<String>> records = new ArrayList<>();
+        List<String> row = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
-        boolean quoted = false;
-        boolean empty = true;
+        State state = State.START;
         for (int i = 0; i < content.length(); i++) {
             char ch = content.charAt(i);
-            if (quoted) {
-                if (ch == '"') {
-                    if (i + 1 < content.length() && content.charAt(i + 1) == '"') {
-                        cell.append('"');
-                        i++;
-                    } else {
-                        quoted = false;
-                    }
-                } else {
-                    cell.append(ch);
+            if (state == State.QUOTED) {
+                if (ch == '"') state = State.AFTER_QUOTE;
+                else cell.append(ch);
+            } else if (ch == ',' || ch == '\r' || ch == '\n') {
+                row.add(state == State.START ? null : cell.toString());
+                cell.setLength(0);
+                state = State.START;
+                if (ch != ',') {
+                    if (ch == '\r' && i + 1 < content.length() && content.charAt(i + 1) == '\n') i++;
+                    records.add(row);
+                    row = new ArrayList<>();
                 }
             } else if (ch == '"') {
-                quoted = true;
-                empty = false;
-            } else if (ch == ',') {
-                row.add(cellOrNull(cell, empty));
-                cell.setLength(0);
-                empty = true;
-            } else if (ch == '\n' || ch == '\r') {
-                if (ch == '\r' && i + 1 < content.length() && content.charAt(i + 1) == '\n') {
-                    i++;
-                }
-                row.add(cellOrNull(cell, empty));
-                cell.setLength(0);
-                empty = true;
-                if (!isBlankRow(row)) {
-                    records.add(row);
-                }
-                row = new ArrayList<String>();
+                if (state == State.TEXT) throw invalidQuote(records.size() + 1);
+                if (state == State.AFTER_QUOTE) cell.append('"');
+                state = State.QUOTED;
             } else {
+                if (state == State.AFTER_QUOTE) throw invalidQuote(records.size() + 1);
                 cell.append(ch);
-                empty = false;
+                state = State.TEXT;
             }
         }
-        row.add(cellOrNull(cell, empty));
-        if (!isBlankRow(row)) {
+        if (state == State.QUOTED) throw invalidQuote(records.size() + 1);
+        if (state != State.START || !row.isEmpty()) {
+            row.add(state == State.START ? null : cell.toString());
             records.add(row);
         }
         return records;
     }
 
-    private static String cellOrNull(StringBuilder cell, boolean empty) {
-        // quoted-empty ("") is an empty string, bare-empty is missing
-        return empty && cell.length() == 0 ? null : cell.toString();
-    }
-
-    private static boolean isBlankRow(List<String> row) {
-        for (String cell : row) {
-            if (cell != null && !cell.isEmpty()) {
-                return false;
-            }
-        }
-        return true;
+    private static IOException invalidQuote(int record) {
+        return new IOException("Invalid quoting in CSV record " + record);
     }
 }

@@ -16,7 +16,13 @@ public final class SimpleColumn<T> implements Column<T> {
         }
         this.name = name;
         this.type = type;
-        this.values = Collections.unmodifiableList(new ArrayList<T>(values));
+        List<T> copy = new ArrayList<>(values);
+        for (Object value : copy) {
+            if (value != null && !type.isInstance(value)) {
+                throw new IllegalArgumentException("Unexpected value type for column " + name);
+            }
+        }
+        this.values = Collections.unmodifiableList(copy);
     }
 
     @Override

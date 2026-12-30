@@ -5,38 +5,39 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
-/**
- * Dataset identity: SHA-256 over schema plus canonical cells
- * (null renders as {@code <null>}, cells joined by {@code \0}).
- * Same data in any adapter yields the same fingerprint.
- */
+/** Ordered frame identity. The v2 format is specified in ADR-040. */
 public final class Fingerprint {
 
     private Fingerprint() {
     }
 
+    /** Returns 64 lowercase hex digits. Recompute old frame identities from the source data. */
     public static String ofFrame(Frame frame) {
-        StringBuilder canonical = new StringBuilder();
-        List<String> names = frame.schema().names();
-        List<ColType> types = frame.schema().types();
-        for (int i = 0; i < names.size(); i++) {
-            canonical.append(names.get(i)).append(':').append(types.get(i)).append('\n');
+        Schema schema = frame.schema();
+        StringBuilder canonical = new StringBuilder("CortexJ.Frame/v2\n");
+        canonical.append(schema.size()).append(':');
+        for (int i = 0; i < schema.size(); i++) {
+            appendText(canonical, schema.names().get(i));
+            appendText(canonical, schema.types().get(i).name());
         }
-        for (List<String> row : frame.rows()) {
-            for (int i = 0; i < row.size(); i++) {
-                if (i > 0) {
-                    canonical.append('\0');
-                }
-                String cell = row.get(i);
-                if (cell == null) {
-                    canonical.append("0:");
-                } else {
-                    canonical.append("1:").append(cell.length()).append(':').append(cell);
-                }
+        List<List<String>> rows = frame.rows();
+        if (rows.size() != frame.rowCount()) throw new IllegalArgumentException("Frame row count mismatch");
+        canonical.append(rows.size()).append(':');
+        for (List<String> row : rows) {
+            if (row.size() != schema.size()) throw new IllegalArgumentException("Frame row width mismatch");
+            for (String cell : row) {
+                if (cell == null) canonical.append("-1:");
+                else appendText(canonical, cell);
             }
-            canonical.append('\n');
+        }
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(canonical)) {
+            throw new IllegalArgumentException("Frame contains malformed Unicode");
         }
         return sha256Hex(canonical.toString());
+    }
+
+    private static void appendText(StringBuilder out, String value) {
+        out.append(value.length()).append(':').append(value);
     }
 
     public static String sha256Hex(String text) {

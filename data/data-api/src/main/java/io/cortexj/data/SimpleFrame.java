@@ -8,6 +8,19 @@ public final class SimpleFrame implements Frame {
 
     private final Schema schema;
     private final List<Column<?>> columns;
+    private final int rowCount;
+
+    /** A projection with no columns still has one empty tuple per input row. */
+    public static SimpleFrame emptyRows(int count) {
+        if (count < 0) throw new IllegalArgumentException("negative row count");
+        return new SimpleFrame(count);
+    }
+
+    private SimpleFrame(int count) {
+        this.schema = new Schema(List.of(), List.of());
+        this.columns = List.of();
+        this.rowCount = count;
+    }
 
     public SimpleFrame(Schema schema, List<Column<?>> columns) {
         if (schema == null || columns == null) {
@@ -19,15 +32,26 @@ public final class SimpleFrame implements Frame {
         int rows = -1;
         for (int i = 0; i < columns.size(); i++) {
             Column<?> column = columns.get(i);
-            if (!column.name().equals(schema.names().get(i))) {
+            if (column == null || !schema.names().get(i).equals(column.name())) {
                 throw new IllegalArgumentException("column order must follow the schema");
             }
+            Class<?> expected = switch (schema.types().get(i)) {
+                case BOOLEAN -> Boolean.class;
+                case LONG -> Long.class;
+                case DOUBLE -> Double.class;
+                case STRING -> String.class;
+            };
+            if (column.type() != expected) {
+                throw new IllegalArgumentException("Column " + column.name() + " requires " + expected.getSimpleName());
+            }
+            if (column.size() < 0) throw new IllegalArgumentException("negative column size");
             if (rows < 0) {
                 rows = column.size();
             } else if (rows != column.size()) {
                 throw new IllegalArgumentException("ragged columns are not frames");
             }
         }
+        this.rowCount = Math.max(0, rows);
         this.schema = schema;
         this.columns = Collections.unmodifiableList(new ArrayList<Column<?>>(columns));
     }
@@ -39,7 +63,7 @@ public final class SimpleFrame implements Frame {
 
     @Override
     public int rowCount() {
-        return columns.isEmpty() ? 0 : columns.get(0).size();
+        return rowCount;
     }
 
     @Override
@@ -54,6 +78,7 @@ public final class SimpleFrame implements Frame {
 
     @Override
     public Frame select(String... names) {
+        if (names.length == 0) return emptyRows(rowCount);
         List<String> selected = new ArrayList<String>();
         List<ColType> types = new ArrayList<ColType>();
         List<Column<?>> kept = new ArrayList<Column<?>>();
@@ -81,6 +106,7 @@ public final class SimpleFrame implements Frame {
     }
 
     private Frame slice(int from, int to) {
+        if (columns.isEmpty()) return emptyRows(to - from);
         List<Column<?>> sliced = new ArrayList<Column<?>>(columns.size());
         for (Column<?> column : columns) {
             sliced.add(sliceColumn(column, from, to));
