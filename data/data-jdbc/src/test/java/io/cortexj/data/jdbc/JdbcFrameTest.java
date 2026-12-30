@@ -69,4 +69,19 @@ class JdbcFrameTest {
             assertEquals("-12.340", frame.column("amount").get(0));
         }
     }
+
+    @Test
+    void binaryAndBlobUseContentIncludingEmptyAndNull() throws Exception {
+        try (Connection db = DriverManager.getConnection("jdbc:h2:mem:bytes")) {
+            for (String type : java.util.List.of("VARBINARY", "BLOB")) {
+                Frame frame = JdbcFrame.read(db, "SELECT CAST(v AS " + type + ") AS \"payload\" FROM "
+                        + "(VALUES (1, X'00FF'), (2, X'00FE'), (3, X''), (4, NULL)) t(i,v) ORDER BY i");
+                assertEquals(java.util.List.of(ColType.STRING), frame.schema().types());
+                assertEquals("00ff", frame.column("payload").get(0));
+                assertEquals("00fe", frame.column("payload").get(1));
+                assertEquals("", frame.column("payload").get(2));
+                assertNull(frame.column("payload").get(3));
+            }
+        }
+    }
 }

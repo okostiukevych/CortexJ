@@ -112,7 +112,9 @@ public final class CsvFrame {
                         decimal = false;
                     } else {
                         try {
-                            if (!Double.isFinite(Double.parseDouble(cell))) {
+                            // A wider column must not round an integer when a fraction appears later.
+                            double parsed = Double.parseDouble(cell);
+                            if (!Double.isFinite(parsed) || Math.abs(parsed) >= 0x1.0p53) {
                                 decimal = false;
                             }
                         } catch (NumberFormatException notDouble) {
