@@ -106,7 +106,7 @@
     <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
     <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
     <central-publishing-plugin.version>0.12.0</central-publishing-plugin.version>
-    <netty.bom.version>4.1.139.Final</netty.bom.version>
+    <netty.bom.version>4.2.22.Final</netty.bom.version>
     <jetty.bom.version>9.4.58.v20250814</jetty.bom.version>
     <!-- jline 3.x patch line: 3.30.14 is the first release that fixes
          CVE-2026-56740 / CVE-2026-56741 (7.5). One property for the whole
