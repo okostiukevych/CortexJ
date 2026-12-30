@@ -19,6 +19,10 @@ public class TablesawDataSourceContractTest implements DataSourceContract.Adapte
                 adapter -> DataSourceContract.verify(adapter, Files.createTempDirectory(root, "fixture")));
     }
 
+    // Tablesaw's CSV reader treats empty text as its missing-value sentinel.
+    @Override
+    public boolean emptyTextIsMissing() { return true; }
+
     @Override
     public void write(Path path, List<List<String>> rows) throws IOException {
         StringBuilder csv = new StringBuilder("id,text\n");

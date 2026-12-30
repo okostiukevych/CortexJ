@@ -68,4 +68,18 @@ class JsonLinesFrameTest {
             Files.deleteIfExists(file);
         }
     }
+
+    @Test
+    void emptyObjectsKeepTheirPositions(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path json = dir.resolve("empty.jsonl");
+        Frame empty = JsonLinesFrame.read(Files.writeString(json, "{}\n\n{}\n"));
+        assertEquals(2, empty.rowCount());
+        assertEquals(2, JsonLinesFrame.readText(json).rows().size());
+        assertEquals(0, empty.schema().size());
+        Frame mixed = JsonLinesFrame.read(Files.writeString(json, "{}\n{\"v\":1}\n{}"));
+        assertEquals(3, mixed.rowCount());
+        assertNull(mixed.column("v").get(0));
+        assertEquals(1L, mixed.column("v").get(1));
+        assertNull(mixed.column("v").get(2));
+    }
 }

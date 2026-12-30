@@ -104,4 +104,31 @@ class DatasetTransformsTest {
         assertNotEquals(DatasetTransforms.snapshot(List.of(List.of("a, b"))).fingerprint(),
                 DatasetTransforms.snapshot(List.of(List.of("a", "b"))).fingerprint());
     }
+
+    @Test
+    void allRowTransformsRetainSchemaIncludingEmptySubsets() {
+        var numbers = new FrameDataset(sampleFrame().select("id"));
+        var strings = new FrameDataset(new SimpleFrame(new Schema(List.of("id"), List.of(ColType.STRING)),
+                List.of(new SimpleColumn<>("id", String.class, List.of("1", "2", "3", "4", "5", "6")))));
+        assertEquals(numbers.frame().rows(), strings.frame().rows());
+        assertEquals(numbers.fingerprint(), DatasetTransforms.filter(numbers, row -> true).fingerprint());
+        assertEquals(numbers.split(0.5, 7).train().fingerprint(),
+                DatasetTransforms.shuffle(numbers, 7).batches(3).get(0).fingerprint());
+        assertEquals(new FrameDataset(numbers.frame().head(0)).fingerprint(),
+                DatasetTransforms.sample(numbers, 0, 7).fingerprint());
+        var left = membership(numbers);
+        var right = membership(strings);
+        for (int i = 0; i < left.size(); i++) assertNotEquals(left.get(i), right.get(i), "partition " + i);
+    }
+
+    private static List<String> membership(FrameDataset source) {
+        var filtered = DatasetTransforms.filter(source, row -> true);
+        var three = DatasetTransforms.trainValTestSplit(filtered, 0.5, 0.5, 11);
+        var byGroup = DatasetTransforms.stratifiedSplit(source, row -> row.get(0), 0.5, 11);
+        return List.of(filtered.fingerprint(), DatasetTransforms.shuffle(filtered, 11).fingerprint(),
+                DatasetTransforms.sample(filtered, 0, 11).fingerprint(), filtered.batches(2).get(0).fingerprint(),
+                filtered.split(0, 11).train().fingerprint(), three.train().fingerprint(),
+                three.validation().fingerprint(), three.test().fingerprint(),
+                byGroup.train().fingerprint(), byGroup.test().fingerprint());
+    }
 }

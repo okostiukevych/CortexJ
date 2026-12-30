@@ -15,6 +15,32 @@ numeric zero are data. Choose a lossless format when empty text and missing
 values must be distinct. The TCK exercises CSV, JSONL, JDBC, Parquet, Arrow,
 Tablesaw, Tribuo and DuckDB.
 
+## Upgrading from Data 1.0.4-RC1
+
+Data remains incubating. [ADR-040](../docs/adr/ADR-040-data-promotion.md)
+proposes the following behavior for the next release.
+
+- A blank record in single-column CSV contributes one missing cell.
+  A quoted empty string requires a text column during inference. A final
+  line terminator alone adds no row. Invalid quoting fails with the logical
+  record number. Every JSONL object counts, including `{}`.
+- `SimpleFrame.emptyRows(n)` represents `n` rows with no columns.
+  Selecting zero columns preserves the row count. Use `String`, `Long`,
+  `Double` and `Boolean` for their corresponding schema types. Construction
+  rejects inconsistent column declarations and mistyped `SimpleColumn` values.
+- JDBC `DECIMAL` and `NUMERIC` and Parquet `DECIMAL` now produce `STRING`.
+  Read them as plain decimal text and use `new BigDecimal(text)` for arithmetic.
+  Preserve trailing zeroes when comparing frames. Unsupported Parquet logical
+  types, raw binary, INT96, nested and repeated fields fail on read.
+- Row filters, shuffles, samples and splits of a `FrameDataset` retain the
+  typed schema even when the result is empty. Windows contain lists of rows.
+
+**Recompute frame fingerprints before comparing old and new runs.**
+The v2 encoding changes every frame digest. Both versions have 64 hex digits.
+Record the algorithm alongside each digest, keep historical records intact
+and rebuild comparisons from the original ordered data and schema. An old
+digest alone cannot be converted. Generic `Fingerprint.sha256Hex` is unchanged.
+
 ## Reproducibility and memory
 
 `DatasetTransforms` returns snapshots. The same ordered input and seed

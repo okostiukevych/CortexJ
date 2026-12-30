@@ -21,7 +21,7 @@ public final class DatasetTransforms {
     public static <T> Dataset<T> shuffle(Dataset<T> source, long seed) {
         List<T> items = materialize(source);
         Collections.shuffle(items, new Random(seed));
-        return new ListDataset<T>(items);
+        return derived(source, items);
     }
 
     public static <T> Dataset<T> sample(Dataset<T> source, int count, long seed) {
@@ -31,7 +31,7 @@ public final class DatasetTransforms {
         List<T> items = materialize(source);
         Collections.shuffle(items, new Random(seed));
         int take = Math.min(count, items.size());
-        return new ListDataset<T>(new ArrayList<T>(items.subList(0, take)));
+        return derived(source, new ArrayList<T>(items.subList(0, take)));
     }
 
     public static <T> List<List<T>> window(Dataset<T> source, int windowSize, int step) {
@@ -60,15 +60,15 @@ public final class DatasetTransforms {
         int trainEnd = (int) Math.round(n * trainFraction);
         int valEnd = Math.min(n, trainEnd + (int) Math.round(n * valFraction));
         return new ThreeWaySplit<Dataset<T>>(
-                new ListDataset<T>(new ArrayList<T>(items.subList(0, trainEnd))),
-                new ListDataset<T>(new ArrayList<T>(items.subList(trainEnd, valEnd))),
-                new ListDataset<T>(new ArrayList<T>(items.subList(valEnd, n))));
+                derived(source, new ArrayList<T>(items.subList(0, trainEnd))),
+                derived(source, new ArrayList<T>(items.subList(trainEnd, valEnd))),
+                derived(source, new ArrayList<T>(items.subList(valEnd, n))));
     }
 
     public static <T> Dataset<T> filter(Dataset<T> source, java.util.function.Predicate<? super T> predicate) {
         List<T> out = new ArrayList<>();
         for (T item : source) if (predicate.test(item)) out.add(item);
-        return new ListDataset<>(out);
+        return derived(source, out);
     }
 
     public static <T, K> Split<Dataset<T>, Dataset<T>> stratifiedSplit(
@@ -87,7 +87,17 @@ public final class DatasetTransforms {
             train.addAll(group.subList(0, cut));
             test.addAll(group.subList(cut, group.size()));
         }
-        return new Split<>(new ListDataset<>(train), new ListDataset<>(test));
+        return new Split<>(derived(source, train), derived(source, test));
+    }
+
+    // All transformations here only select or reorder source elements. FrameDataset
+    // fixes T to List<String>, so the selected rows have its original schema.
+    @SuppressWarnings("unchecked")
+    private static <T> Dataset<T> derived(Dataset<T> source, List<T> items) {
+        if (source instanceof FrameDataset frames) {
+            return (Dataset<T>) frames.withRows((List<List<String>>) (List<?>) items);
+        }
+        return new ListDataset<>(items);
     }
 
     static <T> Dataset<T> snapshot(List<T> items) {

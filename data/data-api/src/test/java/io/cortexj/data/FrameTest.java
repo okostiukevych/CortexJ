@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -74,5 +75,48 @@ class FrameTest {
         assertEquals(2, pages.size());
         assertEquals(2L, pages.get(0).count());
         assertEquals(1L, pages.get(1).count());
+    }
+
+    @Test
+    void mismatchedColumnsFailBeforeBatching() {
+        Schema flags = new Schema(List.of("flag"), List.of(ColType.BOOLEAN));
+        assertThrows(IllegalArgumentException.class, () -> new SimpleFrame(flags,
+                List.of(new SimpleColumn<>("flag", String.class, List.of("blue")))));
+        assertThrows(IllegalArgumentException.class, () -> new SimpleFrame(flags,
+                List.of(new SimpleColumn<>("flag", String.class, List.of()))));
+    }
+
+    @Test
+    void emptyProjectionKeepsRowsThroughHeadBatchesAndSplit() {
+        Frame projected = frame().select();
+        assertEquals(List.of(List.of(), List.of(), List.of()), projected.rows());
+        assertEquals(2, projected.head(2).rowCount());
+        var dataset = new FrameDataset(projected);
+        assertEquals(2, dataset.batches(2).get(0).count());
+        var split = dataset.split(0.5, 7);
+        assertEquals(3, split.train().count() + split.test().count());
+        assertNotEquals(dataset.fingerprint(), new FrameDataset(projected.head(0)).fingerprint());
+    }
+
+    @Test
+    void schemaBoundariesAreUnambiguousEvenWithoutRows() {
+        Frame two = new SimpleFrame(new Schema(List.of("a", "b"), List.of(ColType.LONG, ColType.STRING)),
+                List.of(new SimpleColumn<>("a", Long.class, List.of()), new SimpleColumn<>("b", String.class, List.of())));
+        String name = "a:LONG\nb";
+        Frame one = new SimpleFrame(new Schema(List.of(name), List.of(ColType.STRING)),
+                List.of(new SimpleColumn<>(name, String.class, List.of())));
+        assertNotEquals(Fingerprint.ofFrame(two), Fingerprint.ofFrame(one));
+    }
+
+    @Test
+    void frameV2MatchesReferenceEncoding() {
+        String key = "k:\n";
+        Schema schema = new Schema(List.of(key), List.of(ColType.STRING));
+        Frame tricky = new SimpleFrame(schema, List.of(
+                new SimpleColumn<>(key, String.class, Arrays.asList(null, "", "λ\n🍎"))));
+        assertEquals("5ae1ab1fc7765bf6d4b909ea9a99e428fbd5c8885821600f148242d398fe0be7",
+                Fingerprint.ofFrame(tricky));
+        Frame invalid = new SimpleFrame(schema, List.of(new SimpleColumn<>(key, String.class, List.of("\uD800"))));
+        assertThrows(IllegalArgumentException.class, () -> Fingerprint.ofFrame(invalid));
     }
 }

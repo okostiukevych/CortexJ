@@ -55,4 +55,18 @@ class JdbcFrameTest {
             assertEquals("b", frame.column("text").get(0));
         }
     }
+
+    @Test
+    void decimalAndNumericKeepScalePrecisionAndNulls() throws Exception {
+        try (Connection db = DriverManager.getConnection("jdbc:h2:mem:exact")) {
+            Frame frame = JdbcFrame.read(db, "SELECT CAST(x AS DECIMAL(20,0)) AS \"id\", "
+                    + "CAST(-12.340 AS NUMERIC(9,3)) AS \"amount\" FROM "
+                    + "(VALUES (9007199254740992), (9007199254740993), (NULL)) t(x) ORDER BY x NULLS LAST");
+            assertEquals(java.util.List.of(ColType.STRING, ColType.STRING), frame.schema().types());
+            assertEquals("9007199254740992", frame.column("id").get(0));
+            assertEquals("9007199254740993", frame.column("id").get(1));
+            assertNull(frame.column("id").get(2));
+            assertEquals("-12.340", frame.column("amount").get(0));
+        }
+    }
 }

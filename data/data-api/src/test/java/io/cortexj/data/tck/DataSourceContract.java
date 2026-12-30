@@ -31,6 +31,9 @@ public abstract class DataSourceContract {
     public interface Adapter {
         void write(Path path, List<List<String>> rows) throws IOException;
         Frame read(Path path) throws IOException;
+        /** Override only when an adapter explicitly maps empty text to missing. */
+        default boolean emptyTextIsMissing() { return false; }
+
         default String id(int value) { return Integer.toString(value); }
 
         default void verifyMissing(Path path) throws IOException {
@@ -78,8 +81,7 @@ public abstract class DataSourceContract {
             for (int i = 0; i < values.size(); i++) {
                 String expected = values.get(i).get(1);
                 String observed = actual.rows().get(i).get(1);
-                if (expected.isEmpty()) assertTrue(observed == null || observed.isEmpty());
-                else assertEquals(expected, observed);
+                assertEquals(expected.isEmpty() && adapter.emptyTextIsMissing() ? null : expected, observed);
             }
         }
         Dataset<List<String>> source = contract.sampleSource().read();

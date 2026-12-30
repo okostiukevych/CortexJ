@@ -20,4 +20,25 @@ for adapter in adapters:
                 case.find("skipped") is None and case.find("failure") is None and case.find("error") is None
                 for report in reports for case in ET.parse(report).iter("testcase")),
             f"Registered adapter suite did not run in {adapter}")
-print(f"Checked {track_count} artifacts and {len(adapters)} adapter suites")
+
+# #197 covers loss of rows, decimal precision and schema identity outside the common TCK.
+regressions = {
+    "FrameTest": {"mismatchedColumnsFailBeforeBatching", "emptyProjectionKeepsRowsThroughHeadBatchesAndSplit",
+                  "schemaBoundariesAreUnambiguousEvenWithoutRows", "frameV2MatchesReferenceEncoding"},
+    "DatasetTransformsTest": {"allRowTransformsRetainSchemaIncludingEmptySubsets"},
+    "CsvFrameTest": {"quotedEmptyAndMissingRecordsSurvive", "rejectBrokenQuotesWithRecordNumber"},
+    "JsonLinesFrameTest": {"emptyObjectsKeepTheirPositions"},
+    "JdbcFrameTest": {"decimalAndNumericKeepScalePrecisionAndNulls"},
+    "ParquetDeterminismTest": {"decimalUsesDeclaredScaleForEveryPhysicalEncoding",
+                               "unsupportedLogicalTypesNeverBecomeRawIntegers"},
+    "DuckDbInteropTest": {"decimalColumnsMatchAcrossNativeAndParquetReaders"},
+}
+for suite, methods in regressions.items():
+    passed = {case.get("name", "").split("(")[0]
+              for report in Path("data").glob(f"*/target/surefire-reports/TEST-io.cortexj.data.*{suite}.xml")
+              for case in ET.parse(report).iter("testcase")
+              if case.get("classname", "").split(".")[-1] == suite
+              and all(case.find(tag) is None for tag in ("failure", "error", "skipped"))}
+    require(methods <= passed, f"Missing successful {suite} regressions: {sorted(methods - passed)}")
+print(f"Checked {track_count} artifacts, {len(adapters)} adapter suites and "
+      f"{sum(map(len, regressions.values()))} Data regressions")
