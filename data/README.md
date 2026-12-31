@@ -85,12 +85,23 @@ object sequence has zero columns. A real field named `json` is preserved.
 For that empty schema or a potentially lossy floating column at or above
 2⁵³ in magnitude, the adapter rereads the file with the Data CSV or JSONL
 reader. Use comma-separated UTF-8 CSV or flat UTF-8 JSONL for this path.
-Both readers are now transitive dependencies of `cortexj-data-duckdb`.
+Both readers are transitive dependencies of `cortexj-data-duckdb`.
+
+Only affected floating columns switch to text. For example, a payment
+column containing `9007199254740993` and `0.5` becomes text. If DuckDB
+read a separate ID column as text, `001` and `1` remain distinct. This
+applies to both materialized reads and Arrow callbacks. The adapter keeps
+the original column order and checks row count, names, null positions and
+the numeric interpretation of replacement values. A mismatch fails with
+`IOException`. It cannot recover text that DuckDB already converted in a
+different column during the original inference.
 
 `DuckDbFrame.arrow` normally exports native Arrow C batches. Text files
 with inferred double columns require a range check before the first batch
-and a second scan for native export. The exact-text and empty-schema paths
-materialize a frame and an IPC stream in memory. Parquet uses native
+and a second scan for native export. Exact recovery needs the DuckDB
+frame, a second reading of the source and a materialized IPC stream.
+Budget memory for these copies. The empty-schema path also materializes
+a frame and an IPC stream. Parquet uses native
 export directly. Consume batches within the callback. Converting to a
 frame copies values.
 The Arrow path requires native support and may require

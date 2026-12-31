@@ -36,7 +36,11 @@ regressions = {
     "DuckDbInteropTest": {"decimalColumnsMatchAcrossNativeAndParquetReaders", "unsignedArrowMatchesDuckDbAtEveryWidth",
                           "blobAndBitPreserveContentsAndLeadingZeros", "emptyObjectsDoNotInventAJsonColumn",
                           "nativeTextReadersKeepLargeIntegersInMixedColumns",
-                          "ordinaryFloatingPointCsvStillUsesNativeBatches"},
+                          "ordinaryFloatingPointCsvStillUsesNativeBatches",
+                          "csvFallbackPreservesNeighbouringIds", "csvArrowFallbackPreservesNeighbouringIds",
+                          "jsonFallbackPreservesNeighbouringIds", "jsonArrowFallbackPreservesNeighbouringIds",
+                          "fallbackOnlyChangesUnsafeColumns", "fallbackChecksColumnNamesRowCountAndValues",
+                          "lateLargeIntegerKeepsEarlierIdsAndNulls"},
 }
 for suite, methods in regressions.items():
     passed = {case.get("name", "").split("(")[0]
