@@ -176,4 +176,103 @@ class DuckDbInteropTest {
             assertTrue(batches > 1);
         });
     }
+
+    @Test
+    void csvFallbackPreservesNeighbouringIds(@TempDir Path dir) throws Exception {
+        checkNeighbouringIds(dir, DuckDbFrame.Format.CSV, false);
+    }
+
+    @Test
+    void csvArrowFallbackPreservesNeighbouringIds(@TempDir Path dir) throws Exception {
+        checkNeighbouringIds(dir, DuckDbFrame.Format.CSV, true);
+    }
+
+    @Test
+    void jsonFallbackPreservesNeighbouringIds(@TempDir Path dir) throws Exception {
+        checkNeighbouringIds(dir, DuckDbFrame.Format.JSONL, false);
+    }
+
+    @Test
+    void jsonArrowFallbackPreservesNeighbouringIds(@TempDir Path dir) throws Exception {
+        checkNeighbouringIds(dir, DuckDbFrame.Format.JSONL, true);
+    }
+
+    private static void checkNeighbouringIds(Path dir, DuckDbFrame.Format format, boolean arrow)
+            throws IOException {
+        Path path = dir.resolve("payments");
+        Frame control = payments(path, format, arrow, "001", "42");
+        Frame padded = payments(path, format, arrow, "001", "9007199254740993");
+        Frame plain = payments(path, format, arrow, "1", "9007199254740993");
+        assertEquals(List.of("id", "amount"), padded.schema().names());
+        assertEquals(List.of(ColType.STRING, ColType.DOUBLE), control.schema().types());
+        assertEquals(List.of(ColType.STRING, ColType.STRING), padded.schema().types());
+        assertEquals(List.of(List.of("001", "9007199254740993"), List.of("1", "0.5")), padded.rows());
+        assertEquals(Fingerprint.ofFrame(control.select("id")), Fingerprint.ofFrame(padded.select("id")));
+        assertNotEquals(Fingerprint.ofFrame(padded), Fingerprint.ofFrame(plain));
+    }
+
+    private static Frame payments(Path path, DuckDbFrame.Format format, boolean arrow, String id, String amount)
+            throws IOException {
+        boolean csv = format == DuckDbFrame.Format.CSV;
+        Files.writeString(path, csv ? "id,amount\n" + id + "," + amount + "\n1,0.5\n"
+                : "{\"id\":\"" + id + "\",\"amount\":" + amount + "}\n{\"id\":\"1\",\"amount\":0.5}\n");
+        if (!arrow) return csv ? DuckDbFrame.readCsv(path) : DuckDbFrame.readJsonLines(path);
+        List<Frame> frames = new ArrayList<>();
+        DuckDbFrame.arrow(path, format, reader -> frames.add(ArrowFrame.readBatches(reader)));
+        assertEquals(1, frames.size());
+        return frames.get(0);
+    }
+
+    @Test
+    void fallbackOnlyChangesUnsafeColumns(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("mixed.jsonl");
+        Files.writeString(path, """
+                {"a":9007199254740993,"flag":"TRUE","ratio":0.75,"b":0.25,"seq":17}
+                {"b":-9007199254740993,"ratio":null,"flag":"true","a":0.5,"seq":18}
+                {"a":null,"flag":null,"ratio":0.125,"b":null,"seq":null}
+                """);
+        Frame frame = DuckDbFrame.readJsonLines(path);
+        assertEquals(List.of("a", "flag", "ratio", "b", "seq"), frame.schema().names());
+        assertEquals(List.of(ColType.STRING, ColType.STRING, ColType.DOUBLE, ColType.STRING, ColType.LONG),
+                frame.schema().types());
+        assertEquals(List.of("9007199254740993", "TRUE", "0.75", "0.25", "17"), frame.rows().get(0));
+        assertEquals(Arrays.asList("0.5", "true", null, "-9007199254740993", "18"), frame.rows().get(1));
+        assertEquals(Arrays.asList(null, null, "0.125", null, null), frame.rows().get(2));
+        assertArrowMatches(path, DuckDbFrame.Format.JSONL, frame);
+    }
+
+    @Test
+    void fallbackChecksColumnNamesRowCountAndValues(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("source.jsonl");
+        Frame nativeFrame = DuckDbFrame.query("SELECT '001' AS id, 9007199254740992::DOUBLE AS amount");
+        Files.writeString(path, "{\"amount\":9007199254740993,\"id\":\"001\"}\n");
+        Frame restored = DuckDbFrame.restoreExactColumns(nativeFrame, path, DuckDbFrame.Format.JSONL);
+        assertSame(nativeFrame.column("id"), restored.column("id"));
+        assertEquals(List.of("id", "amount"), restored.schema().names());
+        assertEquals("9007199254740993", restored.column("amount").get(0));
+        for (String invalid : List.of(
+                "{\"other\":\"001\",\"amount\":9007199254740993}",
+                "{\"id\":\"001\",\"amount\":9007199254740993}\n{}",
+                "{\"id\":\"001\",\"amount\":null}",
+                "{\"id\":\"001\",\"amount\":42}",
+                "{\"id\":\"001\",\"amount\":\"bad\"}")) {
+            Files.writeString(path, invalid);
+            assertThrows(IOException.class,
+                    () -> DuckDbFrame.restoreExactColumns(nativeFrame, path, DuckDbFrame.Format.JSONL));
+        }
+    }
+
+    @Test
+    void lateLargeIntegerKeepsEarlierIdsAndNulls(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("payments.csv");
+        Files.writeString(path, "id,amount\n001,0.50\n" + "002,1.5\n".repeat(5000)
+                + "003,\n004,9007199254740993\n");
+        Frame frame = DuckDbFrame.readCsv(path);
+        assertEquals(5003, frame.rowCount());
+        assertEquals(List.of("001", "0.50"), frame.rows().get(0));
+        assertNull(frame.column("amount").get(5001));
+        assertEquals("004", frame.column("id").get(5002));
+        assertEquals("9007199254740993", frame.column("amount").get(5002));
+        assertArrowMatches(path, DuckDbFrame.Format.CSV, frame);
+    }
 }

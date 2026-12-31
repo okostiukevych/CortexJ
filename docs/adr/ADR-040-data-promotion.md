@@ -6,6 +6,9 @@ The review starts from [main at 24e3840](https://github.com/okostiukevych/Cortex
 [PR #293](https://github.com/okostiukevych/CortexJ/pull/293) addressed D1–D4.
 The follow-up review of [31927ea](https://github.com/okostiukevych/CortexJ/commit/31927ea4eb0317c2f066d5ec928da95d265034be)
 exposed five further adapter issues, D5–D9.
+After [PR #294](https://github.com/okostiukevych/CortexJ/pull/294), the audit of
+[255a5fb](https://github.com/okostiukevych/CortexJ/commit/255a5fb65e65b2f1cd2516dd3485e31e86c1e653)
+found D10 in mixed-column CSV and JSONL files.
 [ADR-031](ADR-031-graduation-runbook.md) already defines the runbook.
 This proposal records the Data decision separately. Data remains incubating
 pending CI, maintainer approval, publication and verification.
@@ -31,10 +34,11 @@ column order and input schema.
 | P0 D7. JDBC lost binary and bit content | Encode BINARY, VARBINARY, LONGVARBINARY and BLOB as lowercase hex. Preserve BIT as digit text, including leading zeroes supplied by the driver. Keep BOOLEAN typed. Distinguish zero bytes, empty bytes and SQL null. | `JdbcFrameTest`, `DuckDbInteropTest` |
 | P0 D8. Inferred doubles merged adjacent integers | Prefer LONG for signed integral columns. When inferring DOUBLE in CSV or flat JSONL, retain text if a magnitude reaches 2⁵³. Check both input orders and apply the same safeguard to DuckDB file reads and Arrow callbacks. | `CsvFrameTest`, `JsonLinesFrameTest`, `DuckDbInteropTest` |
 | P1 D9. DuckDB invented a JSON column | Represent a sequence of empty objects as one empty tuple per object. Preserve a real field named `json`, including a string containing `{}`. | `DuckDbInteropTest` |
+| P0 D10. Recovering a large amount could change an adjacent ID | Restore only the affected DOUBLE columns as text. Preserve the names, positions, types, nulls and values of all other DuckDB columns on materialized reads and Arrow export. | `DuckDbInteropTest` |
 
 ### Adapter boundaries
 
-A typed frame can only reflect values still present after decoding. In D5–D9
+A typed frame can only reflect values still present after decoding. In D5–D10
 the discrepancies arose before fingerprinting. Keep the v2 encoding unchanged.
 The 2⁵³ guard is conservative because the rounded double can already equal
 the boundary. Smaller fractional inputs retain ordinary double semantics.
@@ -47,10 +51,23 @@ of the DuckDB adapter. Their input rules apply on fallback. Use a regular
 local file that stays unchanged until the callback returns. SQL expressions
 and casts in caller-provided queries remain under the caller's control.
 
+For D10, the original DuckDB frame determines column order and the types
+of unaffected columns. For example, recovering `9007199254740993` in a
+column that also contains `0.5` must preserve distinct text IDs `001` and
+`1`. Their projected fingerprints remain unchanged. Two datasets that
+differ only in those IDs must still have different frame fingerprints.
+
+Match replacement columns by name. Require equal row counts and the same
+set of names. Each replacement must be text with matching null positions
+and must parse back to the corresponding DuckDB double. Reject a mismatch
+with `IOException` before exposing a frame or calling the Arrow consumer.
+These checks assume the same immutable input throughout the read.
+
 Native Arrow export checks floating columns in text inputs before exposing
-the first batch. Safe values use a fresh native cursor. The fallback needs
-memory for a materialized frame and IPC stream. Parquet bypasses the text
-checks. The callback borrows the reader for its duration.
+the first batch. A fresh cursor supplies either native batches for safe
+values or the complete DuckDB frame for recovery. Allow memory for this
+frame, the source reread and the resulting IPC stream. Parquet bypasses
+the text checks. The callback borrows the reader for its duration.
 
 ### Frame v2
 
@@ -79,7 +96,7 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
 | ADR-031 gate | Evidence and remaining work |
 | --- | --- |
 | 1. Public API | No `experimental.*` packages in the Data public surface. `SimpleFrame.emptyRows(int)` is additive. |
-| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 22 named regressions to pass. Confirm CI before acceptance. |
+| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 29 named regressions to pass. Confirm CI before acceptance. |
 | 3. Independent release | The nine modules currently use `1.0.4-RC1`. Historical `1.0.0` coordinates are occupied. Under [ADR-030](ADR-030-per-track-versioning.md), propose `data-1.0.4` with parent and BOM `1.0.4-RC5`. Recheck availability before tagging. |
 | 4. Binary compatibility | Local japicmp passed against the nine published RC1 JARs. The synthetic Data method removal was detected. After publication verify the new JARs, enable `cortexj.data.baseline=1.0.4` and `cortexj.compat.data.skip=false`, rerun CI and prove removal detection against that baseline. |
 | 5. Demo | All four North Star tests and three architecture guards passed locally. Confirm the PR matrix. |
@@ -93,16 +110,24 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
   the v2 encoding. Nine more tests failed against 31927ea, including a
   UInt16 cast failure. A tenth verifies that a 5,000-row CSV with ordinary
   doubles still reaches the callback in multiple batches.
+- Five D10 tests failed on 255a5fb. Four cover padded IDs in CSV and
+  JSONL over JDBC and Arrow. The fifth checks two affected columns,
+  case-sensitive text, nulls and ordinary numeric columns. Two additional
+  tests cover inconsistent rereads and a large value in row 5,003.
 - The [DuckDB integration suite](../../data/data-duckdb/src/test/java/io/cortexj/data/duckdb/DuckDbInteropTest.java)
   exercises actual Parquet, Arrow, SQL, CSV and JSONL inputs. File and
   stream tests in [ArrowFrameTest](../../data/data-arrow/src/test/java/io/cortexj/data/arrow/ArrowFrameTest.java)
   also exercise zero-column batches of sizes 2, 0 and 3. Marking a required
   case skipped in a copy of the reports made the track check fail by name.
-- The original external audit now passes all twelve checks on JDK 17, 21
-  and 25. Eleven of those checks failed before these changes. JDK 17 clean
-  verify passed across 31 projects with 386 tests passed and one ONNX skip.
-  The JDK 25 clean install passed all 97 projects with 1,178 tests passed
-  and 40 skipped. All 59 Data tests ran without skips on JDK 25 and in
+- The external D10 reproducer passed on JDK 17, 21 and 25 through both
+  paths and both formats. Each run recovered the exact amount and kept
+  different fingerprints for `001` and `1`. The earlier D5–D9 audit passed
+  twelve additional checks on each JDK. Eleven failed before the D5–D9
+  changes.
+- JDK 17 clean verify passed across 29 projects with 375 tests passed and
+  one ONNX skip.
+  The JDK 25 clean install passed all 97 projects with 1,185 tests passed
+  and 40 skipped. All 66 Data tests ran without skips on JDK 25 and in
   the staged build. The 35 Data class files in the two builds matched.
 - The 49-project compatibility build checked all nine Data modules against
   their published RC1 JARs. The method removal controls detected the
@@ -130,7 +155,7 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
    frames, provider TCK and seed-based operations. Add exact text for
    decimals, binary data, bits and UInt64. Preserve explicit schema, row
    and cell boundaries.
-4. **Acceptance.** Require the eight TCK suites, D1–D9 regressions, North
+4. **Acceptance.** Require the eight TCK suites, D1–D10 regressions, North
    Star demo and consumer checks. Treat Tablesaw missing text and Tribuo
    sparse features as documented provider limitations.
 5. **Runtime impact.** No reverse dependency from Runtime. External format

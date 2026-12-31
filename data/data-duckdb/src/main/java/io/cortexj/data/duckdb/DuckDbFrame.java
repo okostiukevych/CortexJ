@@ -1,7 +1,10 @@
 package io.cortexj.data.duckdb;
 
 import io.cortexj.data.ColType;
+import io.cortexj.data.Column;
 import io.cortexj.data.Frame;
+import io.cortexj.data.Schema;
+import io.cortexj.data.SimpleFrame;
 import io.cortexj.data.arrow.ArrowFrame;
 import io.cortexj.data.csv.CsvFrame;
 import io.cortexj.data.json.JsonLinesFrame;
@@ -18,7 +21,11 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
@@ -109,7 +116,7 @@ public final class DuckDbFrame {
             try (var result = statement.executeQuery()) {
                 if (mapInsteadOfRecords(format, result.getMetaData())) return JsonLinesFrame.read(file);
                 Frame frame = JdbcFrame.read(result);
-                return format != Format.PARQUET && needsExactText(frame) ? exactText(file, format) : frame;
+                return format == Format.PARQUET ? frame : restoreExactColumns(frame, file, format);
             }
         } catch (SQLException e) {
             throw new IOException("Cannot read " + format, e);
@@ -123,20 +130,63 @@ public final class DuckDbFrame {
                 && "json".equals(meta.getColumnLabel(1)) && meta.getColumnTypeName(1).startsWith("MAP(");
     }
 
-    private static boolean needsExactText(Frame frame) {
-        for (int i = 0; i < frame.schema().size(); i++) {
-            if (frame.schema().types().get(i) != ColType.DOUBLE) continue;
-            var column = frame.column(frame.schema().names().get(i));
-            for (int row = 0; row < frame.rowCount(); row++) {
-                Double value = (Double) column.get(row);
-                if (value != null && Math.abs(value) >= 0x1.0p53) return true;
+    // Re-inference of the whole file can turn unrelated identifiers like "001" into numbers.
+    // Keep DuckDB's schema and columns, substituting only the unsafe floating columns by name.
+    static Frame restoreExactColumns(Frame frame, Path file, Format format) throws IOException {
+        List<String> names = frame.schema().names();
+        BitSet unsafe = new BitSet();
+        for (int i = 0; i < names.size(); i++) {
+            if (frame.schema().types().get(i) == ColType.DOUBLE && needsExactText(frame.column(names.get(i)))) {
+                unsafe.set(i);
             }
+        }
+        if (unsafe.isEmpty()) return frame;
+
+        Frame source = format == Format.CSV ? CsvFrame.read(file) : JsonLinesFrame.readText(file);
+        if (source.rowCount() != frame.rowCount()
+                || !Set.copyOf(source.schema().names()).equals(Set.copyOf(names))) {
+            throw new IOException("Cannot align " + format + " rows or column names with DuckDB");
+        }
+
+        List<ColType> types = new ArrayList<>(frame.schema().types());
+        List<Column<?>> columns = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            Column<?> column = frame.column(name);
+            if (unsafe.get(i)) {
+                Column<?> text = source.column(name);
+                verifyAlignment(column, text);
+                column = text;
+                types.set(i, ColType.STRING);
+            }
+            columns.add(column);
+        }
+        return new SimpleFrame(new Schema(names, types), columns);
+    }
+
+    private static boolean needsExactText(Column<?> column) {
+        for (int row = 0; row < column.size(); row++) {
+            Double value = (Double) column.get(row);
+            if (value != null && Math.abs(value) >= 0x1.0p53) return true;
         }
         return false;
     }
 
-    private static Frame exactText(Path file, Format format) throws IOException {
-        return format == Format.CSV ? CsvFrame.read(file) : JsonLinesFrame.read(file);
+    private static void verifyAlignment(Column<?> numbers, Column<?> text) throws IOException {
+        if (text.type() != String.class) {
+            throw new IOException("Expected exact text for DuckDB column " + text.name());
+        }
+        for (int row = 0; row < numbers.size(); row++) {
+            String token = (String) text.get(row);
+            Object number = numbers.get(row);
+            if (token == null && number == null) continue;
+            try {
+                if (token != null && Double.valueOf(token).equals(number)) continue;
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid number in column " + text.name() + " at row " + (row + 1), e);
+            }
+            throw new IOException("Cannot align DuckDB column " + text.name() + " at row " + (row + 1));
+        }
     }
 
     /** Consume the Arrow stream within the callback. Neither reader nor vectors may escape. */
@@ -146,6 +196,7 @@ public final class DuckDbFrame {
              var statement = connection.prepareStatement("SELECT * FROM " + format.reader)) {
             statement.setString(1, file.toString());
             try (var allocator = new RootAllocator(Long.MAX_VALUE)) {
+                boolean restore;
                 try (var result = statement.executeQuery()) {
                     var meta = result.getMetaData();
                     if (mapInsteadOfRecords(format, meta)) {
@@ -157,14 +208,16 @@ public final class DuckDbFrame {
                         export(result, allocator, consumer);
                         return;
                     }
-                    if (needsExactText(result, doubles)) {
-                        deliverFrame(exactText(file, format), allocator, consumer);
-                        return;
-                    }
+                    restore = needsExactText(result, doubles);
                 }
-                // The range check consumed the cursor. Export a fresh native stream in bounded batches.
+                // The range check consumed the cursor. Both paths need a fresh result from row one.
                 try (var result = statement.executeQuery()) {
-                    export(result, allocator, consumer);
+                    if (restore) {
+                        Frame frame = restoreExactColumns(JdbcFrame.read(result), file, format);
+                        deliverFrame(frame, allocator, consumer);
+                    } else {
+                        export(result, allocator, consumer);
+                    }
                 }
             }
         } catch (SQLException e) {
