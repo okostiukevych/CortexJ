@@ -16,7 +16,8 @@ reproduced D11 and D12 in Arrow IPC files and streams, including on the publishe
 The maintainer approved the contract and release after
 [PR #298](https://github.com/okostiukevych/CortexJ/pull/298) fixed both Arrow issues.
 The release commit follows [b9f1b89](https://github.com/okostiukevych/CortexJ/commit/b9f1b899449728733067c5fc57d0f1c67e08b5c8).
-Public verification and compatibility enforcement complete the promotion.
+[Data 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/data-1.0.4)
+is the first stable Data release for JDK 17+.
 
 ## Accepted contract
 
@@ -113,16 +114,16 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
 
 ## Promotion gates
 
-| ADR-031 gate | Evidence and remaining work |
+| ADR-031 gate | Evidence |
 | --- | --- |
 | 1. Public API | No `experimental.*` packages in the Data public surface. `SimpleFrame.emptyRows(int)` is additive. |
 | 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 37 named regressions to pass. The maintainer confirmed the PR checks. |
 | 3. Independent release | Eight artifacts already used `1.0.0`. Under [ADR-030](ADR-030-per-track-versioning.md), all nine use `1.0.4` with parent and BOM `1.0.4-RC5`. Other tracks keep their versions. |
-| 4. Binary compatibility | Local japicmp passed against the nine published RC1 JARs. The synthetic Data method removal was detected. After publication verify the new JARs, enable `cortexj.data.baseline=1.0.4` and `cortexj.compat.data.skip=false`, rerun CI and prove removal detection against that baseline. |
+| 4. Binary compatibility | All nine modules passed japicmp against the published RC1 and 1.0.4 JARs. The [removal controls](../../.github/scripts/test-track-compat.sh) check `Fingerprint.sha256Hex(String)` and `ArrowFrame.readStream(InputStream)` against the published baseline. |
 | 5. Demo | All four North Star tests and three architecture guards passed locally. The maintainer confirmed the PR matrix. |
-| 6. Documentation | The Data guide describes the changes. After release verification update the README, API tiers, platform page, maturity table and landing page. Cover DuckDB, flat JSONL, one-way Tribuo import and logical identity. Build the site strictly and audit both repositories for stale labels. |
+| 6. Documentation | The [Data guide](https://okostiukevych.github.io/CortexJ-site/docs/platform/data/), README, API tiers, platform overview, roadmap, compatibility matrix and landing page cover the stable scope. Strict MkDocs and the maturity audit passed. Ten public pages matched the [site build](https://github.com/okostiukevych/CortexJ-site/tree/318c7067339fab7a7b36d074a297cc663eb271a7). |
 | 7. Decision | The maintainer approved ADR-040, the release and the documentation scope for #197. |
-| 8. Scope | The report below separates local evidence from the remaining release work. |
+| 8. Scope | The §159 report records evidence, operating costs and follow-ups. |
 
 ## Local verification
 
@@ -177,7 +178,27 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
   The original, mixed-version and original-again consumers passed. A
   separate Maven project that declared only the DuckDB adapter from
   CortexJ resolved both text adapters transitively and exercised both
-  fallback paths. No artifacts were published.
+  fallback paths. This rehearsal used a local file repository.
+
+## Release verification
+
+The [release commit](https://github.com/okostiukevych/CortexJ/commit/15a88877e87568ada49f293ebea43a257250f50a)
+passed the full JDK 25 build across 97 projects. Of 1,233 tests, 1,193
+passed and 40 were skipped. All 74 Data tests ran. The 35 Data class files
+matched the published JAR contents byte for byte.
+
+- [CortexJ Maven](https://github.com/okostiukevych/CortexJ-maven/commit/f5d511a11a8b0668d03046039bf3a68d5e86bca0)
+  serves the nine modules and parent and BOM 1.0.4-RC5. The public copies
+  of all 183 files matched the publication tree. The [SHA256SUMS](https://github.com/okostiukevych/CortexJ/releases/download/data-1.0.4/SHA256SUMS)
+  cover 29 JARs, 11 POMs and ten CycloneDX documents. The distribution
+  metadata omits local staging paths.
+- A separate Maven application imported the BOM with no CortexJ artifacts
+  in its initial cache. All nine modules resolved to 1.0.4. It passed 23
+  tests on each of JDK 17 and 25. The CSV guide example produced the same
+  ordered frame fingerprint and split on both JDKs.
+- The 49-project compatibility build used the published 1.0.4 baseline
+  for Data. Removing either guarded method in an isolated copy produced
+  `METHOD_REMOVED`. The release and compatibility commits trigger CI on main.
 
 ## §159 scope report
 
@@ -198,9 +219,9 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
    behavior, Arrow native access and embedded DuckDB. Frame operations
    and fingerprinting require memory proportional to materialized input.
    Budget for additional text scans and the in-memory fallback described above.
-7. **Exit.** Close #197 only after all gates, public artifact verification
-   and the documentation audit. Record the result in #189. Streaming
-   interfaces and distributed execution are outside this contract.
+7. **Exit.** The release, public verification and documentation audit
+   satisfy the eight gates. #197 and #189 record the outcome. General
+   streaming interfaces and distributed execution remain outside this contract.
 
 ## Follow-ups
 

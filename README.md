@@ -51,7 +51,12 @@ supports cards, citations, verifiable experiment archives and local NN state
 on JDK 21+. [Replay a measured result](https://okostiukevych.github.io/CortexJ-site/docs/platform/research/)
 or read the [migration and ownership rules](research/README.md).
 
-The parent and BOM at `1.0.4-RC4` select Research, Train and Tensor 1.0.4 and keep other
+[Data 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/data-1.0.4)
+supports materialized frames, eight adapters and seeded transforms on JDK 17+.
+See the [Data guide](data/README.md) for exact numeric conversions, missing
+values and migration to v2 fingerprints.
+
+The parent and BOM at `1.0.4-RC5` select Data, Research, Train and Tensor 1.0.4 and keep other
 tracks at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
@@ -245,7 +250,7 @@ Layering rules (enforced by module boundaries):
 | `cortexj-worker` | Worker host main: NDJSON stdio protocol bridging a RuntimeProvider inside a child JVM |
 | `cortexj-guardrails` | Optional text generation policies, redaction, structured responses and decision events |
 | `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
-| `cortexj-data-*` | Data track (8 adapters: CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo, **DuckDB**), `DataSourceContract` TCK, deterministic transforms |
+| `cortexj-data-*` | [Stable Data 1.0.4](docs/adr/ADR-040-data-promotion.md) on JDK 17+, CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo and DuckDB, `DataSourceContract` TCK, v2 fingerprints |
 | `cortexj-experiments-*` | Experiment tracking (`ExperimentStoreContract` TCK, schema versioning, `RetentionPolicy`, `ExperimentAutoCapture`) |
 | `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
 | `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |

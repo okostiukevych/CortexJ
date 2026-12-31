@@ -3,30 +3,31 @@
 set -eu
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/data/data-api" "$fixture/io/cortexj/cortexj-data-api/1.0.0"
 cp pom.xml "$fixture/"
-cp -R data/data-api/{src,pom.xml} "$fixture/data/data-api/"
-for jar in data/data-api/target/cortexj-data-api-[0-9]*.jar; do
-    case "$jar" in *-tests.jar|*-sources.jar|*-javadoc.jar) continue ;; esac
-    cp "$jar" "$fixture/io/cortexj/cortexj-data-api/1.0.0/cortexj-data-api-1.0.0.jar"
-done
-compare() {
-    mvn -B -f "$fixture/data/data-api/pom.xml" verify -Pcompat -Dmaven.test.skip=true \
-        -Dcortexj.api.baseline=unrelated-runtime -Dcortexj.data.baseline=1.0.0 \
-        -Dcortexj.compat.data.skip=false -Dcortexj.compat.repository="file://$fixture"
+
+# Use the published baseline selected by each module. Only the expected
+# removal counts as a successful negative control.
+check_data_removal() {
+    local module=$1 class=$2 method=$3 argument=$4
+    local dir="data/data-$module"
+    local source="$dir/src/main/java/io/cortexj/data/$class.java"
+    local owner="io.cortexj.data.${class//\//.}"
+    local log="$fixture/data-$module.log"
+    mkdir -p "$fixture/$dir"
+    cp -R "$dir"/{src,pom.xml} "$fixture/$dir/"
+    sed "s/$method(/removedForTest(/g" "$source" > "$fixture/$source"
+    if mvn -B -f "$fixture/$dir/pom.xml" verify -Pcompat -Dmaven.test.skip=true > "$log" 2>&1; then
+        echo "Data compatibility gate accepted removal of $owner.$method($argument)" >&2
+        exit 1
+    fi
+    if ! grep -Fq "$owner.$method($argument):METHOD_REMOVED" "$log"; then
+        cat "$log" >&2
+        exit 1
+    fi
+    echo "Data compatibility gate detected removal of $owner.$method($argument)"
 }
-compare
-schema=src/main/java/io/cortexj/data/Fingerprint.java
-sed 's/sha256Hex(/renamedForTest(/g' "data/data-api/$schema" > "$fixture/data/data-api/$schema"
-if compare > "$fixture/build.log" 2>&1; then
-    echo "Track compatibility gate accepted a breaking change" >&2
-    exit 1
-fi
-if ! grep -Fq 'io.cortexj.data.Fingerprint.sha256Hex(java.lang.String):METHOD_REMOVED' "$fixture/build.log"; then
-    cat "$fixture/build.log" >&2
-    exit 1
-fi
-echo "Track compatibility gate detected the incompatible Data change"
+check_data_removal api Fingerprint sha256Hex java.lang.String
+check_data_removal arrow arrow/ArrowFrame readStream java.io.InputStream
 
 # Use the default Tensor settings, so accidentally disabling the gate fails CI.
 mkdir -p "$fixture/tensor/tensor-api"

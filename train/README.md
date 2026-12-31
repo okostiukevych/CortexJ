@@ -7,7 +7,7 @@ is stable for CPU F32 LoRA, recovery and verified export under
 [ADR-036](../docs/adr/ADR-036-train-peft-promotion.md).
 Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) with
 `io.cortexj:cortexj-train-api:1.0.4` and `io.cortexj:cortexj-train-peft:1.0.4`.
-The optional `io.cortexj:cortexj-bom:1.0.4-RC4` manages Train, Tensor and Research
+The optional `io.cortexj:cortexj-bom:1.0.4-RC5` manages Data, Train, Tensor and Research
 at 1.0.4. The core requires JDK 17+. Distributed training, GRPO, DPO, GPU,
 QLoRA and general remote job submission remain outside the stable contract.
 

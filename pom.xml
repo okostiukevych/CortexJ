@@ -70,11 +70,11 @@
         <cortexj.research.version>1.0.4</cortexj.research.version>
         <!-- G0-4 (#193): per-track japicmp baselines (no-op while none/true).
              Flip a graduated track independently without forcing baselines on
-             other tracks: -Pcompat -Dcortexj.data.baseline=1.0.0 -Dcortexj.compat.data.skip=false -->
-        <cortexj.data.baseline>none</cortexj.data.baseline>
+             other tracks: -Pcompat -Dcortexj.data.baseline=1.0.4 -Dcortexj.compat.data.skip=false -->
+        <cortexj.data.baseline>1.0.4</cortexj.data.baseline>
         <cortexj.eval.baseline>none</cortexj.eval.baseline>
         <cortexj.compat.eval.skip>true</cortexj.compat.eval.skip>
-        <cortexj.compat.data.skip>true</cortexj.compat.data.skip>
+        <cortexj.compat.data.skip>false</cortexj.compat.data.skip>
         <cortexj.experiments.baseline>none</cortexj.experiments.baseline>
         <cortexj.compat.experiments.skip>true</cortexj.compat.experiments.skip>
         <cortexj.lab.baseline>none</cortexj.lab.baseline>

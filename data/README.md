@@ -1,4 +1,21 @@
-# Data contracts
+# Data 1.0.4 on Java 17+
+
+[Data 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/data-1.0.4)
+is stable for the materialized Java API, eight adapters, seeded transforms
+and ordered frame identity. [ADR-040](../docs/adr/ADR-040-data-promotion.md)
+defines the contract. General streaming interfaces and distributed execution
+remain outside this release.
+
+## Install
+
+Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) with
+`io.cortexj:cortexj-bom:1.0.4-RC5`. Select the adapters you need. For
+example, `io.cortexj:cortexj-data-csv:1.0.4` includes the API transitively.
+See the [Maven configuration and runnable example](https://okostiukevych.github.io/CortexJ-site/docs/platform/data/).
+The [release checksums](https://github.com/okostiukevych/CortexJ/releases/download/data-1.0.4/SHA256SUMS)
+use paths relative to the Maven repository.
+
+## Comparing frames
 
 A frame fingerprint covers the typed schema and ordered logical rows.
 Match column names, types, order and row order across readers. SQL callers
@@ -17,8 +34,8 @@ Tablesaw, Tribuo and DuckDB.
 
 ## Upgrading from Data 1.0.4-RC1
 
-Data remains incubating. [ADR-040](../docs/adr/ADR-040-data-promotion.md)
-proposes the following behavior for the next release.
+The nine artifacts retain binary compatibility with RC1. Recheck stored
+data and inferred types when upgrading.
 
 - A blank record in single-column CSV contributes one missing cell.
   A quoted empty string requires a text column during inference. A final
