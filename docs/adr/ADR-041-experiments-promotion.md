@@ -1,14 +1,14 @@
 # ADR-041 — Experiments 1.0.4
 
-**Proposed on 2026-12-31. Pending CI and maintainer approval.** The first audit covers
+**Accepted on 2027-01-01.** The first audit covers
 [main at 9823ff8](https://github.com/okostiukevych/CortexJ/commit/9823ff87f269a45f935b48b918b878b78f62d0f6)
 for [#201](https://github.com/okostiukevych/CortexJ/issues/201) under
 [#189](https://github.com/okostiukevych/CortexJ/issues/189).
 [ADR-032](ADR-032-research-dod.md) already defines Research criteria.
-This proposal uses [ADR-031](ADR-031-graduation-runbook.md) and
-[ADR-033](ADR-033-provenance-v2.md). Keep Experiments incubating until
-CI passes, the maintainer approves the contract and
-the published artifacts pass verification.
+This decision follows [ADR-031](ADR-031-graduation-runbook.md) and
+[ADR-033](ADR-033-provenance-v2.md). The maintainer approved the scope
+after [PR #301](https://github.com/okostiukevych/CortexJ/pull/301) resolved
+E12 and E13 and CI passed. Change maturity labels after public verification.
 
 ## Context
 
@@ -18,7 +18,7 @@ bundle. Readers must distinguish a useful observation from a run with
 enough evidence to repeat. Cleanup must preserve unrelated files even
 when the original writer predates artifact inventories.
 
-## Proposed decision
+## Decision
 
 - Support JDK 17+ for `cortexj-experiments-api` and
   `cortexj-experiments-local`. Freeze `Experiment`, `ExperimentRecord`,
@@ -173,8 +173,8 @@ expected reason and both scripts passed again after report restoration.
 | 4. Binary compatibility | Both staged comparisons against 1.0.4-RC1 reported no binary incompatibilities. Removing `RetentionPolicy.keepLast(int)` and `LocalExperimentStore.root()` independently triggered `METHOD_REMOVED` against the staged 1.0.4 baseline during the audit. The PR checks both against public RC1 until promotion. Main still uses `none` and `true`. |
 | 5. Smoke | Local readback passed for uninterrupted and resumed North Star runs with staged JARs. Each preserved model, fingerprint, seed 42, metrics and all three output hashes including the lockfile. The North Star test checks both paths. |
 | 6. Public documentation | Pending. Correct the site claims about identical run IDs, ordered parameters, CPU core capture and the `runs/<id>` layout. The store uses `<root>/<id>`. Document strict versus partial capture, retention, limits and dependencies. Update README, platform matrix, API stability and landing page after verification. Run the label audit and strict site build. |
-| 7. Decision | Proposed. Maintainer approval and publication remain open. |
-| 8. §159 | Draft below. Record the final evidence in #201 and #189. |
+| 7. Decision | Accepted for JDK 17+, the local store and the replay contract below. External trackers remain follow-ups. |
+| 8. §159 | Scope report below. Record the final evidence in #201 and #189. |
 
 ## Release plan
 
