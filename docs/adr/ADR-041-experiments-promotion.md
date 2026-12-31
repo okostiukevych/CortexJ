@@ -54,7 +54,10 @@ addressed E1–E7. A second audit of
 [1e2cd31](https://github.com/okostiukevych/CortexJ/commit/1e2cd310cc95bad63902f44c11de4a967397b03a)
 reproduced E8–E11 on all three JDKs using a client compiled against RC1.
 Seven regression checks failed on that revision, including the direct
-and conversion planning paths.
+and conversion planning paths. [PR #300](https://github.com/okostiukevych/CortexJ/pull/300)
+addressed E8–E11. The next audit reproduced E12 and E13 on all three JDKs.
+All five new regression tests failed on
+[e8831c1](https://github.com/okostiukevych/CortexJ/commit/e8831c1be8e101871dc681e712311f7524d57736).
 
 | Finding | Decision and regression coverage |
 | --- | --- |
@@ -74,6 +77,8 @@ and conversion planning paths.
 | P0 [E9][e9] · Train recorded dataset B while replay reported A | Compare the supplied `training.dataset`, `training.revision`, `training.backend` and primary `seed.training.0` with the experiment inputs. Fail on a conflict. `ExperimentTrainingListenerTest` exercises matching and conflicting completed runs through the actual listener. |
 | P1 [E10][e10] · The planner wrote `selected` as a version | Carry the provider descriptor version through direct and converted candidates. Clear it when changing runtime IDs. Strict capture and replay reject missing versions and the `selected` and `0.0.0` placeholders. Covered by `LockfileTest`, `ConversionPlanningTest` and `ExperimentLockTest`. |
 | P1 [E11][e11] · Invalid model digests survived replay | A supplied `cortexj.model.sha256` must contain exactly 64 hexadecimal digits. Canonicalize to lowercase in new captures and replay descriptors. Reject a different checksum algorithm when creating a Runtime lock. Check invalid inputs before staging and again on historical replay. |
+| P0 [E12][e12] · A matching revision hid a different training model | Store the completed job's model ID and revision. Check both against the run. `ExperimentTrainingListenerTest` covers two model IDs at the same revision, absent revision, missing manifest and stale caller values. `ExperimentReplayTest` exercises the historical Train 1.0.4 layout and rejects contradictory capture before staging. |
+| P1 [E13][e13] · Replay dropped named seeds | Carry every additional provenance seed into the descriptor's parameters. `ExperimentReplayTest` distinguishes shuffle seeds 7 and 8 on both v1 and v2, preserves nested names and checks duplicate and conflicting sources. |
 
 These checks preserve the v2 storage layout. A file pin identifies a
 specific artifact within the locked revision. The optional digest describes
@@ -81,6 +86,29 @@ its expected bytes. Capture validates the digest syntax without reading the
 model. An older run that omitted a pin cannot recover it from the run ID.
 Consult the original lock when distinguishing old variants. Reading a run
 remains possible even when its metadata prevents replay.
+
+### Training identity and named seeds
+
+When `training.schema` is present, capture and replay require a supported
+schema and matching `training.model`, `training.revision`, dataset, backend
+and primary training seed. A job without a manifest gets the explicit
+`unknown` marker. An absent revision clears any caller-supplied value.
+These observations retain metrics and artifact paths. Only a complete,
+consistent record can produce a training replay descriptor.
+
+The published Train 1.0.4 listener omits the model ID. For new runs with
+that listener, copy `training.model` from the completed job's verified
+`result.manifest().orElseThrow().model().id()` before closing the run.
+Never substitute the model selected at start. Keep historical runs without
+the ID readable and refuse their replay. Records with no training marker
+remain ordinary observations. Older writers did not identify completions
+without a manifest, so readers cannot distinguish those from ordinary runs.
+
+The primary seed stays in `RerunDescriptor.seed()`. Add each other named
+seed to the descriptor copy under `seed.<name>` in signed decimal, including
+zero. Accept identical duplicate values. Reject conflicting parameters,
+including inconsistent `seed.seed` and `seed.training.0`. Preserve the stored
+manifest and the record's original parameter map.
 
 ### Consequences for integrations
 
@@ -95,10 +123,12 @@ Keep the original digest when a file changes.
 
 ## Promotion gates
 
-The JDK 25 clean install passed all 97 projects. Surefire reported 1,209
-passed, 40 skipped and zero failures or errors. All three architecture
-guards ran. The targeted matrix covered 52 tests per JDK on 17, 21 and 25.
-It includes 27 Experiments, 17 planner, three Train bridge and five North
+The JDK 25 clean install passed all 97 projects. Surefire reported 1,212
+passed, 42 skipped and zero failures or errors. Both Research container
+tests skipped in that build passed separately with the local Docker images.
+All three architecture guards ran. The targeted matrix covered 57 tests
+per JDK on 17, 21 and 25.
+It includes 30 Experiments, 17 planner, five Train bridge and five North
 Star tests. The 49-project compatibility build
 used a local mirror of the published artifacts. Both Experiments removal
 controls and the existing track and Runtime controls detected the breaks.
@@ -109,24 +139,36 @@ by 1.0.3 on all three JDKs with the staged Experiments JARs. It retained the v1
 metadata and copies, refused direct and age-based deletion and rejected
 ambiguous v1 zero while permitting an explicit v2 zero seed.
 
-For E8–E11 a Java 17 client compiled against RC1 ran on JDK 17, 21 and 25
-with the new staged Experiments JARs, published Runtime RC1 and Train 1.0.4.
+During #300 a Java 17 client compiled against RC1 ran on JDK 17, 21 and 25
+with that revision's staged Experiments JARs, Runtime RC1 and Train 1.0.4.
 It distinguished files and digests, rejected unresolved provider versions
 and malformed digests, accepted matching Train inputs and refused a
 conflicting dataset.
+
+For E12 and E13 the same Java 17 client binary, compiled against Experiments
+RC1 and Train 1.0.4, ran on JDK 17, 21 and 25 with the staged Experiments
+JARs. With the published Train listener, only a matching run supplied with
+the actual training model ID could replay. With the updated listener the
+same run replayed automatically. Both combinations rejected other models,
+different or missing revisions and distinguished shuffle seeds 7 and 8 on
+both schemas. The Train bridge passed japicmp against 1.0.4.
+On JDK 21 the staged reader also reopened a fresh 1.0.3 run and refused
+both deletion and replay with an ambiguous zero seed. Uninterrupted and
+resumed North Star runs retained their metadata and artifact hashes with
+both listeners. Replay succeeded with the updated listener and refused
+the missing model ID with the unmodified Train 1.0.4 listener.
 
 The original checkout passed both report scripts even with the Experiments
 reports removed. The shared checks cover both modules, planner locks,
 the Train listener and North Star readback on all applicable JDKs.
 Both scripts rejected each missing report and each skipped case across
-nine representative suites. All 36
-negative checks failed for the expected reason and both scripts passed
-again after report restoration.
+nine representative suites. All 36 negative checks failed for the
+expected reason and both scripts passed again after report restoration.
 
 | ADR-031 gate | Evidence and outstanding work |
 | --- | --- |
 | 1. Public API | Pass for package scope. Both modules use `io.cortexj.experiments` or its `local` subpackage. No public `experimental.*` types. |
-| 2. TCK and persistence | Local contract coverage. [#198](https://github.com/okostiukevych/CortexJ/issues/198), [#199](https://github.com/okostiukevych/CortexJ/issues/199), [#200](https://github.com/okostiukevych/CortexJ/issues/200) and [#230](https://github.com/okostiukevych/CortexJ/issues/230) are closed. The 27 tests include four provider-neutral scenarios, seven additional local contract cases, three integration cases, eleven local regressions and two API tests. |
+| 2. TCK and persistence | Local contract coverage. [#198](https://github.com/okostiukevych/CortexJ/issues/198), [#199](https://github.com/okostiukevych/CortexJ/issues/199), [#200](https://github.com/okostiukevych/CortexJ/issues/200) and [#230](https://github.com/okostiukevych/CortexJ/issues/230) are closed. The 30 tests include four provider-neutral scenarios, seven additional local contract cases, three integration cases, fourteen local regressions and two API tests. |
 | 3. Independent version | Staging passed. No stable track tag or public promotion artifacts yet. See the release plan below. |
 | 4. Binary compatibility | Both staged comparisons against 1.0.4-RC1 reported no binary incompatibilities. Removing `RetentionPolicy.keepLast(int)` and `LocalExperimentStore.root()` independently triggered `METHOD_REMOVED` against the staged 1.0.4 baseline during the audit. The PR checks both against public RC1 until promotion. Main still uses `none` and `true`. |
 | 5. Smoke | Local readback passed for uninterrupted and resumed North Star runs with staged JARs. Each preserved model, fingerprint, seed 42, metrics and all three output hashes including the lockfile. The North Star test checks both paths. |
@@ -143,6 +185,11 @@ rehearsal selected the two Experiments artifacts at **1.0.4**, parent and
 detached BOM at **1.0.4-RC6**. Data, Tensor, Train and Research stay at
 1.0.4. Runtime, Eval and Lab stay at 1.0.4-RC1. Recheck availability before
 tagging `experiments-1.0.4`.
+
+The updated listener belongs to `cortexj-train-experiments`. Ship it with
+fresh Train coordinates. An Experiments-only release keeps the existing
+Train 1.0.4 binary and requires the explicit model ID step above for Train
+replay. Do not overwrite any published Train artifact.
 
 Runtime owns the new `ExecutionCandidate.runtimeVersion()` accessor,
 its builder method and planner propagation. These changes ship with fresh
@@ -175,7 +222,7 @@ the published JARs before changing maturity labels.
    compatibility, replay eligibility or safe ownership rules across tools.
 3. **Minimum solution.** Keep the store SPI, local provider, immutable
    snapshots and shared provenance schema. Use Runtime's lock contract.
-4. **Acceptance.** Require E1–E11, the local TCK, actual v1 migration
+4. **Acceptance.** Require E1–E13, the local TCK, actual v1 migration
    fixtures, two North Star readbacks and a clean consumer on supported JDKs.
 5. **Runtime impact.** Dependency direction remains Experiments to Runtime
    API and provenance. Keep the architecture guards green.
@@ -207,3 +254,5 @@ the published JARs before changing maturity labels.
 [e9]: https://github.com/okostiukevych/CortexJ/blob/1e2cd310cc95bad63902f44c11de4a967397b03a/experiments/experiments-api/src/main/java/io/cortexj/experiments/ExperimentAutoCapture.java#L148-L179
 [e10]: https://github.com/okostiukevych/CortexJ/blob/1e2cd310cc95bad63902f44c11de4a967397b03a/api/src/main/java/io/cortexj/planner/ModelLockfile.java#L230-L247
 [e11]: https://github.com/okostiukevych/CortexJ/blob/1e2cd310cc95bad63902f44c11de4a967397b03a/experiments/experiments-api/src/main/java/io/cortexj/experiments/ExperimentAutoCapture.java#L115-L116
+[e12]: https://github.com/okostiukevych/CortexJ/blob/e8831c1be8e101871dc681e712311f7524d57736/train/train-experiments/src/main/java/io/cortexj/train/experiments/ExperimentTrainingListener.java#L29-L41
+[e13]: https://github.com/okostiukevych/CortexJ/blob/e8831c1be8e101871dc681e712311f7524d57736/experiments/experiments-api/src/main/java/io/cortexj/experiments/ExperimentAutoCapture.java#L211-L219

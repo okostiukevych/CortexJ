@@ -2,6 +2,7 @@ package io.cortexj.experiments;
 
 import io.cortexj.meta.ModelIdentity;
 import io.cortexj.planner.ModelLockfile;
+import io.cortexj.provenance.ProvenanceManifest;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -56,6 +57,7 @@ public final class ExperimentAutoCapture {
             return backend;
         }
 
+        /** Includes each additional provenance seed as {@code seed.<name>}. */
         public Map<String, String> parameters() {
             return new LinkedHashMap<String, String>(parameters);
         }
@@ -133,7 +135,18 @@ public final class ExperimentAutoCapture {
                                            String backend, long seed) {
         validateLock(values);
         checkParameter(values, "cortexj.seed", Long.toString(seed));
+        checkParameter(values, "seed.seed", Long.toString(seed));
         // ExperimentTrainingListener records the manifest as ordinary parameters.
+        if (values.containsKey("training.schema")) {
+            ProvenanceManifest.readableVersion(required("training schema", values.get("training.schema")));
+            // Train 1.0.4 omitted the model ID. The run's model cannot prove what was trained.
+            required("training model", values.get("training.model"));
+            revision("training revision", values.get("training.revision"));
+            required("training dataset", values.get("training.dataset"));
+            required("training backend", values.get("training.backend"));
+            required("training seed", values.get("seed.training.0"));
+        }
+        checkParameter(values, "training.model", model.id());
         checkParameter(values, "training.dataset", fingerprint);
         checkParameter(values, "training.revision", model.revision());
         checkParameter(values, "training.backend", backend);
@@ -209,11 +222,20 @@ public final class ExperimentAutoCapture {
             throw new IllegalArgumentException("Record disagrees with provenance for " + record.id());
         }
         validateInputs(provenance.model(), record.datasetFingerprint(), record.backend());
-        Long seed = provenance.seeds().get("seed");
+        Map<String, Long> seeds = provenance.seeds();
+        Long seed = seeds.get("seed");
         // The original writer serialized an absent seed as zero.
         if (seed == null || (record.schemaVersion() == 1 && seed == 0L)) {
             throw new IllegalArgumentException("Missing or ambiguous seed for rerun");
         }
+        // Merge only into the descriptor copy, after comparing the original parameters.
+        seeds.forEach((name, value) -> {
+            if (!"seed".equals(name)) {
+                String key = "seed." + name;
+                checkParameter(params, key, value.toString());
+                params.put(key, value.toString());
+            }
+        });
         validateParameters(params, provenance.model(), record.datasetFingerprint(), record.backend(), seed);
         return new RerunDescriptor(provenance.model(), record.id(), record.name(), seed,
                 record.datasetFingerprint(), record.backend(), params);

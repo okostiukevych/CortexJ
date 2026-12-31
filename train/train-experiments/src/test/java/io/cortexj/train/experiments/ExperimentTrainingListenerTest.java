@@ -7,11 +7,13 @@ import io.cortexj.experiments.ExperimentStore;
 import io.cortexj.experiments.local.LocalExperimentStore;
 import io.cortexj.meta.ModelIdentity;
 import io.cortexj.train.TrainingBackend;
+import io.cortexj.train.TrainingContracts;
 import io.cortexj.train.TrainingJobs;
 import io.cortexj.train.TrainingRequest;
 import io.cortexj.train.TrainingResult;
 import io.cortexj.train.TrainingStrategy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +27,50 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ExperimentTrainingListenerTest {
 
     @Test
-    void replayRejectsContradictoryTrainingInputs(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+    void replayBindsTheActualTrainingModel(@TempDir Path root) throws Exception {
+        var expected = ModelIdentity.of("org/model-A", "r123");
+        for (var trained : List.of(expected, ModelIdentity.of("org/model-B", "r123"),
+                ModelIdentity.of(expected.id(), null))) {
+            var request = TrainingRequest.builder().model(trained.id()).dataset("fp")
+                    .strategy(TrainingStrategy.LORA).parameter("optimizer", "sgd").parameter("loss", "mse");
+            if (trained.revision() != null) request.parameter("revision", trained.revision());
+            var result = new TrainingResult("job", trained, "out", Map.of(),
+                    new TrainingResult.ProvenanceHolder("fp", List.of(42L, 7L), "cpu", "cpu",
+                            Map.of("out", "a".repeat(64)))).withManifest(request.build());
+            if (trained.revision() != null) TrainingContracts.requireManifest(result.manifest().orElseThrow());
+            var run = new LocalExperimentStore(root).start("trial", 42L, "fp", expected, "cpu");
+            try (run) {
+                // A caller's stale values cannot supply missing evidence for the completed job.
+                run.parameter("training.model", expected.id());
+                run.parameter("training.revision", expected.revision());
+                new ExperimentTrainingListener(run).onComplete(result);
+            }
+            var saved = new LocalExperimentStore(root).get(run.id());
+            assertEquals(trained.id(), saved.parameters().get("training.model"));
+            if (expected.equals(trained)) {
+                var replay = ExperimentAutoCapture.rerunDescriptorOf(saved);
+                assertEquals(expected, replay.model());
+                assertEquals("7", replay.parameters().get("seed.training.1"));
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.rerunDescriptorOf(saved));
+            }
+        }
+    }
+
+    @Test
+    void completionWithoutManifestRemainsObservationOnly(@TempDir Path root) throws Exception {
+        var model = ModelIdentity.of("org/model", "r123");
+        var run = new LocalExperimentStore(root).start("trial", 42L, "fp", model, "cpu");
+        try (run) {
+            new ExperimentTrainingListener(run).onComplete(new TrainingResult("job", model, "out", Map.of(), null));
+        }
+        var saved = new LocalExperimentStore(root).get(run.id());
+        assertEquals("out", saved.metrics().get("artifact"));
+        assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.rerunDescriptorOf(saved));
+    }
+
+    @Test
+    void replayRejectsContradictoryTrainingInputs(@TempDir Path root) throws Exception {
         var store = new LocalExperimentStore(root);
         var model = ModelIdentity.of("org/model", "abc123");
         for (String field : List.of("match", "dataset", "revision", "backend", "seed")) {
@@ -54,7 +99,7 @@ class ExperimentTrainingListenerTest {
     }
 
     @Test
-    void failedSecondProjectionPreservesFirstMetric(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+    void failedSecondProjectionPreservesFirstMetric(@TempDir Path root) throws Exception {
         var events = new java.util.ArrayList<String>();
         var backend = new io.cortexj.train.AdapterTraining.Provider() {
             private int projections;
