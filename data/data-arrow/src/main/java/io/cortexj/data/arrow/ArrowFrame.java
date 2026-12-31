@@ -8,17 +8,18 @@ import io.cortexj.data.SimpleColumn;
 import io.cortexj.data.SimpleFrame;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
+import org.apache.arrow.vector.BaseIntVector;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
+import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.Float8Vector;
-import org.apache.arrow.vector.UInt1Vector;
-import org.apache.arrow.vector.UInt2Vector;
-import org.apache.arrow.vector.UInt4Vector;
+import org.apache.arrow.vector.FloatingPointVector;
 import org.apache.arrow.vector.UInt8Vector;
 import org.apache.arrow.vector.VarCharVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowFileReader;
 import org.apache.arrow.vector.ipc.ArrowFileWriter;
+import org.apache.arrow.vector.ipc.ArrowReader;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
 import org.apache.arrow.vector.ipc.ArrowStreamWriter;
 import org.apache.arrow.vector.ipc.SeekableReadChannel;
@@ -33,12 +34,12 @@ import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
  * Arrow IPC file adapter (ADR-019): round-trip between Arrow files and
- * CortexJ frames. Supported types: BIGINT, DOUBLE, BOOLEAN, VARCHAR.
+ * CortexJ frames. Read plain and dictionary-encoded integers, floating
+ * point values, booleans and UTF-8 text. Write plain vectors.
  * The library never leaks into data-api signatures.
  */
 public final class ArrowFrame {
@@ -83,13 +84,13 @@ public final class ArrowFrame {
     }
 
     /** Materialize the remaining batches without closing the caller-owned reader. */
-    public static Frame readBatches(org.apache.arrow.vector.ipc.ArrowReader reader)
+    public static Frame readBatches(ArrowReader reader)
             throws IOException {
         List<String> names = new ArrayList<String>();
         List<ColType> types = new ArrayList<ColType>();
-        for (Field field : reader.getVectorSchemaRoot().getSchema().getFields()) {
-            names.add(field.getName());
-            types.add(columnType(field));
+        for (FieldVector vector : reader.getVectorSchemaRoot().getFieldVectors()) {
+            names.add(vector.getName());
+            types.add(columnType(valueVector(reader, vector).getField()));
         }
         List<List<Object>> columns = new ArrayList<List<Object>>();
         for (int i = 0; i < names.size(); i++) {
@@ -109,7 +110,7 @@ public final class ArrowFrame {
         while (reader.loadNextBatch()) {
             VectorSchemaRoot root = reader.getVectorSchemaRoot();
             for (int c = 0; c < names.size(); c++) {
-                readColumn(root, c, types.get(c), columns.get(c));
+                readColumn(reader, root.getVector(c), root.getRowCount(), types.get(c), columns.get(c));
             }
         }
         List<Column<?>> frameColumns = new ArrayList<Column<?>>(names.size());
@@ -187,73 +188,50 @@ public final class ArrowFrame {
         throw new IOException("unsupported Arrow type " + type + ": " + field.getName());
     }
 
-    private static void readColumn(VectorSchemaRoot root, int index, ColType type,
-                                   List<Object> values) {
-        org.apache.arrow.vector.FieldVector raw = root.getVector(index);
-        switch (type) {
-            case LONG: {
-                for (int r = 0; r < root.getRowCount(); r++) {
-                    if (raw.isNull(r)) {
-                        values.add(null);
-                    } else if (raw instanceof UInt1Vector v) {
-                        values.add((long) Byte.toUnsignedInt(v.get(r)));
-                    } else if (raw instanceof UInt2Vector v) {
-                        values.add((long) v.get(r));
-                    } else if (raw instanceof UInt4Vector v) {
-                        values.add(Integer.toUnsignedLong(v.get(r)));
-                    } else if (raw instanceof BigIntVector v) {
-                        values.add(Long.valueOf(v.get(r)));
-                    } else if (raw instanceof org.apache.arrow.vector.IntVector v) {
-                        values.add(Long.valueOf(v.get(r)));
-                    } else if (raw instanceof org.apache.arrow.vector.SmallIntVector v) {
-                        values.add(Long.valueOf(v.get(r)));
-                    } else if (raw instanceof org.apache.arrow.vector.TinyIntVector v) {
-                        values.add(Long.valueOf(v.get(r)));
-                    } else {
-                        Object obj = raw.getObject(r);
-                        values.add(obj == null ? null : ((Number) obj).longValue());
-                    }
-                }
-                break;
-            }
-            case DOUBLE: {
-                for (int r = 0; r < root.getRowCount(); r++) {
-                    if (raw.isNull(r)) {
-                        values.add(null);
-                    } else if (raw instanceof Float8Vector v) {
-                        values.add(Double.valueOf(v.get(r)));
-                    } else if (raw instanceof org.apache.arrow.vector.Float4Vector v) {
-                        values.add(Double.valueOf(v.get(r)));
-                    } else {
-                        Object obj = raw.getObject(r);
-                        values.add(obj == null ? null : ((Number) obj).doubleValue());
-                    }
-                }
-                break;
-            }
-            case BOOLEAN: {
-                BitVector vector = (BitVector) raw;
-                for (int r = 0; r < root.getRowCount(); r++) {
-                    values.add(vector.isNull(r) ? null : Boolean.valueOf(vector.get(r) == 1));
-                }
-                break;
-            }
-            case STRING:
-            default: {
-                if (raw instanceof UInt8Vector unsigned) {
-                    for (int r = 0; r < root.getRowCount(); r++) {
-                        values.add(unsigned.isNull(r) ? null : Long.toUnsignedString(unsigned.get(r)));
-                    }
-                    break;
-                }
-                VarCharVector vector = (VarCharVector) raw;
-                for (int r = 0; r < root.getRowCount(); r++) {
-                    values.add(vector.isNull(r) ? null
-                            : new String(vector.get(r), StandardCharsets.UTF_8));
-                }
-                break;
-            }
+    // The reader owns both vectors. Only the indices live in the record batch.
+    private static FieldVector valueVector(ArrowReader reader, FieldVector vector) throws IOException {
+        var encoding = vector.getField().getDictionary();
+        if (encoding == null) return vector;
+        var dictionary = reader.lookup(encoding.getId());
+        if (dictionary == null || !(vector instanceof BaseIntVector)) {
+            throw new IOException("Invalid Arrow dictionary " + encoding.getId() + " for " + vector.getName());
         }
+        return dictionary.getVector();
+    }
+
+    private static void readColumn(ArrowReader reader, FieldVector vector, int rows, ColType type,
+                                   List<Object> values) throws IOException {
+        // A stream can replace a dictionary between batches. Copy the logical values now.
+        FieldVector data = valueVector(reader, vector);
+        if (data == vector) {
+            for (int row = 0; row < rows; row++) values.add(cell(data, type, row));
+            return;
+        }
+        BaseIntVector indices = (BaseIntVector) vector;
+        for (int row = 0; row < rows; row++) {
+            if (indices.isNull(row)) {
+                values.add(null);
+                continue;
+            }
+            long key = indices.getValueAsLong(row);
+            if (key < 0 || key >= data.getValueCount()) {
+                throw new IOException("Invalid dictionary index " + key + " for " + vector.getName());
+            }
+            values.add(cell(data, type, (int) key));
+        }
+    }
+
+    private static Object cell(FieldVector data, ColType type, int row) {
+        if (data.isNull(row)) return null;
+        return switch (type) {
+            case LONG -> ((BaseIntVector) data).getValueAsLong(row);
+            // Float2Vector.getObject returns the raw binary16 bits as a Short.
+            case DOUBLE -> ((FloatingPointVector) data).getValueAsDouble(row);
+            case BOOLEAN -> ((BitVector) data).get(row) == 1;
+            case STRING -> data instanceof UInt8Vector unsigned
+                    ? Long.toUnsignedString(unsigned.get(row))
+                    : new String(((VarCharVector) data).get(row), StandardCharsets.UTF_8);
+        };
     }
 
     private static void writeColumn(VectorSchemaRoot root, int index, ColType type,
