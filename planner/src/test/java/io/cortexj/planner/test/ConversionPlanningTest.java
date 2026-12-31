@@ -83,6 +83,7 @@ class ConversionPlanningTest {
                 .plan(ExecutionRequest.forModel(MODEL));
 
         assertTrue(plan.selected().requiresConversion());
+        assertEquals("1.0", io.cortexj.planner.ModelLockfile.fromPlan(plan).runtimeVersion());
         ConversionStep step = plan.selected().conversion();
         assertEquals("test-st-gguf", step.converterId());
         assertEquals("model.safetensors", step.sourceArtifactId());

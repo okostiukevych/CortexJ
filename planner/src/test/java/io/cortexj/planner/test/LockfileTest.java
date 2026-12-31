@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +62,27 @@ class LockfileTest {
         metadata.put("quantization", "q6_k");
         return new ModelArtifact.Abstract(id, ArtifactFormat.GGUF, sizeBytes, Checksum.sha256(sha256), metadata) {
         };
+    }
+
+    @Test
+    void selectedRuntimeVersionSurvivesLockfileRoundTrip() throws Exception {
+        ExecutionPlan plan = planner().plan(ExecutionRequest.forModel(MODEL));
+        ModelLockfile lock = ModelLockfile.fromPlan(plan);
+        Path file = tempDir.resolve("model.lock");
+        lock.writeTo(file);
+        ModelLockfile parsed = ModelLockfile.readFrom(file);
+        assertEquals("1.0", parsed.runtimeVersion());
+        assertEquals("1.0", parsed.withRuntimeId(parsed.runtimeId()).runtimeVersion());
+        assertEquals("1.0", parsed.withRuntimeId(" " + parsed.runtimeId().toUpperCase(java.util.Locale.ROOT)).runtimeVersion());
+        assertNull(parsed.withRuntimeId("different").runtimeVersion());
+    }
+
+    @Test
+    void lockfileNeverRelabelsAnotherChecksumAsSha256() {
+        ModelArtifact artifact = new ModelArtifact.Abstract("model.gguf", ArtifactFormat.GGUF, 1000L,
+                Checksum.of("other", "0123456789abcdef"), null) {};
+        ExecutionPlan plan = planner(artifact).plan(ExecutionRequest.forModel(MODEL));
+        assertThrows(IllegalArgumentException.class, () -> ModelLockfile.fromPlan(plan));
     }
 
     @Test

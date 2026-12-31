@@ -1,6 +1,7 @@
 package io.cortexj.train.experiments;
 
 import io.cortexj.experiments.Experiment;
+import io.cortexj.experiments.ExperimentAutoCapture;
 import io.cortexj.experiments.ExperimentRecord;
 import io.cortexj.experiments.ExperimentStore;
 import io.cortexj.experiments.local.LocalExperimentStore;
@@ -15,11 +16,42 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ExperimentTrainingListenerTest {
+
+    @Test
+    void replayRejectsContradictoryTrainingInputs(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        var store = new LocalExperimentStore(root);
+        var model = ModelIdentity.of("org/model", "abc123");
+        for (String field : List.of("match", "dataset", "revision", "backend", "seed")) {
+            String dataset = field.equals("dataset") ? "dataset-B" : "dataset-A";
+            String revision = field.equals("revision") ? "other" : model.revision();
+            String backend = field.equals("backend") ? "gpu" : "cpu";
+            long seed = field.equals("seed") ? 43L : 42L;
+            var run = store.start("trial", 42L, "dataset-A", model, "cpu");
+            try (run) {
+                var request = TrainingRequest.builder().model(model.id()).dataset(dataset)
+                        .strategy(TrainingStrategy.LORA).parameter("revision", revision).build();
+                var result = new TrainingResult("job", ModelIdentity.of(model.id(), revision), "out", Map.of(),
+                        new TrainingResult.ProvenanceHolder(dataset, List.of(seed), backend, "cpu", Map.of()))
+                        .withManifest(request);
+                new ExperimentTrainingListener(run).onComplete(result);
+            }
+            var record = new LocalExperimentStore(root).get(run.id());
+            assertEquals(dataset, record.parameters().get("training.dataset"));
+            if (field.equals("match")) {
+                assertEquals(dataset, ExperimentAutoCapture.rerunDescriptorOf(record).datasetFingerprint());
+            } else {
+                assertThrows(IllegalArgumentException.class,
+                        () -> ExperimentAutoCapture.rerunDescriptorOf(record), field);
+            }
+        }
+    }
 
     @Test
     void failedSecondProjectionPreservesFirstMetric(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
