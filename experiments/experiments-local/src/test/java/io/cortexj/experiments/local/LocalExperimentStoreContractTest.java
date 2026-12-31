@@ -165,6 +165,9 @@ class LocalExperimentStoreContractTest extends ExperimentStoreContract {
         Path marker = Files.writeString(tempDir.resolve(id).resolve("artifacts").resolve("extra"), "keep");
         assertThrows(IllegalStateException.class, () -> store.delete(id));
         assertEquals("keep", Files.readString(marker));
+        assertThrows(IllegalStateException.class, store::list);
+        Files.delete(marker);
+        assertNotNull(store.get(id));
         if (!System.getProperty("os.name").startsWith("Windows")) {
             Files.createSymbolicLink(tempDir.resolve("run-alias"), tempDir.resolve(id));
             assertNull(store.get("run-alias"));

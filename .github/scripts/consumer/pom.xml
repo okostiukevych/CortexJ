@@ -21,6 +21,10 @@
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-local</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
       <artifactId>cortexj-tensor-cpu</artifactId>
     </dependency>
     <dependency>

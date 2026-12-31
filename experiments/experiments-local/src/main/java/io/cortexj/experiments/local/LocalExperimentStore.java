@@ -3,6 +3,7 @@ package io.cortexj.experiments.local;
 import io.cortexj.experiments.Experiment;
 import io.cortexj.experiments.ExperimentRecord;
 import io.cortexj.experiments.ExperimentStore;
+import io.cortexj.experiments.RetentionPolicy;
 import io.cortexj.meta.ModelIdentity;
 import io.cortexj.provenance.ProvenanceManifest;
 
@@ -10,9 +11,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.LinkOption;
-import io.cortexj.experiments.RetentionPolicy;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -26,7 +27,9 @@ import java.util.Properties;
  * Filesystem experiment store: one directory per run with
  * {@code manifest.properties}, {@code metrics.properties} and an
  * {@code artifacts/} folder. Artifacts are copied, never moved.
- * Properties files only - no Jackson.
+ * Repeated file names receive a numeric prefix, starting at 2-. Reads
+ * verify the complete v2 artifact inventory and hashes. Legacy v1 runs
+ * are read-only because their files cannot be verified.
  */
 public final class LocalExperimentStore implements ExperimentStore {
 
@@ -115,6 +118,7 @@ public final class LocalExperimentStore implements ExperimentStore {
             throw new IllegalStateException("Invalid experiment identity: " + id);
         }
         Properties metrics = load(runDirectory.resolve("metrics.properties"));
+        Map<String, String> hashes = stringMap(manifest, "checksum.");
         List<String> artifacts = new ArrayList<String>();
         Path artifactsDirectory = runDirectory.resolve("artifacts");
         if (!Files.isDirectory(artifactsDirectory, LinkOption.NOFOLLOW_LINKS)) {
@@ -125,10 +129,16 @@ public final class LocalExperimentStore implements ExperimentStore {
                 if (!Files.isRegularFile(artifact, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IllegalStateException("Invalid artifact: " + id);
                 }
+                if (schemaVersion >= 2 && !checksum(artifact).equals(hashes.get(String.valueOf(artifact.getFileName())))) {
+                    throw new IllegalStateException("Modified or untracked artifact in " + id);
+                }
                 artifacts.add(artifact.toAbsolutePath().toString());
             }
         } catch (IOException e) {
             throw new UncheckedIOException("cannot list artifacts under " + artifactsDirectory, e);
+        }
+        if (schemaVersion >= 2 && hashes.size() != artifacts.size()) {
+            throw new IllegalStateException("Missing artifacts for " + id);
         }
         Map<String, String> parameters = stringMap(manifest, "parameter.");
         ProvenanceManifest.Builder provenance = ProvenanceManifest.builder().schemaVersion(version)
@@ -144,7 +154,7 @@ public final class LocalExperimentStore implements ExperimentStore {
                 .createdAtMillis(Long.parseLong(manifest.getProperty("createdAtMillis", "0")));
         parameters.forEach(provenance::parameter);
         stringMap(manifest, "seed.").forEach((key, value) -> provenance.seed(key, Long.parseLong(value)));
-        stringMap(manifest, "checksum.").forEach(provenance::checksum);
+        hashes.forEach(provenance::checksum);
         stringMap(manifest, "parent.").values().forEach(provenance::parentArtifact);
         return new ExperimentRecord(
                 schemaVersion,
@@ -199,21 +209,9 @@ public final class LocalExperimentStore implements ExperimentStore {
                 || !Files.isRegularFile(dir.resolve("metrics.properties"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalStateException("Refusing to remove unverified or protected run " + run.id());
         }
-        if (run.schemaVersion() >= 2) {
-            Map<String, String> hashes = run.provenance().checksums();
-            if (hashes.size() != run.artifacts().size()) {
-                throw new IllegalStateException("Untracked or missing artifacts for " + run.id());
-            }
-            for (String artifact : run.artifacts()) {
-                Path path = Path.of(artifact);
-                try {
-                    if (!checksum(path).equals(hashes.get(String.valueOf(path.getFileName())))) {
-                        throw new IllegalStateException("Modified artifact in " + run.id());
-                    }
-                } catch (IOException ex) {
-                    throw new UncheckedIOException(ex);
-                }
-            }
+        // A v1 directory has neither a bound run id nor an authoritative inventory.
+        if (run.schemaVersion() == 1) {
+            throw new IllegalStateException("Refusing to delete legacy run " + run.id());
         }
         try (var entries = Files.list(dir)) {
             if (entries.anyMatch(path -> Files.isSymbolicLink(path)
@@ -361,18 +359,31 @@ public final class LocalExperimentStore implements ExperimentStore {
         @Override
         public void artifact(Path artifact) {
             requireOpen();
-            if (artifact == null || !Files.isRegularFile(artifact)) {
-                throw new IllegalArgumentException("artifact must be an existing file: " + artifact);
-            }
-            java.nio.file.Path artifactName = artifact.getFileName();
-            if (artifactName == null) {
-                throw new IllegalArgumentException("artifact path has no file name: " + artifact);
-            }
-            Path target = runDirectory.resolve("artifacts").resolve(artifactName.toString());
             try {
-                Files.copy(artifact, target, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                throw new UncheckedIOException("cannot copy artifact into " + target, e);
+                copyArtifact(artifact);
+            } catch (RuntimeException failure) {
+                discardAfterFailure(failure);
+                throw failure;
+            }
+        }
+
+        private void copyArtifact(Path source) {
+            Path fileName = source == null ? null : source.getFileName();
+            if (fileName == null || !Files.isRegularFile(source)) {
+                throw new IllegalArgumentException("artifact must be an existing file: " + source);
+            }
+            String name = fileName.toString();
+            Path copies = runDirectory.resolve("artifacts");
+            for (int index = 1; ; index++) {
+                Path target = copies.resolve(index == 1 ? name : index + "-" + name);
+                try {
+                    Files.copy(source, target);
+                    return;
+                } catch (FileAlreadyExistsException collision) {
+                    // Also handles case aliases and names already carrying a numeric prefix.
+                } catch (IOException failure) {
+                    throw new UncheckedIOException("Cannot copy artifact into " + target, failure);
+                }
             }
         }
 
@@ -391,6 +402,23 @@ public final class LocalExperimentStore implements ExperimentStore {
             if (closed) {
                 return;
             }
+            try {
+                commit();
+            } catch (RuntimeException failure) {
+                discardAfterFailure(failure);
+                throw failure;
+            }
+        }
+
+        private void discardAfterFailure(RuntimeException failure) {
+            try {
+                abort();
+            } catch (IOException | RuntimeException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+        }
+
+        private void commit() {
             Properties manifestProperties = new Properties();
             manifestProperties.setProperty("schemaVersion", String.valueOf(ExperimentRecord.CURRENT_SCHEMA_VERSION));
             manifestProperties.setProperty("run.id", id);
@@ -448,10 +476,11 @@ public final class LocalExperimentStore implements ExperimentStore {
         @Override
         public void abort() throws IOException {
             if (closed) return;
+            // Even a cleanup error must never turn a later close into a commit.
+            closed = true;
             try (var paths = Files.walk(runDirectory)) {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
             }
-            closed = true;
         }
 
         private void requireOpen() {

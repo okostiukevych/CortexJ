@@ -7,27 +7,38 @@ cp pom.xml "$fixture/"
 
 # Use the published baseline selected by each module. Only the expected
 # removal counts as a successful negative control.
-check_data_removal() {
-    local module=$1 class=$2 method=$3 argument=$4
-    local dir="data/data-$module"
-    local source="$dir/src/main/java/io/cortexj/data/$class.java"
-    local owner="io.cortexj.data.${class//\//.}"
-    local log="$fixture/data-$module.log"
+check_module_removal() {
+    local track=$1 module=$2 class=$3 method=$4 argument=$5
+    shift 5
+    local dir="$track/$track-$module"
+    local source="$dir/src/main/java/io/cortexj/$track/$class.java"
+    local owner="io.cortexj.$track.${class//\//.}"
+    local log="$fixture/$track-$module.log"
     mkdir -p "$fixture/$dir"
     cp -R "$dir"/{src,pom.xml} "$fixture/$dir/"
     sed "s/$method(/removedForTest(/g" "$source" > "$fixture/$source"
-    if mvn -B -f "$fixture/$dir/pom.xml" verify -Pcompat -Dmaven.test.skip=true > "$log" 2>&1; then
-        echo "Data compatibility gate accepted removal of $owner.$method($argument)" >&2
+    if mvn -B -f "$fixture/$dir/pom.xml" verify -Pcompat -Dmaven.test.skip=true "$@" > "$log" 2>&1; then
+        echo "$track compatibility gate accepted removal of $owner.$method($argument)" >&2
         exit 1
     fi
     if ! grep -Fq "$owner.$method($argument):METHOD_REMOVED" "$log"; then
         cat "$log" >&2
         exit 1
     fi
-    echo "Data compatibility gate detected removal of $owner.$method($argument)"
+    echo "$track compatibility gate detected removal of $owner.$method($argument)"
 }
-check_data_removal api Fingerprint sha256Hex java.lang.String
-check_data_removal arrow arrow/ArrowFrame readStream java.io.InputStream
+check_module_removal data api Fingerprint sha256Hex java.lang.String
+check_module_removal data arrow arrow/ArrowFrame readStream java.io.InputStream
+
+# Until promotion compare against the published RC1. Once enabled, use the
+# actual track settings so disabling the compatibility gate breaks CI.
+experiment_flags=()
+if grep -Fq '<cortexj.experiments.baseline>none</cortexj.experiments.baseline>' pom.xml; then
+    experiment_flags=(-Dcortexj.experiments.baseline=1.0.4-RC1 -Dcortexj.compat.experiments.skip=false)
+    mvn -B -ntp -pl experiments/experiments-local -am verify -Pcompat -DskipTests "${experiment_flags[@]}"
+fi
+check_module_removal experiments api RetentionPolicy keepLast int "${experiment_flags[@]}"
+check_module_removal experiments local local/LocalExperimentStore root "" "${experiment_flags[@]}"
 
 # Use the default Tensor settings, so accidentally disabling the gate fails CI.
 mkdir -p "$fixture/tensor/tensor-api"

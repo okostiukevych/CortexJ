@@ -2,9 +2,11 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from contract_reports import require_experiments
 from release_plan import TRACKS, reactor, require
 
 artifacts = reactor()
+require_experiments()
 track_count = sum(track in TRACKS for track, version in artifacts.values())
 
 # Surefire discovers tests per module. A service added to a new module

@@ -1,4 +1,8 @@
 import io.cortexj.CortexJ;
+import io.cortexj.experiments.ExperimentAutoCapture;
+import io.cortexj.experiments.ExperimentStore;
+import io.cortexj.experiments.local.LocalExperimentStore;
+import io.cortexj.planner.ModelLockfile;
 import io.cortexj.nn.Linear;
 import io.cortexj.research.Cards;
 import io.cortexj.research.FileCardStore;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,6 +27,31 @@ class ReleaseConsumerTest {
         Path jar = Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
         assertEquals("cortexj-" + artifact + "-" + System.getProperty("expected." + group) + ".jar",
                 jar.getFileName().toString());
+    }
+
+    @Test
+    void experimentRoundTripWithImportedBom(@TempDir Path root) throws Exception {
+        loaded(ExperimentStore.class, "experiments-api", "experiments");
+        loaded(LocalExperimentStore.class, "experiments-local", "experiments");
+        loaded(ModelLockfile.class, "api", "runtime");
+        var lock = ModelLockfile.builder("org/m").revision("abc").runtimeId("cpu")
+                .runtimeVersion("1").platformVersion("1").build();
+        var captured = ExperimentAutoCapture.captureLocked(new LocalExperimentStore(root),
+                "éпоха", 5L, "fp", lock, "cpu", "rev1", "rev2", null, Map.of("Ключ", " a\nb"), Map.of("m", "1"));
+        var store = new LocalExperimentStore(root);
+        var saved = store.get(captured.id());
+        assertEquals(captured.name(), saved.name());
+        assertEquals(" a\nb", saved.parameters().get("Ключ"));
+        assertEquals("1", saved.metrics().get("m"));
+        assertEquals(5L, ExperimentAutoCapture.rerunDescriptorOf(saved).seed());
+        assertEquals(2, saved.schemaVersion());
+        assertEquals(System.getProperty("expected.runtime"), saved.provenance().platformVersion());
+        var active = store.start("active", 1L, "fp", saved.provenance().model(), "cpu");
+        active.abort();
+        active.close();
+        assertNull(store.get(active.id()));
+        assertTrue(store.delete(saved.id()));
+        assertTrue(store.list().isEmpty());
     }
 
     @Test
