@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-parent</artifactId>
-  <version>1.0.4-RC4</version>
+  <version>1.0.4-RC5</version>
   <packaging>pom</packaging>
 
   <name>CortexJ Parent</name>
@@ -59,9 +59,9 @@
         <cortexj.compat.skip>true</cortexj.compat.skip>
         <cortexj.compat.module.skip>true</cortexj.compat.module.skip>
         <!-- ADR-030: track versions are independent of Runtime. -->
-        <cortexj.bom.version>1.0.4-RC4</cortexj.bom.version>
+        <cortexj.bom.version>1.0.4-RC5</cortexj.bom.version>
         <cortexj.runtime.version>1.0.4-RC1</cortexj.runtime.version>
-        <cortexj.data.version>1.0.4-RC1</cortexj.data.version>
+        <cortexj.data.version>1.0.4</cortexj.data.version>
         <cortexj.eval.version>1.0.4-RC1</cortexj.eval.version>
         <cortexj.experiments.version>1.0.4-RC1</cortexj.experiments.version>
         <cortexj.lab.version>1.0.4-RC1</cortexj.lab.version>

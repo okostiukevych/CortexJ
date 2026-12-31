@@ -1,6 +1,6 @@
-# ADR-040 — Data promotion review
+# ADR-040 — Data 1.0.4
 
-**Proposed on 2026-12-30.** [#197](https://github.com/okostiukevych/CortexJ/issues/197)
+**Accepted on 2026-12-31.** [#197](https://github.com/okostiukevych/CortexJ/issues/197)
 belongs to [#189](https://github.com/okostiukevych/CortexJ/issues/189).
 The review starts from [main at 24e3840](https://github.com/okostiukevych/CortexJ/commit/24e3840b0caa863704ad0c28bcac2ca8a6e14f5e).
 [PR #293](https://github.com/okostiukevych/CortexJ/pull/293) addressed D1–D4.
@@ -13,10 +13,12 @@ After [PR #297](https://github.com/okostiukevych/CortexJ/pull/297), the audit of
 [7085f6d](https://github.com/okostiukevych/CortexJ/commit/7085f6d63dfe6786c2dd6aa701eb8cb9605a27a4)
 reproduced D11 and D12 in Arrow IPC files and streams, including on the published RC1.
 [ADR-031](ADR-031-graduation-runbook.md) already defines the runbook.
-This proposal records the Data decision separately. Data remains incubating
-pending CI, maintainer approval, publication and verification.
+The maintainer approved the contract and release after
+[PR #298](https://github.com/okostiukevych/CortexJ/pull/298) fixed both Arrow issues.
+The release commit follows [b9f1b89](https://github.com/okostiukevych/CortexJ/commit/b9f1b899449728733067c5fc57d0f1c67e08b5c8).
+Public verification and compatibility enforcement complete the promotion.
 
-## Proposed contract
+## Accepted contract
 
 Keep the [adapter boundary](ADR-019-dataset-abstraction-vs-adapters.md).
 Freeze the Java signatures of the nine Data artifacts, the materialized
@@ -114,12 +116,12 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
 | ADR-031 gate | Evidence and remaining work |
 | --- | --- |
 | 1. Public API | No `experimental.*` packages in the Data public surface. `SimpleFrame.emptyRows(int)` is additive. |
-| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 37 named regressions to pass. Confirm CI before acceptance. |
-| 3. Independent release | The nine modules currently use `1.0.4-RC1`. Historical `1.0.0` coordinates are occupied. Under [ADR-030](ADR-030-per-track-versioning.md), propose `data-1.0.4` with parent and BOM `1.0.4-RC5`. Recheck availability before tagging. |
+| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 37 named regressions to pass. The maintainer confirmed the PR checks. |
+| 3. Independent release | Eight artifacts already used `1.0.0`. Under [ADR-030](ADR-030-per-track-versioning.md), all nine use `1.0.4` with parent and BOM `1.0.4-RC5`. Other tracks keep their versions. |
 | 4. Binary compatibility | Local japicmp passed against the nine published RC1 JARs. The synthetic Data method removal was detected. After publication verify the new JARs, enable `cortexj.data.baseline=1.0.4` and `cortexj.compat.data.skip=false`, rerun CI and prove removal detection against that baseline. |
-| 5. Demo | All four North Star tests and three architecture guards passed locally. Confirm the PR matrix. |
+| 5. Demo | All four North Star tests and three architecture guards passed locally. The maintainer confirmed the PR matrix. |
 | 6. Documentation | The Data guide describes the changes. After release verification update the README, API tiers, platform page, maturity table and landing page. Cover DuckDB, flat JSONL, one-way Tribuo import and logical identity. Build the site strictly and audit both repositories for stale labels. |
-| 7. Decision | This draft requires maintainer approval of the contract, release and messaging in #197. |
+| 7. Decision | The maintainer approved ADR-040, the release and the documentation scope for #197. |
 | 8. Scope | The report below separates local evidence from the remaining release work. |
 
 ## Local verification
