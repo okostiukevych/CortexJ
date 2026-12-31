@@ -30,15 +30,9 @@ check_module_removal() {
 check_module_removal data api Fingerprint sha256Hex java.lang.String
 check_module_removal data arrow arrow/ArrowFrame readStream java.io.InputStream
 
-# Until promotion compare against the published RC1. Once enabled, use the
-# actual track settings so disabling the compatibility gate breaks CI.
-experiment_flags=()
-if grep -Fq '<cortexj.experiments.baseline>none</cortexj.experiments.baseline>' pom.xml; then
-    experiment_flags=(-Dcortexj.experiments.baseline=1.0.4-RC1 -Dcortexj.compat.experiments.skip=false)
-    mvn -B -ntp -pl experiments/experiments-local -am verify -Pcompat -DskipTests "${experiment_flags[@]}"
-fi
-check_module_removal experiments api RetentionPolicy keepLast int "${experiment_flags[@]}"
-check_module_removal experiments local local/LocalExperimentStore root "" "${experiment_flags[@]}"
+# Verify the published Experiments baseline using the default track settings.
+check_module_removal experiments api RetentionPolicy keepLast int
+check_module_removal experiments local local/LocalExperimentStore root ""
 
 # Use the default Tensor settings, so accidentally disabling the gate fails CI.
 mkdir -p "$fixture/tensor/tensor-api"

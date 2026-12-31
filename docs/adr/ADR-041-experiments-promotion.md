@@ -8,7 +8,8 @@ for [#201](https://github.com/okostiukevych/CortexJ/issues/201) under
 This decision follows [ADR-031](ADR-031-graduation-runbook.md) and
 [ADR-033](ADR-033-provenance-v2.md). The maintainer approved the scope
 after [PR #301](https://github.com/okostiukevych/CortexJ/pull/301) resolved
-E12 and E13 and CI passed. Change maturity labels after public verification.
+E12 and E13 and CI passed. [Experiments 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.4)
+is the first stable release of this contract. See the [migration guide](../../experiments/README.md).
 
 ## Context
 
@@ -123,9 +124,9 @@ Keep the original digest when a file changes.
 
 ## Promotion gates
 
-The JDK 25 clean install passed all 97 projects. Surefire reported 1,212
-passed, 42 skipped and zero failures or errors. Both Research container
-tests skipped in that build passed separately with the local Docker images.
+The release build on JDK 25 passed all 97 projects. Surefire reported
+1,214 passed, 40 skipped and zero failures or errors. The run included
+both Research container tests and five North Star tests.
 All three architecture guards ran. The targeted matrix covered 57 tests
 per JDK on 17, 21 and 25.
 It includes 30 Experiments, 17 planner, five Train bridge and five North
@@ -165,26 +166,25 @@ Both scripts rejected each missing report and each skipped case across
 nine representative suites. All 36 negative checks failed for the
 expected reason and both scripts passed again after report restoration.
 
-| ADR-031 gate | Evidence and outstanding work |
+| ADR-031 gate | Release evidence |
 | --- | --- |
 | 1. Public API | Pass for package scope. Both modules use `io.cortexj.experiments` or its `local` subpackage. No public `experimental.*` types. |
 | 2. TCK and persistence | Local contract coverage. [#198](https://github.com/okostiukevych/CortexJ/issues/198), [#199](https://github.com/okostiukevych/CortexJ/issues/199), [#200](https://github.com/okostiukevych/CortexJ/issues/200) and [#230](https://github.com/okostiukevych/CortexJ/issues/230) are closed. The 30 tests include four provider-neutral scenarios, seven additional local contract cases, three integration cases, fourteen local regressions and two API tests. |
-| 3. Independent version | Staging passed. No stable track tag or public promotion artifacts yet. See the release plan below. |
-| 4. Binary compatibility | Both staged comparisons against 1.0.4-RC1 reported no binary incompatibilities. Removing `RetentionPolicy.keepLast(int)` and `LocalExperimentStore.root()` independently triggered `METHOD_REMOVED` against the staged 1.0.4 baseline during the audit. The PR checks both against public RC1 until promotion. Main still uses `none` and `true`. |
+| 3. Independent version | Published both Experiments modules at 1.0.4 with parent and BOM 1.0.4-RC6. See the verified coordinates below. |
+| 4. Binary compatibility | Both comparisons against RC1 passed. The permanent baseline uses the published 1.0.4 JARs. Removing `RetentionPolicy.keepLast(int)` or `LocalExperimentStore.root()` in isolated copies triggered `METHOD_REMOVED`. |
 | 5. Smoke | Local readback passed for uninterrupted and resumed North Star runs with staged JARs. Each preserved model, fingerprint, seed 42, metrics and all three output hashes including the lockfile. The North Star test checks both paths. |
-| 6. Public documentation | Pending. Correct the site claims about identical run IDs, ordered parameters, CPU core capture and the `runs/<id>` layout. The store uses `<root>/<id>`. Document strict versus partial capture, retention, limits and dependencies. Update README, platform matrix, API stability and landing page after verification. Run the label audit and strict site build. |
-| 7. Decision | Accepted for JDK 17+, the local store and the replay contract below. External trackers remain follow-ups. |
-| 8. §159 | Scope report below. Record the final evidence in #201 and #189. |
+| 6. Public documentation | Updated the [guide](https://okostiukevych.github.io/CortexJ-site/docs/platform/experiments/), README, [maturity table](https://okostiukevych.github.io/CortexJ-site/docs/platform/), API tiers, roadmap, compatibility matrix and landing page. The label audit and strict MkDocs build passed. |
+| 7. Decision | Accepted for the JDK 17+ API, store SPI, local implementation and replay inputs. External trackers remain follow-ups. |
+| 8. §159 | The scope report below defines the supported surfaces and exit evidence for [#201](https://github.com/okostiukevych/CortexJ/issues/201) and [#189](https://github.com/okostiukevych/CortexJ/issues/189). |
 
-## Release plan
+## Release and verification
 
 Historical shared releases already occupy 1.0.0 through 1.0.3.
 [ADR-030](ADR-030-per-track-versioning.md) defines the campaign's 1.0.0 as
 the first stable contract. The isolated `release_plan.py --only experiments`
 rehearsal selected the two Experiments artifacts at **1.0.4**, parent and
 detached BOM at **1.0.4-RC6**. Data, Tensor, Train and Research stay at
-1.0.4. Runtime, Eval and Lab stay at 1.0.4-RC1. Recheck availability before
-tagging `experiments-1.0.4`.
+1.0.4. Runtime, Eval and Lab stay at 1.0.4-RC1. The [release tag](https://github.com/okostiukevych/CortexJ/tree/experiments-1.0.4) points to [a432d7f](https://github.com/okostiukevych/CortexJ/commit/a432d7f6bb4d08404b3912bef95daf725a2d4ac7).
 
 The updated listener belongs to `cortexj-train-experiments`. Ship it with
 fresh Train coordinates. An Experiments-only release keeps the existing
@@ -210,9 +210,15 @@ and restored consumer scenarios each passed both tests. The consumer
 checks both Experiments JAR versions, reopens a locked run with Unicode
 and multiline values, verifies the seed and exercises abort and deletion.
 
-After public verification set `cortexj.experiments.baseline=1.0.4` and
-`cortexj.compat.experiments.skip=false`. Run compatibility checks against
-the published JARs before changing maturity labels.
+All 51 public files matched [CortexJ Maven](https://github.com/okostiukevych/CortexJ-maven/commit/500c6f04c5bd091b15ae30b69cd10eea26778bfb).
+The six JARs, four POMs and three CycloneDX reports matched the
+[release checksums](https://github.com/okostiukevych/CortexJ/releases/download/experiments-1.0.4/SHA256SUMS).
+The release preserved 7,455 files in earlier version directories. An
+external Maven client resolved the published BOM, Train listener and
+local store and passed both tests on JDK 17, 21 and 25. The 49-project
+compatibility build used byte-identical baselines for both modules.
+The root POM sets `cortexj.experiments.baseline=1.0.4` and
+`cortexj.compat.experiments.skip=false`.
 
 ## §159 scope report
 
@@ -229,9 +235,9 @@ the published JARs before changing maturity labels.
 6. **Support cost.** Test JDK 17, 21 and 25. No new native library or
    service. Budget disk for each copied file and linear I/O for hashing.
    Document any additional verification cost on listing runs.
-7. **Exit.** Confirm CI, approve the scope, verify the published
-   release and baseline, update public documentation and record all eight
-   gates. Keep #201 open until then.
+7. **Exit.** The maintainer approved the scope after CI. The published
+   artifacts, consumer tests, baseline checks and documentation audit
+   provide evidence for all eight gates above.
 
 ## Follow-ups
 

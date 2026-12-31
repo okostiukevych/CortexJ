@@ -9,7 +9,7 @@ remain outside this release.
 ## Install
 
 Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) with
-`io.cortexj:cortexj-bom:1.0.4-RC5`. Select the adapters you need. For
+`io.cortexj:cortexj-bom:1.0.4-RC6`. Select the adapters you need. For
 example, `io.cortexj:cortexj-data-csv:1.0.4` includes the API transitively.
 See the [Maven configuration and runnable example](https://okostiukevych.github.io/CortexJ-site/docs/platform/data/).
 The [release checksums](https://github.com/okostiukevych/CortexJ/releases/download/data-1.0.4/SHA256SUMS)

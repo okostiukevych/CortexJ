@@ -7,7 +7,7 @@ is stable for CPU F32 LoRA, recovery and verified export under
 [ADR-036](../docs/adr/ADR-036-train-peft-promotion.md).
 Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) with
 `io.cortexj:cortexj-train-api:1.0.4` and `io.cortexj:cortexj-train-peft:1.0.4`.
-The optional `io.cortexj:cortexj-bom:1.0.4-RC5` manages Data, Train, Tensor and Research
+The optional `io.cortexj:cortexj-bom:1.0.4-RC6` manages Data, Experiments, Train, Tensor and Research
 at 1.0.4. The core requires JDK 17+. Distributed training, GRPO, DPO, GPU,
 QLoRA and general remote job submission remain outside the stable contract.
 
@@ -17,7 +17,10 @@ decoder was verified with JDK 21 on macOS arm64, DJL 0.39.0 and PyTorch
 2.7.1. Add `cortexj-train-experiments` for the metrics bridge. Applications
 using `LocalExperimentStore` also need `cortexj-experiments-local`. The
 listener receives step events during training. The store publishes the
-completed record when the experiment closes.
+completed record when the experiment closes. With the published Train 1.0.4
+listener, copy the model ID from the completed manifest before closing
+to make the record eligible for replay. See the
+[Experiments migration guide](../experiments/README.md#replay-and-migration).
 
 `TrainingJobs.start(TrainingRequest)` selects the
 first FULL provider, optionally constrained by `requireBackend`. The native

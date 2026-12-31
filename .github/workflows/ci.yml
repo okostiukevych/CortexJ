@@ -309,7 +309,7 @@ jobs:
             modules+=",${pom%/pom.xml}"
           done
           mvn -B verify -pl "$modules" -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
-      - name: Check method removals against published track baselines
+      - name: Check method removals against published Data, Experiments, Tensor, Train and Research baselines
         run: bash .github/scripts/test-track-compat.sh
       - name: Verify that removing a public method fails even at identical coordinates
         run: bash .github/scripts/test-compat.sh "$COMPAT_BASELINE"
