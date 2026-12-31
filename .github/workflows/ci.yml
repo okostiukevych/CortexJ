@@ -62,6 +62,13 @@ jobs:
         run: |
           python3 .github/scripts/check-lab.py
           mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
+      - name: Verify Java kernel readiness with the Jupyter reference client
+        if: matrix.java == '25'
+        timeout-minutes: 4
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lab-client"
+          "$RUNNER_TEMP/lab-client/bin/python" -m pip install jupyter_client==8.10.0
+          "$RUNNER_TEMP/lab-client/bin/python" .github/scripts/check-jupyter.py
       - name: Verify Experiments, Train and Research contract reports
         if: matrix.java == '17' || matrix.java == '21' || matrix.java == '25'
         run: python3 .github/scripts/check-training.py ${{ matrix.java }}

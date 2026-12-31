@@ -11,7 +11,14 @@ public final class Displayable {
     private final String mimeType;
     private final String content;
 
+    private final String html;
+
     public Displayable(String mimeType, String content) {
+        this(mimeType, content, null);
+    }
+
+    private Displayable(String mimeType, String content, String html) {
+        this.html = html;
         if (mimeType == null || mimeType.isEmpty()) {
             throw new IllegalArgumentException("MIME type must not be empty");
         }
@@ -21,6 +28,11 @@ public final class Displayable {
 
     public String mimeType() {
         return mimeType;
+    }
+
+    /** Escaped table representation accompanying the original plain text, if present. */
+    public String htmlAlternative() {
+        return html;
     }
 
     public String content() {
@@ -51,9 +63,14 @@ public final class Displayable {
      * JShell value serialization and can be decoded by the notebook kernel.
      */
     public String toWireToken() {
-        String encoded = java.util.Base64.getEncoder().encodeToString(
-                content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return WIRE_PREFIX + mimeType + ":" + encoded;
+        byte[] body = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] alternative = html == null ? new byte[0] : html.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (body.length > 1_048_576 - alternative.length) {
+            throw new IllegalArgumentException("Inline display exceeds 1 MiB");
+        }
+        var encoder = java.util.Base64.getEncoder();
+        return WIRE_PREFIX + mimeType + ":" + encoder.encodeToString(body)
+                + (html == null ? "" : ":" + encoder.encodeToString(alternative));
     }
 
     /**
@@ -80,8 +97,11 @@ public final class Displayable {
         String mime = rest.substring(0, sep);
         String b64 = rest.substring(sep + 1);
         try {
-            byte[] decoded = java.util.Base64.getDecoder().decode(b64);
-            return new Displayable(mime, new String(decoded, java.nio.charset.StandardCharsets.UTF_8));
+            String[] parts = b64.split(":", 2);
+            var decoder = java.util.Base64.getDecoder();
+            var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+            String alternative = parts.length == 2 ? new String(decoder.decode(parts[1]), utf8) : null;
+            return new Displayable(mime, new String(decoder.decode(parts[0]), utf8), alternative);
         } catch (IllegalArgumentException invalid) {
             return null;
         }
@@ -89,24 +109,31 @@ public final class Displayable {
 
     public static Displayable table(io.cortexj.data.Frame frame) {
         StringBuilder rendered = new StringBuilder();
+        StringBuilder table = new StringBuilder("<table><thead><tr>");
         List<String> names = frame.schema().names();
         for (int i = 0; i < names.size(); i++) {
             if (i > 0) {
                 rendered.append(" | ");
             }
             rendered.append(names.get(i));
+            table.append("<th>").append(ChartRenderer.escapeXml(names.get(i))).append("</th>");
         }
         rendered.append('\n');
+        table.append("</tr></thead><tbody>");
         for (List<String> row : frame.rows()) {
+            table.append("<tr>");
             for (int i = 0; i < row.size(); i++) {
                 if (i > 0) {
                     rendered.append(" | ");
                 }
-                rendered.append(row.get(i) == null ? "<null>" : row.get(i));
+                String cell = row.get(i) == null ? "<null>" : row.get(i);
+                rendered.append(cell);
+                table.append("<td>").append(ChartRenderer.escapeXml(cell)).append("</td>");
             }
             rendered.append('\n');
+            table.append("</tr>");
         }
-        return new Displayable("text/plain", rendered.toString());
+        return new Displayable("text/plain", rendered.toString(), table.append("</tbody></table>").toString());
     }
 
     public static Displayable plan(io.cortexj.planner.ExecutionPlan plan) {
@@ -130,9 +157,10 @@ public final class Displayable {
         double max = Double.NEGATIVE_INFINITY;
         for (int r = 0; r < values.size(); r++) {
             Object value = values.get(r);
-            if (value instanceof Number) {
-                max = Math.max(max, Math.abs(((Number) value).doubleValue()));
+            if (!(value instanceof Number sample) || !Double.isFinite(sample.doubleValue())) {
+                throw new IllegalArgumentException("Missing or invalid numeric sample at row " + r);
             }
+            max = Math.max(max, Math.abs(sample.doubleValue()));
         }
         if (max <= 0 || width < 8) {
             throw new IllegalArgumentException("chart needs positive values and width >= 8");
@@ -141,7 +169,7 @@ public final class Displayable {
         chart.append(column).append('\n');
         for (int r = 0; r < values.size(); r++) {
             Object value = values.get(r);
-            double number = value instanceof Number ? ((Number) value).doubleValue() : 0;
+            double number = ((Number) value).doubleValue();
             int bars = (int) Math.round(Math.abs(number) / max * (width - 10));
             chart.append(String.format("%8.3f |", number));
             for (int b = 0; b < bars; b++) {

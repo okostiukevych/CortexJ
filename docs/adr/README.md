@@ -57,3 +57,4 @@ decision.
 | [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract |
 | [ADR-040](ADR-040-data-promotion.md) | Data 1.0.4 (accepted, eight adapters) |
 | [ADR-041](ADR-041-experiments-promotion.md) | Experiments 1.0.4 (accepted, local store and replay) |
+| [ADR-042](ADR-042-lab-notebook-promotion.md) | Lab and Notebook 1.0.4 (proposed, pending CI and approval) |

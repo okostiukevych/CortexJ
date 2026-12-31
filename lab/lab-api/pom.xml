@@ -21,7 +21,7 @@
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
-      <artifactId>cortexj-planner</artifactId>
+      <artifactId>cortexj-api</artifactId>
       <version>${cortexj.runtime.version}</version>
     </dependency>
     <dependency>

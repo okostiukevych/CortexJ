@@ -84,9 +84,13 @@ public final class WireMessage {
      * Builds a reply message: same session, the request as parent.
      */
     public static WireMessage reply(WireMessage request, String messageType, String content) {
+        return reply(request, messageType, content, sessionValue(request));
+    }
+
+    static WireMessage reply(WireMessage request, String messageType, String content, String sender) {
         String header = "{\"msg_id\":\"" + UUID.randomUUID() + "\","
                 + "\"username\":\"cortexj\","
-                + "\"session\":" + quote(sessionValue(request))
+                + "\"session\":" + quote(sender)
                 + ",\"date\":\"" + java.time.Instant.now() + "\","
                 + "\"version\":\"5.3\",\"msg_type\":" + quote(messageType) + "}";
         return new WireMessage(header, request == null ? "{}" : request.header(),

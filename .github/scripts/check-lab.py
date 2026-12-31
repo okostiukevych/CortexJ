@@ -2,9 +2,14 @@
 from pathlib import Path
 from xml.etree import ElementTree
 
-reports = Path("lab/notebook/target/surefire-reports")
-for suite in ("JupyterWireConformanceTest", "JupyterKernelCancellationTest", "JupyterKernelLiveTest"):
-    root = ElementTree.parse(reports / f"TEST-io.cortexj.notebook.{suite}.xml").getroot()
-    if int(root.attrib["tests"]) == 0 or any(int(root.attrib[k]) for k in ("skipped", "failures", "errors")):
-        raise SystemExit(f"Incomplete Lab suite {suite}")
-    print(f"{suite} passed")
+for module, package, suites in (
+    ("notebook", "notebook", ("JupyterWireConformanceTest", "JupyterKernelCancellationTest",
+                              "JupyterKernelLiveTest", "NotebookRegressionTest", "WireMessageTest")),
+    ("lab-api", "lab", ("LabSessionTest", "ChartRendererAndExportTest", "LabRegressionTest")),
+):
+    reports = Path("lab", module, "target/surefire-reports")
+    for suite in suites:
+        root = ElementTree.parse(reports / f"TEST-io.cortexj.{package}.{suite}.xml").getroot()
+        if int(root.attrib["tests"]) == 0 or any(int(root.attrib[k]) for k in ("skipped", "failures", "errors")):
+            raise SystemExit(f"Incomplete Lab suite {suite}")
+        print(f"{suite} passed")

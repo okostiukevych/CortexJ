@@ -21,6 +21,14 @@
   <dependencies>
     <dependency>
       <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-notebook</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-starter-java17</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
       <artifactId>cortexj-experiments-local</artifactId>
     </dependency>
     <dependency>
