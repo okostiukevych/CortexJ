@@ -65,6 +65,74 @@ class ExperimentReplayTest {
         }
     }
 
+    @Test
+    void legacyTrainingIdentityIsNeverInferredFromTheRun() throws Exception {
+        var store = new LocalExperimentStore(root);
+        var model = ModelIdentity.of("org/model-A", "r123");
+        // Train 1.0.4 emitted a schema and revision but no model ID.
+        var legacy = Map.of("training.schema", "2", "training.revision", "r123",
+                "training.dataset", "fp", "training.backend", "cpu", "seed.training.0", "42");
+        var run = store.start("trial", 42L, "fp", model, "cpu");
+        try (run) {
+            legacy.forEach(run::parameter);
+        }
+        var saved = store.get(run.id());
+        assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.rerunDescriptorOf(saved));
+        assertEquals(legacy, store.get(run.id()).parameters());
+        var values = new java.util.HashMap<>(legacy);
+        values.put("training.model", "org/model-B");
+        assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.capture(store,
+                "trial", 42L, "fp", model, "cpu", values, Map.of()));
+        values.put("training.model", model.id());
+        values.remove("training.revision");
+        assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.capture(store,
+                "trial", 42L, "fp", model, "cpu", values, Map.of()));
+        assertEquals(1, store.list().size());
+    }
+
+    @Test
+    void namedSeedsSurviveReplayAcrossBothSchemas() throws Exception {
+        var store = new LocalExperimentStore(root);
+        for (int schema : List.of(1, 2)) {
+            for (long shuffle : List.of(7L, 8L)) {
+                String id = "run-" + schema + "-" + shuffle;
+                Path dir = root.resolve(id);
+                Files.createDirectories(dir.resolve("artifacts"));
+                Files.createFile(dir.resolve("metrics.properties"));
+                Path manifest = dir.resolve("manifest.properties");
+                String body = "schemaVersion=" + schema + "\n" + (schema == 2 ? "run.id=" + id + "\n" : "")
+                        + "name=trial\nmodel.id=m\nmodel.revision=r\ndatasetFingerprint=fp\nbackend=cpu\n"
+                        + "seed.seed=42\nseed.shuffle=" + shuffle + "\nseed.loader.worker=-1\nparameter.lr=1\n";
+                Files.writeString(manifest, body);
+                var record = store.get(id);
+                var replay = ExperimentAutoCapture.rerunDescriptorOf(record);
+                assertEquals(42L, replay.seed());
+                assertEquals(Map.of("lr", "1", "seed.shuffle", Long.toString(shuffle),
+                        "seed.loader.worker", "-1"), replay.parameters());
+                assertEquals(Map.of("lr", "1"), record.parameters());
+                assertEquals(body, Files.readString(manifest));
+            }
+        }
+    }
+
+    @Test
+    void conflictingSeedSourcesRefuseReplay() {
+        for (String key : List.of("shuffle", "training.0", "seed")) {
+            var builder = ProvenanceManifest.builder().model(ModelIdentity.of("m", "r"))
+                    .datasetFingerprint("fp").backend("cpu").seed("seed", 42L);
+            if (!key.equals("seed")) builder.seed(key, 7L);
+            if (!key.equals("training.0")) builder.parameter("seed." + key, "8");
+            var provenance = builder.build();
+            var saved = record(2, "fp", "cpu", provenance.parameters(), provenance);
+            assertThrows(IllegalArgumentException.class, () -> ExperimentAutoCapture.rerunDescriptorOf(saved), key);
+        }
+        var same = ProvenanceManifest.builder().model(ModelIdentity.of("m", "r"))
+                .datasetFingerprint("fp").backend("cpu").seed("seed", 42L)
+                .seed("shuffle", 0L).parameter("seed.shuffle", "0").build();
+        assertEquals(Map.of("seed.shuffle", "0"), ExperimentAutoCapture.rerunDescriptorOf(
+                record(2, "fp", "cpu", same.parameters(), same)).parameters());
+    }
+
     private static ModelLockfile lock(String schema, String revision) {
         return ModelLockfile.builder("m").schemaVersion(schema).revision(revision)
                 .runtimeId("cpu").runtimeVersion("7").platformVersion("1").build();

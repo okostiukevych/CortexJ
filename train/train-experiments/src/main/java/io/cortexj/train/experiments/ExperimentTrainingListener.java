@@ -5,9 +5,9 @@ import io.cortexj.train.TrainingListener;
 import io.cortexj.train.TrainingResult;
 
 /**
- * Streams training metrics into an open experiment: every backend
- * metric becomes an experiment metric; completion is a no-op (the
- * caller closes the experiment through try-with-resources).
+ * Streams metrics and records the completed job's manifest in an open experiment.
+ * A missing manifest is marked explicitly so its metrics remain observable.
+ * The caller owns the experiment and closes it.
  */
 public final class ExperimentTrainingListener implements TrainingListener {
 
@@ -27,18 +27,19 @@ public final class ExperimentTrainingListener implements TrainingListener {
 
     @Override
     public void onComplete(TrainingResult result) {
-        result.manifest().ifPresent(manifest -> {
+        result.manifest().ifPresentOrElse(manifest -> {
             manifest.parameters().forEach(experiment::parameter);
             experiment.parameter("training.schema", manifest.schemaVersion());
             experiment.parameter("training.backend", manifest.backend());
             experiment.parameter("training.dataset", manifest.datasetFingerprint());
-            if (manifest.model().revision() != null) {
-                experiment.parameter("training.revision", manifest.model().revision());
-            }
+            experiment.parameter("training.model", manifest.model().id());
+            // Replace stale caller values even when this job has no resolved revision.
+            String revision = manifest.model().revision();
+            experiment.parameter("training.revision", revision == null ? "" : revision);
             manifest.seeds().forEach((key, value) -> experiment.parameter("seed." + key, value.toString()));
             manifest.parentArtifacts().forEach(parent -> experiment.parameter("training.parent", parent));
             manifest.checksums().forEach((key, value) -> experiment.parameter("checksum." + key, value));
-        });
+        }, () -> experiment.parameter("training.schema", "unknown"));
         experiment.metric("artifact", result.artifactPath());
     }
 }
