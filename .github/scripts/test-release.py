@@ -83,7 +83,8 @@ def smoke(repo, versions):
     cmd = ["mvn", "-B", "-ntp", "-f", str(ROOT / ".github/scripts/consumer/pom.xml"),
            "-Dmaven.repo.local=" + str(repo), "-Dconsumer.output=" + str(repo.parent / "target")]
     for key, artifact in (("bom", "bom"), ("runtime", "api"), ("train", "train-api"),
-                          ("tensor", "tensor-api"), ("research", "research")):
+                          ("tensor", "tensor-api"), ("research", "research"),
+                          ("experiments", "experiments-api")):
         cmd.append(f"-Dexpected.{key}={versions['cortexj-' + artifact][1]}")
     subprocess.run(cmd + ["clean", "test"], check=True)
 

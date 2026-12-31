@@ -56,3 +56,4 @@ decision.
 | [ADR-036](ADR-036-train-peft-promotion.md) | Train and PEFT 1.0.4 (accepted, CPU F32) |
 | [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract |
 | [ADR-040](ADR-040-data-promotion.md) | Data 1.0.4 (accepted, eight adapters) |
+| [ADR-041](ADR-041-experiments-promotion.md) | Experiments 1.0.4 (proposed, pending CI and approval) |

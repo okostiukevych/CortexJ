@@ -91,9 +91,20 @@ public abstract class ExperimentStoreContract {
     @Test
     void errorsDoNotPublishAnActiveRun() throws Exception {
         ExperimentStore store = newStore();
-        try (Experiment run = store.start("active", 1L, "fp", ModelIdentity.of("m", "r"), "cpu")) {
+        Experiment run = store.start("active", 1L, "fp", ModelIdentity.of("m", "r"), "cpu");
+        try (run) {
             assertNull(store.get(run.id()));
             org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> run.artifact(null));
         }
+        assertNull(store.get(run.id()));
+        assertTrue(store.list().stream().noneMatch(r -> r.id().equals(run.id())));
+
+        Experiment discarded = store.start("abort", 2L, "fp", ModelIdentity.of("m", "r"), "cpu");
+        discarded.metric("loss", "0.5");
+        discarded.abort();
+        discarded.abort();
+        discarded.close();
+        assertNull(store.get(discarded.id()));
+        assertTrue(store.list().stream().noneMatch(r -> r.id().equals(discarded.id())));
     }
 }

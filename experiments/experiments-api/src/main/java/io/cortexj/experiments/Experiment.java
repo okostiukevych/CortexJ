@@ -19,6 +19,7 @@ public interface Experiment extends AutoCloseable {
 
     /**
      * Copies the artifact into the store. The source file stays in place.
+     * An artifact write failure must prevent publication on subsequent close.
      */
     void artifact(java.nio.file.Path artifact);
 
@@ -32,8 +33,12 @@ public interface Experiment extends AutoCloseable {
      */
     String datasetFingerprint();
 
-    /** Stores with staging can abandon an incomplete run without publishing it. */
+    /**
+     * Discard a pending run without publishing it. Conforming stores override
+     * this method and make repeated abort and close harmless. A legacy provider
+     * without this capability must never commit as a side effect of abort.
+     */
     default void abort() throws Exception {
-        close();
+        throw new UnsupportedOperationException("Store does not support abort");
     }
 }
