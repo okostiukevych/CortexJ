@@ -33,4 +33,12 @@ def require_experiments():
             "failedWriteAbortAndFailedCommitCannotPublish")
     require(local, "ExperimentReplayTest", "replayRequiresCompleteImmutableInputsAndUnambiguousSeed",
             "replayRejectsMissingOrContradictoryProvenance", "lockValidationHappensBeforeStaging")
+    require(local, "ExperimentLockTest", "differentPinnedFilesRemainDistinctWithoutDigests",
+            "unresolvedPlanAndLegacySelectedVersionCannotBeCaptured",
+            "modelShaRequiresExactly64HexDigitsBeforeStaging",
+            "replayRevalidatesHistoricalLockFieldsWithoutRewritingThem")
+    require("planner", "LockfileTest", "selectedRuntimeVersionSurvivesLockfileRoundTrip",
+            "lockfileNeverRelabelsAnotherChecksumAsSha256")
+    require("planner", "ConversionPlanningTest", "levelCPlanSelectsConversionWhenNoDirectArtifactExists")
+    require("train/train-experiments", "ExperimentTrainingListenerTest", "replayRejectsContradictoryTrainingInputs")
     require("examples/north-star", "NorthStarDemoTest", "storedRunsMatchBothTrainingPaths")

@@ -522,6 +522,7 @@ public final class DefaultExecutionPlanner implements Planner {
                 source.format(), targetFormat, null);
 
         ExecutionCandidate.Builder builder = ExecutionCandidate.builder(descriptor.id().value())
+                .runtimeVersion(descriptor.version())
                 .artifact(converted)
                 .license(resolved.descriptor().license())
                 .device(support.proposedDevice() == null ? DeviceType.CPU : support.proposedDevice())
@@ -790,6 +791,7 @@ public final class DefaultExecutionPlanner implements Planner {
                     : support.reasons()) {
                 outcome.rejected.add(new SupportReport.RejectedCandidate(
                         ExecutionCandidate.builder(descriptor.id().value())
+                                .runtimeVersion(descriptor.version())
                                 .artifact(artifact)
                                 .device(DeviceType.CPU)
                                 .build(),
@@ -801,6 +803,7 @@ public final class DefaultExecutionPlanner implements Planner {
         ArtifactInspectionHolder inspection = inspectFor(resolved, artifact);
 
         ExecutionCandidate.Builder builder = ExecutionCandidate.builder(descriptor.id().value())
+                .runtimeVersion(descriptor.version())
                 .artifact(artifact)
                 .license(resolved.descriptor().license())
                 .device(support.proposedDevice() == null ? DeviceType.CPU : support.proposedDevice())

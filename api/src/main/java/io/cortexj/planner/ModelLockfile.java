@@ -100,16 +100,18 @@ public final class ModelLockfile {
     }
 
     public ModelLockfile withRuntimeId(String newRuntimeId) {
-        return builder(model)
+        Builder updated = builder(model)
                 .schemaVersion(schemaVersion)
                 .revision(revision)
                 .artifactFile(artifactFile)
                 .artifactSha256(artifactSha256)
                 .runtimeId(newRuntimeId)
-                .runtimeVersion(runtimeVersion)
                 .platformVersion(platformVersion)
-                .plannerDigest(plannerDigest)
-                .build();
+                .plannerDigest(plannerDigest);
+        if (java.util.Objects.equals(runtimeId, updated.runtimeId)) {
+            updated.runtimeVersion(runtimeVersion);
+        }
+        return updated.build();
     }
 
     public String toYaml() {
@@ -227,21 +229,20 @@ public final class ModelLockfile {
         }
     }
 
-    public static ModelLockfile fromPlan(ExecutionPlan plan) {        String artifactId = plan.selected() == null || plan.selected().artifact() == null
-                ? null
-                : plan.selected().artifact().id();
-        String artifactSha = plan.selected() == null
-                || plan.selected().artifact() == null
-                || plan.selected().artifact().checksum() == null
-                ? null
-                : plan.selected().artifact().checksum().value();
-        String runtimeId = plan.selected() == null ? null : plan.selected().runtimeId();
+    public static ModelLockfile fromPlan(ExecutionPlan plan) {
+        ExecutionCandidate selected = plan.selected();
+        io.cortexj.model.ModelArtifact artifact = selected == null ? null : selected.artifact();
+        io.cortexj.model.Checksum checksum = artifact == null ? null : artifact.checksum();
+        if (checksum != null && !"sha-256".equalsIgnoreCase(checksum.algorithm())
+                && !"sha256".equalsIgnoreCase(checksum.algorithm())) {
+            throw new IllegalArgumentException("Lockfile requires a SHA-256 artifact checksum");
+        }
         return builder(plan.modelId())
                 .revision(plan.resolvedRevision())
-                .artifactFile(artifactId)
-                .artifactSha256(artifactSha)
-                .runtimeId(runtimeId)
-                .runtimeVersion(runtimeId == null ? null : "selected")
+                .artifactFile(artifact == null ? null : artifact.id())
+                .artifactSha256(checksum == null ? null : checksum.value())
+                .runtimeId(selected == null ? null : selected.runtimeId())
+                .runtimeVersion(selected == null ? null : selected.runtimeVersion())
                 .platformVersion(plan.platformVersion())
                 .plannerDigest(plan.inputsDigest())
                 .build();

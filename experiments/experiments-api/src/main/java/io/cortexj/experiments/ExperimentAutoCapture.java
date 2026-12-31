@@ -95,6 +95,51 @@ public final class ExperimentAutoCapture {
         return schema;
     }
 
+    private static void validateLock(Map<String, String> values) {
+        if (values.containsKey("cortexj.model.file")) {
+            required("model artifact file", values.get("cortexj.model.file"));
+        }
+        if (values.containsKey("cortexj.model.sha256")) {
+            String digest = required("model checksum", values.get("cortexj.model.sha256"));
+            if (!digest.matches("[0-9a-fA-F]{64}")) {
+                throw new IllegalArgumentException("Model SHA-256 must contain exactly 64 hex digits");
+            }
+            values.put("cortexj.model.sha256", digest.toLowerCase(Locale.ROOT));
+        }
+        if (values.containsKey("cortexj.runtime.version") || values.containsKey("cortexj.lockfile.version")) {
+            String version = required("runtime version", values.get("cortexj.runtime.version")).strip();
+            // Older ModelLockfile.fromPlan writers recorded selection, not the provider version.
+            if ("selected".equalsIgnoreCase(version) || "0.0.0".equals(version)) {
+                throw new IllegalArgumentException("Unresolved runtime version. Supply the actual provider version");
+            }
+        }
+        if (values.containsKey("cortexj.lockfile.version")) {
+            lockVersion(values.get("cortexj.lockfile.version"));
+            required("platform version", values.get("cortexj.lockfile.platform"));
+            required("accelerator", values.get("cortexj.accelerator"));
+            revision("tokenizer revision", values.get("cortexj.tokenizer"));
+            revision("processor revision", values.get("cortexj.processor"));
+            if (values.containsKey("cortexj.git")) revision("git revision", values.get("cortexj.git"));
+        }
+    }
+
+    private static void checkParameter(Map<String, String> values, String key, String expected) {
+        if (values.containsKey(key) && !expected.equals(values.get(key))) {
+            throw new IllegalArgumentException("Conflicting experiment parameter " + key);
+        }
+    }
+
+    private static void validateParameters(Map<String, String> values, ModelIdentity model, String fingerprint,
+                                           String backend, long seed) {
+        validateLock(values);
+        checkParameter(values, "cortexj.seed", Long.toString(seed));
+        // ExperimentTrainingListener records the manifest as ordinary parameters.
+        checkParameter(values, "training.dataset", fingerprint);
+        checkParameter(values, "training.revision", model.revision());
+        checkParameter(values, "training.backend", backend);
+        checkParameter(values, "seed.training.0", Long.toString(seed));
+    }
+
     /** Explicit git revision is the only opt-in. No repository discovery or network access. */
     public static ExperimentRecord captureLocked(ExperimentStore store, String name, long seed,
             String fingerprint, ModelLockfile lock, String accelerator, String tokenizerRevision,
@@ -103,18 +148,18 @@ public final class ExperimentAutoCapture {
         if (lock == null) throw new IllegalArgumentException("Missing model lock");
         Map<String, String> values = new LinkedHashMap<>();
         if (parameters != null) values.putAll(parameters);
-        if (values.keySet().stream().anyMatch(k -> k.startsWith("cortexj."))) {
+        if (values.keySet().stream().anyMatch(k -> k == null || k.startsWith("cortexj."))) {
             throw new IllegalArgumentException("Reserved parameter prefix cortexj.");
         }
-        values.put("cortexj.accelerator", required("accelerator", accelerator));
-        values.put("cortexj.tokenizer", revision("tokenizer revision", tokenizerRevision));
-        values.put("cortexj.processor", revision("processor revision", processorRevision));
-        values.put("cortexj.runtime.version", required("runtime version", lock.runtimeVersion()));
-        values.put("cortexj.lockfile.version", lockVersion(lock.schemaVersion()));
-        values.put("cortexj.lockfile.platform", required("platform version", lock.platformVersion()));
-        if (lock.artifactSha256() != null) values.put("cortexj.model.sha256",
-                required("model checksum", lock.artifactSha256()));
-        if (gitRevision != null) values.put("cortexj.git", revision("git revision", gitRevision));
+        values.put("cortexj.accelerator", accelerator);
+        values.put("cortexj.tokenizer", tokenizerRevision);
+        values.put("cortexj.processor", processorRevision);
+        values.put("cortexj.runtime.version", lock.runtimeVersion());
+        values.put("cortexj.lockfile.version", lock.schemaVersion());
+        values.put("cortexj.lockfile.platform", lock.platformVersion());
+        if (lock.artifactFile() != null) values.put("cortexj.model.file", lock.artifactFile());
+        if (lock.artifactSha256() != null) values.put("cortexj.model.sha256", lock.artifactSha256());
+        if (gitRevision != null) values.put("cortexj.git", gitRevision);
         return capture(store, name, seed, fingerprint, ModelIdentity.of(lock.model(), lock.revision()),
                 required("runtime", lock.runtimeId()), values, metrics);
     }
@@ -124,7 +169,12 @@ public final class ExperimentAutoCapture {
                                            String backend, Map<String, String> parameters,
                                            Map<String, String> metrics) {
         validateInputs(model, datasetFingerprint, backend);
-        Map<String, String> values = parameters == null ? Map.of() : Map.copyOf(parameters);
+        Map<String, String> values = new LinkedHashMap<>();
+        if (parameters != null) values.putAll(parameters);
+        validateParameters(values, model, datasetFingerprint, backend, seed);
+        if (values.containsKey(null) || values.containsValue(null)) {
+            throw new IllegalArgumentException("Null experiment parameter");
+        }
         Map<String, String> measures = metrics == null ? Map.of() : Map.copyOf(metrics);
         Experiment exp = store.start(name, seed, datasetFingerprint, model, backend);
         try {
@@ -164,17 +214,7 @@ public final class ExperimentAutoCapture {
         if (seed == null || (record.schemaVersion() == 1 && seed == 0L)) {
             throw new IllegalArgumentException("Missing or ambiguous seed for rerun");
         }
-        if (params.containsKey("cortexj.seed") && !seed.toString().equals(params.get("cortexj.seed"))) {
-            throw new IllegalArgumentException("Conflicting seed for rerun");
-        }
-        if (params.containsKey("cortexj.lockfile.version")) {
-            lockVersion(params.get("cortexj.lockfile.version"));
-            required("platform version", params.get("cortexj.lockfile.platform"));
-            required("runtime version", params.get("cortexj.runtime.version"));
-            required("accelerator", params.get("cortexj.accelerator"));
-            revision("tokenizer revision", params.get("cortexj.tokenizer"));
-            revision("processor revision", params.get("cortexj.processor"));
-        }
+        validateParameters(params, provenance.model(), record.datasetFingerprint(), record.backend(), seed);
         return new RerunDescriptor(provenance.model(), record.id(), record.name(), seed,
                 record.datasetFingerprint(), record.backend(), params);
     }

@@ -11,6 +11,7 @@ import java.util.Map;
 public final class ExecutionCandidate {
 
     private final String runtimeId;
+    private final String runtimeVersion;
     private final ModelArtifact artifact;
     private final DeviceType device;
     private final String quantization;
@@ -23,6 +24,7 @@ public final class ExecutionCandidate {
 
     private ExecutionCandidate(Builder builder) {
         this.runtimeId = builder.runtimeId;
+        this.runtimeVersion = builder.runtimeVersion;
         this.artifact = builder.artifact;
         this.device = builder.device == null ? DeviceType.CPU : builder.device;
         this.quantization = builder.quantization;
@@ -36,6 +38,11 @@ public final class ExecutionCandidate {
 
     public String runtimeId() {
         return runtimeId;
+    }
+
+    /** Version reported by the provider descriptor, or null when unavailable. */
+    public String runtimeVersion() {
+        return runtimeVersion;
     }
 
     public ModelArtifact artifact() {
@@ -141,6 +148,7 @@ public final class ExecutionCandidate {
     public static final class Builder {
 
         private final String runtimeId;
+        private String runtimeVersion;
         private ModelArtifact artifact;
         private DeviceType device;
         private String quantization;
@@ -156,6 +164,11 @@ public final class ExecutionCandidate {
                 throw new IllegalArgumentException("Candidate runtime id must not be empty");
             }
             this.runtimeId = runtimeId;
+        }
+
+        public Builder runtimeVersion(String version) {
+            this.runtimeVersion = version;
+            return this;
         }
 
         public Builder artifact(ModelArtifact artifact) {
