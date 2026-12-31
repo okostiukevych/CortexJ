@@ -41,6 +41,15 @@ proposes the following behavior for the next release.
 - Arrow IPC files and streams preserve rows with zero fields. Arrow unsigned
   integers up to 32 bits become `LONG`. UInt64 always becomes unsigned
   decimal text, even when every value fits in a signed long.
+- Arrow dictionary columns use the decoded values and their logical type,
+  including in empty batches. A null index or a null dictionary entry
+  produces a missing cell. Invalid indices raise `IOException`. A stream
+  can replace its dictionary between batches. Earlier rows keep their
+  original values. Writing a frame produces plain vectors.
+- Arrow Float16, Float32 and Float64 map to `DOUBLE`. Float16 values
+  such as `1.0` and `-2.0` now read as numbers. Previously those two
+  values appeared as `15360.0` and `-16384.0`. Reimport affected Arrow
+  files and streams from the original source before comparing results.
 - CSV and flat JSONL infer `LONG` when all present tokens fit in a signed
   long. If a column would otherwise become `DOUBLE` and a magnitude reaches
   2⁵³, the whole column stays text. This preserves adjacent large integers

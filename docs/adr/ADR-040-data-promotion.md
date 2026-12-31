@@ -9,6 +9,9 @@ exposed five further adapter issues, D5–D9.
 After [PR #294](https://github.com/okostiukevych/CortexJ/pull/294), the audit of
 [255a5fb](https://github.com/okostiukevych/CortexJ/commit/255a5fb65e65b2f1cd2516dd3485e31e86c1e653)
 found D10 in mixed-column CSV and JSONL files.
+After [PR #297](https://github.com/okostiukevych/CortexJ/pull/297), the audit of
+[7085f6d](https://github.com/okostiukevych/CortexJ/commit/7085f6d63dfe6786c2dd6aa701eb8cb9605a27a4)
+reproduced D11 and D12 in Arrow IPC files and streams, including on the published RC1.
 [ADR-031](ADR-031-graduation-runbook.md) already defines the runbook.
 This proposal records the Data decision separately. Data remains incubating
 pending CI, maintainer approval, publication and verification.
@@ -35,10 +38,12 @@ column order and input schema.
 | P0 D8. Inferred doubles merged adjacent integers | Prefer LONG for signed integral columns. When inferring DOUBLE in CSV or flat JSONL, retain text if a magnitude reaches 2⁵³. Check both input orders and apply the same safeguard to DuckDB file reads and Arrow callbacks. | `CsvFrameTest`, `JsonLinesFrameTest`, `DuckDbInteropTest` |
 | P1 D9. DuckDB invented a JSON column | Represent a sequence of empty objects as one empty tuple per object. Preserve a real field named `json`, including a string containing `{}`. | `DuckDbInteropTest` |
 | P0 D10. Recovering a large amount could change an adjacent ID | Restore only the affected DOUBLE columns as text. Preserve the names, positions, types, nulls and values of all other DuckDB columns on materialized reads and Arrow export. | `DuckDbInteropTest` |
+| P0 D11. Arrow dictionary indices could replace the logical data | Use the dictionary value type even for zero rows. Resolve each batch against its current dictionary. Preserve nulls and reject invalid indices. | `ArrowEncodingTest` |
+| P0 D12. Arrow Float16 values became raw integers | Read the numeric value of each binary16 cell as DOUBLE, including cells in a dictionary. | `ArrowEncodingTest` |
 
 ### Adapter boundaries
 
-A typed frame can only reflect values still present after decoding. In D5–D10
+A typed frame can only reflect values still present after decoding. In D5–D12
 the discrepancies arose before fingerprinting. Keep the v2 encoding unchanged.
 The 2⁵³ guard is conservative because the rounded double can already equal
 the boundary. Smaller fractional inputs retain ordinary double semantics.
@@ -69,6 +74,19 @@ values or the complete DuckDB frame for recovery. Allow memory for this
 frame, the source reread and the resulting IPC stream. Parquet bypasses
 the text checks. The callback borrows the reader for its duration.
 
+Arrow IPC readers use the same conversion for plain vectors and dictionary
+values. A null index and an index pointing to a null entry both yield a
+missing cell. Validate the index against the dictionary size before
+narrowing it to an integer. A missing dictionary or an out-of-range index
+fails with `IOException`. The reader owns the vectors. Copy logical values
+while their batch is current, so later dictionary replacements cannot
+change earlier rows. Writers continue to emit plain vectors.
+
+Float16 values widen to DOUBLE with signed zero, subnormals, infinities
+and NaN preserved as numeric values. The original NaN payload and the
+physical dictionary layout are outside frame identity. Reimport affected
+RC1 data from source before recomputing fingerprints.
+
 ### Frame v2
 
 Compute SHA-256 over the following sequence encoded once as UTF-8. Return
@@ -96,7 +114,7 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
 | ADR-031 gate | Evidence and remaining work |
 | --- | --- |
 | 1. Public API | No `experimental.*` packages in the Data public surface. `SimpleFrame.emptyRows(int)` is additive. |
-| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 29 named regressions to pass. Confirm CI before acceptance. |
+| 2. Provider contracts | All eight registered adapter suites passed locally. The common TCK requires exact empty text where tested, with an explicit Tablesaw exception. The [track check](../../.github/scripts/check-tracks.py) also requires all 37 named regressions to pass. Confirm CI before acceptance. |
 | 3. Independent release | The nine modules currently use `1.0.4-RC1`. Historical `1.0.0` coordinates are occupied. Under [ADR-030](ADR-030-per-track-versioning.md), propose `data-1.0.4` with parent and BOM `1.0.4-RC5`. Recheck availability before tagging. |
 | 4. Binary compatibility | Local japicmp passed against the nine published RC1 JARs. The synthetic Data method removal was detected. After publication verify the new JARs, enable `cortexj.data.baseline=1.0.4` and `cortexj.compat.data.skip=false`, rerun CI and prove removal detection against that baseline. |
 | 5. Demo | All four North Star tests and three architecture guards passed locally. Confirm the PR matrix. |
@@ -114,6 +132,19 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
   JSONL over JDBC and Arrow. The fifth checks two affected columns,
   case-sensitive text, nulls and ordinary numeric columns. Two additional
   tests cover inconsistent rereads and a large value in row 5,003.
+- All eight [Arrow encoding tests](../../data/data-arrow/src/test/java/io/cortexj/data/arrow/ArrowEncodingTest.java)
+  failed on 7085f6d. Two dictionaries with the same indices and different
+  colours previously produced identical frames. The tests compare each
+  decoded frame to plain text, replace a dictionary mid-stream and cover
+  nulls, empty batches and invalid indices including 2³². Float16 fixtures
+  include signed zero, the smallest positive subnormal, the largest finite
+  value, infinities, NaN and a dictionary beside an ordinary integer column.
+- On JDK 17, 21 and 25, the independent Arrow reproducer recovered the
+  original strings and numeric values in files and streams. A separate
+  check compared all 65,536 binary16 patterns across 16 batches with a
+  reference computed from the sign, exponent and fraction. It checked
+  signed zero and treated all NaNs as equal. Both checks also passed on
+  the staged artifacts.
 - The [DuckDB integration suite](../../data/data-duckdb/src/test/java/io/cortexj/data/duckdb/DuckDbInteropTest.java)
   exercises actual Parquet, Arrow, SQL, CSV and JSONL inputs. File and
   stream tests in [ArrowFrameTest](../../data/data-arrow/src/test/java/io/cortexj/data/arrow/ArrowFrameTest.java)
@@ -124,18 +155,19 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
   different fingerprints for `001` and `1`. The earlier D5–D9 audit passed
   twelve additional checks on each JDK. Eleven failed before the D5–D9
   changes.
-- JDK 17 clean verify passed across 29 projects with 375 tests passed and
+- JDK 17 clean verify passed across 29 projects with 383 tests passed and
   one ONNX skip.
-  The JDK 25 clean install passed all 97 projects with 1,185 tests passed
-  and 40 skipped. All 66 Data tests ran without skips on JDK 25 and in
+  The JDK 25 clean install passed all 97 projects with 1,193 tests passed
+  and 40 skipped. All 74 Data tests ran without skips on JDK 25 and in
   the staged build. The 35 Data class files in the two builds matched.
 - The 49-project compatibility build checked all nine Data modules against
   their published RC1 JARs. The method removal controls detected the
   expected incompatibilities. A client compiled once against RC1 passed
   eight checks without recompilation on JDK 17, 21 and 25 with the staged
   JARs. Existing binaries link. Callers that depend
-  on inferred types, binary or bit values, exact decimals or stored frame
-  identities must account for the behavior changes described above.
+  on inferred types, Arrow indices or raw Float16 bits, binary or bit
+  values, exact decimals or stored frame identities must account for the
+  behavior changes described above.
 - An isolated staging directory contained the proposed nine Data modules,
   parent and BOM. SpotBugs reported zero findings in all nine modules.
   The 29 JARs, 11 POMs and 10 JSON files passed checksum verification.
@@ -155,7 +187,7 @@ affects frame identities only. The generic SHA-256 helper stays unchanged.
    frames, provider TCK and seed-based operations. Add exact text for
    decimals, binary data, bits and UInt64. Preserve explicit schema, row
    and cell boundaries.
-4. **Acceptance.** Require the eight TCK suites, D1–D10 regressions, North
+4. **Acceptance.** Require the eight TCK suites, D1–D12 regressions, North
    Star demo and consumer checks. Treat Tablesaw missing text and Tribuo
    sparse features as documented provider limitations.
 5. **Runtime impact.** No reverse dependency from Runtime. External format
