@@ -126,8 +126,8 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
     public GenerationResponse generate(GenerationRequest request) {
         requireOpen();
         try {
-            Map<String, Object> payload = chatPayload(request, false);
-            String body = postJson("/v1/chat/completions", payload, true);
+            boolean raw = rawPrompt(request);
+            String body = postJson(completionPath(raw), payload(request, false, raw), true);
             JsonNode root = mapper.readTree(body);
             JsonNode choices = root.path("choices");
             if (!choices.isArray() || choices.size() == 0) {
@@ -135,7 +135,11 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                         "llama-server returned no completions",
                         "Check the llama-server logs and the model file.");
             }
-            String text = choices.get(0).path("message").path("content").asText("");
+            JsonNode content = raw ? choices.get(0).path("text") : choices.get(0).path("message").path("content");
+            if (raw && !content.isTextual()) {
+                throw new InferenceException(ErrorCode.INFERENCE_FAILED, "Missing raw completion text");
+            }
+            String text = content.asText("");
             TokenUsage usage = usageOf(root.path("usage"));
             return new GenerationResponse(text, FinishReason.STOP, usage, null);
         } catch (InferenceException e) {
@@ -167,12 +171,13 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
     @Override
     public TokenStream stream(GenerationRequest request) {
         requireOpen();
-        return new LlamaServerTokenStream(request);
+        return new LlamaServerTokenStream(request, rawPrompt(request));
     }
 
     private final class LlamaServerTokenStream implements TokenStream {
 
         private final GenerationRequest request;
+        private final boolean raw;
         private final AtomicBoolean subscribed = new AtomicBoolean(false);
         private final AtomicLong emitted = new AtomicLong();
         // audit H-3: the cancelled flag is now actually read by the SSE loop,
@@ -181,7 +186,8 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private volatile java.net.Socket activeSocket;
 
-        LlamaServerTokenStream(GenerationRequest request) {
+        LlamaServerTokenStream(GenerationRequest request, boolean raw) {
+            this.raw = raw;
             this.request = request;
         }
 
@@ -252,7 +258,7 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                 if (cancelled.get()) {
                     return;
                 }
-                URL url = new URL(endpoint.baseUrl() + "/v1/chat/completions");
+                URL url = new URL(endpoint.baseUrl() + completionPath(raw));
                 socket = openSseSocket(url);
                 activeSocket = socket;
                 if (closed.get()) {
@@ -269,12 +275,12 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                 // status line) and token streaming to wait up to SSE_IDLE_CEILING_MILLIS
                 // without aborting on a slow prefill (audit H-18 + audit #95).
                 socket.setSoTimeout(SSE_POLL_MILLIS);
-                byte[] body = mapper.writeValueAsBytes(chatPayload(request, true));
+                byte[] body = mapper.writeValueAsBytes(payload(request, true, raw));
                 String hostHeader = url.getPort() > 0
                         ? url.getHost() + ":" + url.getPort()
                         : url.getHost();
                 String path = url.getFile() == null || url.getFile().isEmpty()
-                        ? "/v1/chat/completions"
+                        ? completionPath(raw)
                         : url.getFile();
                 StringBuilder headers = new StringBuilder(256);
                 headers.append("POST ").append(path).append(" HTTP/1.1\r\n");
@@ -368,7 +374,13 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                             throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
                                     "llama-server reported a streaming error.");
                         }
-                        JsonNode delta = chunk.path("choices").path(0).path("delta").path("content");
+                        JsonNode choice = chunk.path("choices").path(0);
+                        JsonNode delta = raw ? choice.path("text") : choice.path("delta").path("content");
+                        if (raw && !choice.isMissingNode() && !delta.isTextual()
+                                && !choice.hasNonNull("finish_reason")) {
+                            throw new InferenceException(ErrorCode.INFERENCE_STREAM_FAILED,
+                                    "Missing raw completion text in stream");
+                        }
                         if (!delta.isMissingNode() && !delta.isNull()) {
                             String token = delta.asText("");
                             if (!token.isEmpty()) {
@@ -377,7 +389,7 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
                                         java.util.Collections.<String, String>emptyMap()));
                             }
                         }
-                        JsonNode stop = chunk.path("choices").path(0).path("finish_reason");
+                        JsonNode stop = choice.path("finish_reason");
                         if (stop.isTextual() && !stop.asText().trim().isEmpty()) {
                             finishReason = finishReasonOf(stop.asText());
                         }
@@ -449,20 +461,46 @@ final class LlamaServerModel implements RuntimeModel, TextGenerationCapability {
         }
     }
 
-    private Map<String, Object> chatPayload(GenerationRequest request, boolean stream) {
+    private static boolean rawPrompt(GenerationRequest request) {
+        Map<String, Object> options = request.runtimeOptions() == null
+                ? null : request.runtimeOptions().asMap().get("llamacpp");
+        if (options == null || !options.containsKey("rawPrompt")) return false;
+        Object value = options.get("rawPrompt");
+        if (!(value instanceof Boolean)) {
+            throw new InferenceException(ErrorCode.INFERENCE_FAILED, "llamacpp rawPrompt must be a boolean");
+        }
+        if (Boolean.TRUE.equals(value) && (request.isChat() || !request.tools().isEmpty())) {
+            throw new InferenceException(ErrorCode.INFERENCE_FAILED,
+                    "llamacpp rawPrompt requires a plain prompt without messages or tools");
+        }
+        return Boolean.TRUE.equals(value);
+    }
+
+    private static String completionPath(boolean raw) {
+        return raw ? "/v1/completions" : "/v1/chat/completions";
+    }
+
+    private Map<String, Object> payload(GenerationRequest request, boolean stream, boolean raw) {
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
         payload.put("model", "local");
-        java.util.List<Map<String, String>> messages = new java.util.ArrayList<Map<String, String>>();
-        for (io.cortexj.model.ChatMessage message : request.messages()) {
-            Map<String, String> mapped = new LinkedHashMap<String, String>();
-            mapped.put("role", message.role().name().toLowerCase(java.util.Locale.ROOT));
-            mapped.put("content", message.content());
-            messages.add(mapped);
+        if (raw) {
+            payload.put("prompt", request.prompt());
+            if (request.seed() != null) payload.put("seed", request.seed());
+            if (request.topK() != null) payload.put("top_k", request.topK());
+            if (!request.stopSequences().isEmpty()) payload.put("stop", request.stopSequences());
+        } else {
+            java.util.List<Map<String, String>> messages = new java.util.ArrayList<Map<String, String>>();
+            for (io.cortexj.model.ChatMessage message : request.messages()) {
+                Map<String, String> mapped = new LinkedHashMap<String, String>();
+                mapped.put("role", message.role().name().toLowerCase(java.util.Locale.ROOT));
+                mapped.put("content", message.content());
+                messages.add(mapped);
+            }
+            if (messages.isEmpty()) {
+                messages.add(message("user", request.prompt()));
+            }
+            payload.put("messages", messages);
         }
-        if (messages.isEmpty()) {
-            messages.add(message("user", request.prompt()));
-        }
-        payload.put("messages", messages);
         payload.put("stream", Boolean.valueOf(stream));
         if (request.temperature() != null) {
             payload.put("temperature", request.temperature());

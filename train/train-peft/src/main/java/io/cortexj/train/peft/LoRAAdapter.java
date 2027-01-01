@@ -26,14 +26,8 @@ public final class LoRAAdapter {
         if (config == null) {
             throw new IllegalArgumentException("config must not be null");
         }
-        if (matrixA == null || matrixA.length != config.rank()
-                || (matrixA.length > 0 && matrixA[0].length != inputSize)) {
-            throw new IllegalArgumentException("matrix A must be rank x input");
-        }
-        if (matrixB == null || matrixB.length != outputSize
-                || (matrixB.length > 0 && matrixB[0].length != config.rank())) {
-            throw new IllegalArgumentException("matrix B must be output x rank");
-        }
+        requireFactors(matrixA, config.rank(), inputSize, "A");
+        requireFactors(matrixB, outputSize, config.rank(), "B");
         this.moduleName = moduleName;
         this.inputSize = inputSize;
         this.outputSize = outputSize;
@@ -90,6 +84,22 @@ public final class LoRAAdapter {
             }
         }
         return merged;
+    }
+
+    private static void requireFactors(float[][] matrix, int rows, int columns, String name) {
+        if (matrix == null || matrix.length != rows) {
+            throw new IllegalArgumentException("Invalid row count in LoRA matrix " + name);
+        }
+        for (float[] row : matrix) {
+            if (row == null || row.length != columns) {
+                throw new IllegalArgumentException("Invalid column count in LoRA matrix " + name);
+            }
+            for (float value : row) {
+                if (!Float.isFinite(value)) {
+                    throw new IllegalArgumentException("Non-finite value in LoRA matrix " + name);
+                }
+            }
+        }
     }
 
     private static float[][] copy(float[][] matrix) {
