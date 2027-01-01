@@ -573,6 +573,29 @@
     </properties>
     <build>
       <plugins>
+        <!-- The release planner always selects the parent, including track-only releases. -->
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>exec-maven-plugin</artifactId>
+          <version>3.6.4</version>
+          <executions>
+            <execution>
+              <id>stage-maven-repository-page</id>
+              <inherited>false</inherited>
+              <phase>deploy</phase>
+              <goals><goal>exec</goal></goals>
+              <configuration>
+                <executable>python3</executable>
+                <workingDirectory>${project.basedir}</workingDirectory>
+                <arguments>
+                  <argument>-B</argument>
+                  <argument>.github/scripts/release_pages.py</argument>
+                  <argument>${cortexj.pages.repo}</argument>
+                </arguments>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-source-plugin</artifactId>

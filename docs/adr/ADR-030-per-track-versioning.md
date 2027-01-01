@@ -76,7 +76,7 @@ The [release notes](../../releases/1.0.4/RELEASE_NOTES.md) list the supported sc
 
 ## Staging a release
 
-Use JDK 25 and a **fresh disposable copy** of the complete CortexJ-maven
+Use JDK 25, Python 3 and a **fresh disposable copy** of the complete CortexJ-maven
 checkout. Set `PAGES` to its absolute path. The planner reads its existing
 version directories, refuses collisions and checks that all unselected
 artifacts exist. It prints the exact Maven reactor selectors. For a single
@@ -100,6 +100,22 @@ mvn -B -pl "$modules" deploy -Ppages,sbom -DskipTests -Dcortexj.pages.repo="$PAG
 python3 -B .github/scripts/check-cli.py
 python3 -B .github/scripts/test-release.py --staged "$PAGES"
 ```
+
+The parent runs `.github/scripts/release_pages.py` once during `deploy -Ppages`.
+It renders `maven-repo/index.html.in`, copies the static assets and writes
+`assets/catalog.js` in `PAGES`. The generator reads the entire validated reactor,
+including unchanged tracks. The Maven and Gradle snippets use the BOM version.
+The CLI links, release notes and checksums follow Runtime. Track versions
+can advance independently.
+
+The parent runs before the remaining modules. Wait for the entire deploy and
+`test-release.py --staged` to succeed before publishing. The staged test rejects
+a missing or stale page, catalog or asset and checks the selected POMs and JARs.
+To check just the page, run
+`python3 -B .github/scripts/release_pages.py "$PAGES" --check`.
+Commit `index.html`, `assets/` and `.nojekyll` together with the staged Maven
+files in CortexJ-maven. Pushing that checkout to `main` publishes the page and
+artifacts in the same GitHub Pages deployment. Maven itself never pushes to Git.
 
 For the published-dependency run, omit the full-reactor test report check as well. Avoid
 `-am` on the deploy command because it would republish those dependencies.

@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
+from release_pages import stage
 from release_plan import GROUPS, NS, reactor, require, select, value
 
 ET.register_namespace("", NS[""])
@@ -109,6 +110,8 @@ if __name__ == "__main__":
     parser.add_argument("--staged", type=Path, help="Use a local Maven Pages layout instead of reactor jars")
     args = parser.parse_args()
     current = reactor()
+    if args.staged:
+        stage(args.staged.resolve(), current, check=True)
     with TemporaryDirectory() as tmp:
         cache = Path(tmp) / "repository"
         seed(cache, args.staged)

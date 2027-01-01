@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maven Repository · CortexJ</title>
+<meta name="description" content="Install CortexJ using Maven or Gradle, browse io.cortexj artifacts and download the CLI for Java 8 through 25.">
+<link rel="canonical" href="https://okostiukevych.github.io/CortexJ-maven/">
+<link rel="icon" href="assets/cortexj-brain-mark.png">
+<link rel="stylesheet" href="assets/brand.css">
+<link rel="stylesheet" href="assets/repository.css">
+<script defer src="assets/catalog.js?v=${bom}"></script>
+<script defer src="assets/repository.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="glass" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m-5-17 9 5"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M3 7h18M3 17h18"/></symbol>
+</svg>
+<a class="skip" href="#install">Skip to installation</a>
+<header>
+  <div class="wrap bar">
+    <a href="https://okostiukevych.github.io/CortexJ-site/" class="logo"><img src="assets/cortexj-brand-logo.png" width="146" alt="CortexJ home"></a>
+    <nav id="navigation" aria-label="Main">
+      <a href="#install">Install</a><a href="#artifacts">Artifacts</a><a href="#cli">CLI</a>
+      <a href="https://okostiukevych.github.io/CortexJ-site/docs/">Documentation</a>
+    </nav>
+    <a aria-label="CortexJ Maven repository on GitHub" class="repos" href="https://github.com/okostiukevych/CortexJ-maven"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"></path></svg><span>GitHub</span><svg><use href="#out"></use></svg></a>
+    <button id="toggle" aria-expanded="false" aria-controls="navigation" aria-label="Navigation"><svg><use href="#menu"/></svg></button>
+  </div>
+</header>
+<main>
+  <section class="hero wrap">
+    <img class="layers" src="assets/layers.webp" width="720" height="440" alt="" fetchpriority="high">
+    <div class="intro">
+      <a class="badge" href="https://github.com/okostiukevych/CortexJ/releases/tag/${runtime}"><span>v${runtime}</span>Release notes <svg><use href="#arrow"/></svg></a>
+      <h1>Maven Repository<span>.</span></h1>
+      <p>Install CortexJ for Java 8–25, browse published artifacts and download the command-line tools.</p>
+      <div class="url">
+        <code id="address">https://okostiukevych.github.io/CortexJ-maven/</code>
+        <button class="primary" data-copy="address"><svg><use href="#copy"/></svg><span>Copy URL</span></button>
+      </div>
+    </div>
+  </section>
+  <div class="band">
+    <section class="wrap install" id="install">
+      <div>
+        <div class="eyebrow">Quickstart</div>
+        <h2>Add to your project<span>.</span></h2>
+        <p>Choose your application's Java version. The starter matches your JVM, and the CortexJ BOM manages dependency versions.</p>
+        <fieldset id="jdk">
+          <legend>Java version</legend>
+          <label><input type="radio" name="jdk" value="8"><span>8</span></label>
+          <label><input type="radio" name="jdk" value="11"><span>11</span></label>
+          <label><input type="radio" name="jdk" value="17"><span>17</span></label>
+          <label><input type="radio" name="jdk" value="21" checked><span>21</span></label>
+          <label><input type="radio" name="jdk" value="25"><span>25</span></label>
+        </fieldset>
+        <p class="hint" id="hint">Merge the sections into your <code>pom.xml</code>. Keep existing repositories and dependencies.</p>
+        <div class="resources">
+          <a href="https://okostiukevych.github.io/CortexJ-site/docs/installation/">Installation guide <svg><use href="#arrow"/></svg></a>
+          <a href="https://okostiukevych.github.io/CortexJ-site/docs/migration/">Migration guide <svg><use href="#arrow"/></svg></a>
+          <a href="io/cortexj/cortexj-bom/${bom}/cortexj-bom-${bom}.pom">View BOM ${bom} <svg><use href="#external"/></svg></a>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="tools">
+          <div role="group" aria-label="Build tool" id="formats">
+            <button aria-pressed="true" data-format="maven">Maven</button>
+            <button aria-pressed="false" data-format="kotlin">Gradle <span>Kotlin</span></button>
+            <button aria-pressed="false" data-format="groovy">Gradle <span>Groovy</span></button>
+          </div>
+          <button data-copy="snippet" aria-label="Copy configuration"><svg><use href="#copy"/></svg><span>Copy</span></button>
+        </div>
+        <pre tabindex="0" aria-label="Build configuration"><code id="snippet">&lt;repositories&gt;
+    &lt;repository&gt;
+        &lt;id&gt;cortexj&lt;/id&gt;
+        &lt;url&gt;https://okostiukevych.github.io/CortexJ-maven/&lt;/url&gt;
+    &lt;/repository&gt;
+&lt;/repositories&gt;
+
+&lt;dependencyManagement&gt;
+    &lt;dependencies&gt;
+        &lt;dependency&gt;
+            &lt;groupId&gt;io.cortexj&lt;/groupId&gt;
+            &lt;artifactId&gt;cortexj-bom&lt;/artifactId&gt;
+            &lt;version&gt;${bom}&lt;/version&gt;
+            &lt;type&gt;pom&lt;/type&gt;
+            &lt;scope&gt;import&lt;/scope&gt;
+        &lt;/dependency&gt;
+    &lt;/dependencies&gt;
+&lt;/dependencyManagement&gt;
+
+&lt;dependencies&gt;
+  &lt;dependency&gt;
+    &lt;groupId&gt;io.cortexj&lt;/groupId&gt;
+    &lt;artifactId&gt;cortexj-starter-java21&lt;/artifactId&gt;
+  &lt;/dependency&gt;
+&lt;/dependencies&gt;</code></pre>
+        <div class="file"><span id="filename">pom.xml</span><span id="starter">cortexj-starter-java21</span></div>
+      </div>
+    </section>
+  </div>
+  <section id="artifacts" class="wrap section">
+    <div class="eyebrow">io.cortexj</div>
+    <h2>Artifact explorer<span>.</span></h2>
+    <p>Browse the release by module or track. Copy a Maven coordinate or download a file directly.</p>
+    <div id="browser" hidden>
+      <div class="filters">
+        <label class="search"><svg><use href="#glass"/></svg><input id="search" aria-label="Search artifacts" type="search" placeholder="Search artifacts or versions" autocomplete="off"></label>
+        <select id="track" aria-label="Filter by track"><option value="">All tracks</option></select>
+        <output id="total" for="track search"></output>
+      </div>
+      <table>
+        <thead><tr><th>Artifact</th><th>Track</th><th>Version</th><th>Files</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" hidden>No matching artifacts. <button id="reset">Clear filters</button></div>
+      <button class="more" id="more">Show more</button>
+    </div>
+    <noscript>Enable JavaScript for search or <a href="https://github.com/okostiukevych/CortexJ-maven/tree/main/io/cortexj">browse the repository on GitHub</a>.</noscript>
+    <div class="versions">
+      <p>BOM ${bom} selects Runtime ${runtime}, Data ${data}, Tensor ${tensor},
+        Train ${train}, Research ${research},
+        <a href="https://github.com/okostiukevych/CortexJ/releases/tag/experiments-${experiments}">Experiments ${experiments}</a> and
+        <a href="https://github.com/okostiukevych/CortexJ/releases/tag/lab-${lab}">Lab and Notebook ${lab}</a>.
+        Eval is incubating at ${eval}.</p>
+      <p>Repository layout &nbsp;<code>io/cortexj/&lt;artifactId&gt;/&lt;version&gt;/&lt;file&gt;</code></p>
+    </div>
+  </section>
+  <div class="band">
+    <section class="wrap section cli" id="cli">
+      <div>
+        <div class="eyebrow">Downloads</div>
+        <h2>Command-line tools<span>.</span></h2>
+        <p>Run <code>doctor</code> on Java 8, 11, 17, 21 or 25. For Parquet evaluation, add the matching companion JAR to the classpath on Java 17+.</p>
+        <div class="actions">
+          <a class="primary" href="io/cortexj/cortexj-cli/${runtime}/cortexj-cli-${runtime}.jar" download><svg><use href="#down"/></svg>CLI ${runtime}</a>
+          <a class="secondary" href="io/cortexj/cortexj-cli-parquet/${runtime}/cortexj-cli-parquet-${runtime}.jar" download><svg><use href="#down"/></svg>Parquet companion</a>
+        </div>
+      </div>
+      <div>
+        <div class="panel terminal">
+          <div class="tools">Terminal <button data-copy="command" aria-label="Copy command"><svg><use href="#copy"/></svg><span>Copy</span></button></div>
+          <pre tabindex="0"><code id="command">java -jar cortexj-cli-${runtime}.jar doctor</code></pre>
+        </div>
+        <div class="refs">
+          <a href="https://okostiukevych.github.io/CortexJ-site/docs/cli/">CLI reference <svg><use href="#arrow"/></svg></a>
+          <a href="https://github.com/okostiukevych/CortexJ/releases/download/${runtime}/SHA256SUMS">SHA-256 checksums <svg><use href="#external"/></svg></a>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="wrap">
+  <a class="logo" href="https://okostiukevych.github.io/CortexJ-site/"><img src="assets/cortexj-brand-logo.png" alt="CortexJ" width="130"></a>
+  <a href="https://github.com/okostiukevych/CortexJ">Source code</a>
+  <a href="https://github.com/okostiukevych/CortexJ-maven">Maven repository</a>
+  <a href="https://okostiukevych.github.io/CortexJ-site/docs/">Documentation</a>
+</footer>
+<div id="notice" role="status"></div>
+</body>
+</html>

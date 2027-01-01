@@ -1,0 +1,13 @@
+@font-face{font-family:DM;src:url("dmsans.woff2");font-weight:100 1000;font-display:swap}
+@font-face{font-family:Man;src:url("manrope.woff2");font-weight:200 800;font-display:swap}
+:root{color-scheme:dark;--black:#07090b;--white:#f6f7f9;--muted:#a5abb4;--gold:#ffbb38;--ice:#62d7ec;--edge:#ffffff1b;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;--max:1232px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--black);color:var(--white);font:16px/1.5 DM,sans-serif;-webkit-font-smoothing:antialiased}
+a,button,select,summary{cursor:pointer;color:inherit}
+button,select,input{font:inherit}button{background:none;padding:0;border:0}a{text-decoration:none}
+:focus-visible{outline:2px solid var(--ice);outline-offset:4px}
+svg{display:block;width:20px;height:20px;flex:none}
+.skip{position:fixed;z-index:200;top:-200px;left:12px;background:#ffbf46;color:#0b0d10;border-radius:6px;padding:9px 16px}
+.skip:focus{top:10px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*{transition:none!important;animation:none!important}}

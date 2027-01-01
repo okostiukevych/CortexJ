@@ -248,6 +248,8 @@ jobs:
         run: mvn -B clean install -DskipTests
       - name: Verify packaged CLI size, DNS, JSONL and Parquet
         run: python3 .github/scripts/check-cli.py
+      - name: Stage the Maven page and check independent release versions
+        run: python3 -B .github/scripts/test-pages.py
       - name: Exercise the BOM and an independent Tensor update in a fresh Maven repository
         run: python3 -B .github/scripts/test-release.py
 

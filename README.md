@@ -1,5 +1,11 @@
 # CortexJ
 
+[Website](https://okostiukevych.github.io/CortexJ-site/) ·
+[Documentation](https://okostiukevych.github.io/CortexJ-site/docs/) ·
+[Maven and Gradle setup](https://okostiukevych.github.io/CortexJ-maven/#install) ·
+[Artifact explorer](https://okostiukevych.github.io/CortexJ-maven/#artifacts) ·
+[CLI downloads](https://okostiukevych.github.io/CortexJ-maven/#cli)
+
 **CortexJ Runtime — portable AI execution for the JVM.**
 
 One JVM API. Compatible models. The best available runtime. Production AI from
@@ -11,10 +17,13 @@ to modern Java 25 systems, across interchangeable local and remote runtimes.
 > below is its first production product and stays standalone: no Lab, Data,
 > Train or research dependencies ever leak into the production path.
 
-```java
-CortexJ platform = CortexJ.builder().build();
+For local generation, [install a matching starter](https://okostiukevych.github.io/CortexJ-maven/#install)
+and make `llama-server` available on your path. This example allows model downloads
+and disables remote execution. Substitute a smaller compatible GGUF model if needed.
 
-try (ModelHandle model = platform.models().load(ModelReference.of("Qwen/Qwen3-8B"))) {
+```java
+try (CortexJ platform = CortexJ.builder().allowRemoteRuntime(false).build();
+     ModelHandle model = platform.models().load(ModelReference.of("Qwen/Qwen3-8B-GGUF"))) {
     GenerationResponse response = model
             .capability(TextGenerationCapability.class)
             .generate(GenerationRequest.prompt("Explain CQRS"));
@@ -71,13 +80,13 @@ for version selection and consumer tests.
 
 ## Quick start
 
-**60 seconds, nothing to download.** The CLI reports what it *would* do on your
-machine — runtime probes, hard constraints, memory headroom, the reasons and the
-fallback chain — before a single byte is fetched:
+Download the [standalone CLI](https://okostiukevych.github.io/CortexJ-maven/#cli)
+and check the available runtimes. Planning can fetch model metadata. Review the
+memory estimate before downloading the weights with `pull` or `run`.
 
 ```bash
 # one jar, any JVM 8 → 25
-curl -L -o cortexj.jar https://okostiukevych.github.io/CortexJ-maven/io/cortexj/cortexj-cli/1.0.4/cortexj-cli-1.0.4.jar
+curl -fL -o cortexj.jar https://okostiukevych.github.io/CortexJ-maven/io/cortexj/cortexj-cli/1.0.4/cortexj-cli-1.0.4.jar
 
 java -jar cortexj.jar doctor               # environment, runtimes, recommendations
 java -jar cortexj.jar plan Qwen/Qwen3-8B-GGUF   # the explainable plan (shown above)
@@ -87,8 +96,13 @@ java -jar cortexj.jar run Qwen/Qwen3-8B-GGUF --prompt "Explain CQRS in one sente
 
 ### From your build
 
-Artifacts are published to the CortexJ Maven repository. Until the platform
-reaches Maven Central, declare the repository once in your `pom.xml`:
+Choose Java 8, 11, 17, 21 or 25 in the
+[setup generator](https://okostiukevych.github.io/CortexJ-maven/#install)
+to copy a Maven, Gradle Kotlin DSL or Gradle Groovy DSL configuration.
+The [artifact explorer](https://okostiukevych.github.io/CortexJ-maven/#artifacts)
+lists the published version, POM and available JAR for each module.
+
+For Maven on Java 21, merge these sections into your `pom.xml`.
 
 ```xml
 <repositories>
@@ -110,10 +124,12 @@ reaches Maven Central, declare the repository once in your `pom.xml`:
     </dependencies>
 </dependencyManagement>
 
-<dependency>
-    <groupId>io.cortexj</groupId>
-    <artifactId>cortexj-starter-java21</artifactId>
-</dependency>
+<dependencies>
+    <dependency>
+        <groupId>io.cortexj</groupId>
+        <artifactId>cortexj-starter-java21</artifactId>
+    </dependency>
+</dependencies>
 ```
 
 <details>
@@ -180,27 +196,31 @@ layer count requires a detected accelerator and conflicts with a CPU request.
 
 ## CLI
 
-```text
-java -jar cli/target/cortexj-cli-*.jar doctor
-java -jar cli/target/cortexj-cli-*.jar runtimes
-java -jar cli/target/cortexj-cli-*.jar hardware
-java -jar cli/target/cortexj-cli-*.jar inspect Qwen/Qwen3-8B
-java -jar cli/target/cortexj-cli-*.jar plan Qwen/Qwen3-8B --offline
-java -jar cli/target/cortexj-cli-*.jar plan Qwen/Qwen3-8B --runtime llamacpp
-java -jar cli/target/cortexj-cli-*.jar pull Qwen/Qwen3-8B
-java -jar cli/target/cortexj-cli-*.jar run Qwen/Qwen3-8B --prompt "Explain MVCC"
+Use `cortexj.jar` from the [quick start](#quick-start).
+The [CLI reference](https://okostiukevych.github.io/CortexJ-site/docs/cli/)
+also covers training, evaluation, conversion and serving.
+
+```bash
+java -jar cortexj.jar doctor
+java -jar cortexj.jar runtimes
+java -jar cortexj.jar hardware
+java -jar cortexj.jar inspect Qwen/Qwen3-8B-GGUF
+java -jar cortexj.jar plan ./model.gguf --offline
+java -jar cortexj.jar plan Qwen/Qwen3-8B-GGUF --runtime llamacpp
+java -jar cortexj.jar pull Qwen/Qwen3-8B-GGUF
+java -jar cortexj.jar run Qwen/Qwen3-8B-GGUF --prompt "Explain MVCC"
 
 # reproducible deployments
-java -jar cli/target/cortexj-cli-*.jar plan Qwen/Qwen3-8B --lockfile-out release.lock
-java -jar cli/target/cortexj-cli-*.jar run Qwen/Qwen3-8B --lockfile release.lock
+java -jar cortexj.jar plan Qwen/Qwen3-8B-GGUF --lockfile-out release.lock
+java -jar cortexj.jar run Qwen/Qwen3-8B-GGUF --lockfile release.lock
 
 # air-gap bundles
-java -jar cli/target/cortexj-cli-*.jar bundle create Qwen/Qwen3-8B --out ./bundle
-java -jar cli/target/cortexj-cli-*.jar bundle verify ./bundle
+java -jar cortexj.jar bundle create Qwen/Qwen3-8B-GGUF --out ./bundle
+java -jar cortexj.jar bundle verify ./bundle
 
 # cache management
-java -jar cli/target/cortexj-cli-*.jar cache list
-java -jar cli/target/cortexj-cli-*.jar cache clean
+java -jar cortexj.jar cache list
+java -jar cortexj.jar cache clean
 ```
 
 Guides for every supported runtime, adapter and extension point live on the
@@ -288,15 +308,20 @@ Layering rules (enforced by module boundaries):
 | `cortexj-platform-java8..25` | LTS platform modules |
 | `cortexj-starter-java8/11/17/21/25` | Maven starters with JVM validation |
 | `cortexj-tck` | Technology compatibility kit for runtime/repository providers |
-| `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / cache list,clean / bundle create,verify` |
+| `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / train / eval / cache list,clean / bundle create,verify` |
+| `cortexj-cli-parquet` | Optional [Parquet companion](https://okostiukevych.github.io/CortexJ-maven/#cli) for CLI evaluation on Java 17+. Match the CLI version. |
 
 ### Runtime configuration
 
-The starters and CLI discover providers through `ServiceLoader`. Use `cortexj doctor`
-to check the local installation.
+Each starter includes ten [runtime providers](https://okostiukevych.github.io/CortexJ-site/docs/concepts/runtimes/).
+The CLI adds DJL. Run `java -jar cortexj.jar runtimes` to list the providers
+and `java -jar cortexj.jar doctor` to check their prerequisites.
 
 | Runtime ID | Deployment requirements |
 |---|---|
+| `llamacpp` | Install `llama-server` for GGUF inference or set `CORTEXJ_LLAMACPP_SERVER` to the executable. |
+| `onnx` | The bundled CPU runtime supports ONNX embeddings and classification. |
+| `openai-remote` | Set `CORTEXJ_REMOTE_BASE_URL` to an OpenAI-compatible endpoint. Use `CORTEXJ_REMOTE_API_KEY` if authentication is required. |
 | `ollama` | Serve the model in Ollama. The default endpoint is `http://127.0.0.1:11434`. Override with `CORTEXJ_OLLAMA_HOST`. Runtime options include `model`, `numCtx` and `keepAlive`. |
 | `triton` | Set `CORTEXJ_TRITON_URL` and optionally `CORTEXJ_TRITON_API_KEY`. Generation requires the Triton generate extension. The V2 embedding endpoint expects a BYTES input and a dense two-dimensional output. |
 | `openvino` | Set `CORTEXJ_OPENVINO_URL` and optionally `CORTEXJ_OPENVINO_API_KEY`. OVMS must already serve the model. The server selects its hardware. |
@@ -305,8 +330,10 @@ to check the local installation.
 | `litert` | Set `CORTEXJ_LITERT_BIN` to `litert_lm_main` for CPU text generation. Use a custom `LiteRtRunner` for other model types or command protocols. |
 | `executorch` | Set `CORTEXJ_EXECUTORCH_BIN` to a compatible `llama_main` and pass the model's tokenizer in the `tokenizerPath` runtime option. |
 
-Ollama, Triton and OVMS use HTTP and require remote execution to be enabled.
-They do not upload local model weights. Use a preformatted text prompt with
+The builder permits remote execution by default. Set `allowRemoteRuntime(false)`
+to exclude HTTP runtimes, even on localhost, while keeping model downloads available.
+Offline mode also excludes remote repositories. Ollama, Triton and OVMS use
+models already served on the endpoint. Use a preformatted text prompt with
 the default ONNX GenAI, LiteRT and ExecuTorch adapters. Their custom backend
 interfaces can implement model-specific chat templates. The two command-line
 runners pass the prompt as an argument, which may be visible to local process
@@ -382,10 +409,10 @@ Maven Central publication and self-hosted GPU CI remain pending.
   revisions, checksum-verified cache, offline mode, air-gap bundles.
 - Execution planner: deterministic candidates, hard constraints, explainable
   scoring, memory estimates, benchmark hints and enterprise runtime policy.
-- Runtimes: ONNX Runtime (probe/load/tokenizer/embeddings), llama.cpp with a
-  managed `llama-server` process bridge (blocking + SSE streaming), DJL
-  (honest engine probe), OpenAI-compatible remote endpoints, and an isolated
-  child-JVM native worker for crash containment.
+- [Runtime providers](#runtime-configuration) include ONNX Runtime, llama.cpp,
+  OpenAI-compatible endpoints, Ollama, Triton, MLX, OpenVINO Model Server,
+  ONNX GenAI, LiteRT and ExecuTorch. DJL, JInfer and isolated workers have
+  additional deployment requirements.
 - Production surface: lockfiles, conversion subsystem (GGUF F32/F16,
   Safetensors to GGUF), OpenTelemetry adapter, embedded OpenAI-compatible
   server, Maven plugin, CLI, Spring AI 2.0.x and LangChain4j 1.22.x adapters,
@@ -395,9 +422,8 @@ Maven Central publication and self-hosted GPU CI remain pending.
 
 **Verification**
 
-- Real-JDK test matrix: verified across JDK 8, 11, 17, 21, and 25 (~950 automated
-  tests across 217+ test suites on JDK 25) - all green. Gated native-runtime skips
-  are loud `assumeTrue` assertions, never silent passes.
+- The test matrix covers JDK 8, 11, 17, 21 and 25. Native-runtime tests use
+  explicit assumptions when optional prerequisites are unavailable.
 - JDK 25 additionally runs SpotBugs (`mvn verify -Pspotbugs`) with zero
   findings outside the documented excludes.
 - Perf-tagged suites (load, throughput, contention, wide-matrix planning) run
@@ -443,9 +469,8 @@ mvn clean install
 
 Multi-JDK verification (executed on real JDKs 8/11/17/21/25):
 
-- `mvn test` green on each LTS JDK — the full reactor suite per lane (~950 automated
-  tests on JDK 25), 0 failures on every lane
-  (JDK 8 build uses `-source/-target 8`; JDK 9+ uses `--release 8`).
+- `mvn test` runs the reactor suite for the current JDK. Shared Java 8 code
+  uses `-source/-target 8` on JDK 8 and `--release 8` on newer JDKs.
 - The single shaded CLI jar runs unchanged on Java 8 through 25, reporting the correct
   JVM each time; newer platform classes are skipped gracefully on older JVMs, and the
   matching `PlatformModule` is selected at runtime (fixed pool on 8–17, virtual threads
@@ -453,7 +478,7 @@ Multi-JDK verification (executed on real JDKs 8/11/17/21/25):
 - `cortexj-starter-java25` on a Java 8 JVM fails fast with `CORTEXJ-CONF-0002`
   and the exact remediation: *replace with cortexj-starter-java8*.
 
-~950 automated tests across 217+ test suites: planner synthetic matrices (determinism, hard
+The tests cover planner synthetic matrices (determinism, hard
 constraints, JVM/quality/offline policies, benchmark hints, enterprise policy rules), provider
 TCK (lifecycle, streaming, cancellation, registration, conversion, platform, policy contracts), concurrency/race regression
 suite (double-close, cold-load races, close-during-stream, cancellation - tagged `concurrency`),
