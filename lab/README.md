@@ -114,6 +114,10 @@ Code blocked in native calls may require process isolation.
 
 ### Live cell output (development preview)
 
+The JShell child JVM uses UTF-8 for its default charset, stdout and stderr.
+The host JVM keeps its own settings. Specify a charset explicitly when a
+cell reads or writes files in another encoding.
+
 A long-running cell may print progress to stdout and diagnostics to stderr.
 Flush after each progress update. The kernel checks for output about every
 25 ms while evaluation runs. It preserves the order observed at the host,

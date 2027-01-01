@@ -87,6 +87,9 @@ public final class LabSession implements AutoCloseable {
     private LabSession() {
         this.environment = describeHost();
         this.shell = JShell.builder()
+                // The remote JVM encodes output before it reaches our streams.
+                // JDK 17 uses the default charset, newer JDKs use the channel charsets.
+                .remoteVMOptions("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
                 .out(new java.io.PrintStream(stdout, true, java.nio.charset.StandardCharsets.UTF_8))
                 .err(new java.io.PrintStream(stderr, true, java.nio.charset.StandardCharsets.UTF_8))
                 .build();

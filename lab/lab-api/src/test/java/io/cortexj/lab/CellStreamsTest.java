@@ -27,6 +27,24 @@ class CellStreamsTest {
     }
 
     @Test
+    void remoteShellPreservesUnicodeOnBothChannels() {
+        try (var session = LabSession.create()) {
+            var streams = new CellStreams();
+            var result = session.eval("System.out.print(\"Ω🌐\"); System.err.print(\"雪β\");",
+                    true, () -> false, streams);
+            assertFalse(result.hasErrors(), result.errors()::toString);
+            assertEquals("Ω🌐", result.stdout());
+            assertEquals("雪β", result.stderr());
+            var chunks = streams.drain();
+            for (String name : List.of("stdout", "stderr")) {
+                String text = chunks.stream().filter(chunk -> chunk.name().equals(name))
+                        .map(CellStreams.Chunk::text).collect(java.util.stream.Collectors.joining());
+                assertEquals(name.equals("stdout") ? result.stdout() : result.stderr(), text);
+            }
+        }
+    }
+
+    @Test
     void ordinaryCaptureSurvivesStreamingAndLimitsEachChannel() {
         try (var session = LabSession.create()) {
             var streams = new CellStreams();
