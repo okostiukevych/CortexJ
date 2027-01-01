@@ -19,6 +19,16 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Exercise the published dependency graph without any reactor classes or downloaded model. */
 class NotebookConsumerTest {
     @Test
+    void automaticExportCompilesAgainstTheLoadedRuntime() throws Exception {
+        try (var lab = LabSession.create()) {
+            var cell = lab.eval("String v = io.cortexj.planner.ExecutionCandidate.builder(\"cpu\")"
+                    + ".runtimeVersion(\"v1\").build().runtimeVersion();");
+            assertFalse(cell.hasErrors(), () -> cell.errors().toString());
+            lab.exportProjectSkeleton(Path.of(System.getProperty("consumer.export")), "version-test");
+        }
+    }
+
+    @Test
     @Timeout(90)
     void interactiveRuntimeAndManagedManifest(@TempDir Path dir) throws Exception {
         var store = new LocalExperimentStore(dir.resolve("runs"));
@@ -48,6 +58,11 @@ class NotebookConsumerTest {
                 assertEquals(chart.content(), data(first, "display_data", "image/svg+xml"));
                 execute(client, "var ref = io.cortexj.model.ModelReference.ofFile("
                         + WireMessage.quoteValue(model.toString()) + ");");
+                var version = execute(client, "io.cortexj.planner.ModelLockfile.fromPlan(platform.planner().plan("
+                        + "io.cortexj.planner.ExecutionRequest.builder(ref).requiredRuntime(\"worker-stub\").build()))"
+                        + ".platformVersion()");
+                assertEquals(WireMessage.quoteValue(System.getProperty("expected.runtime")),
+                        data(version, "execute_result", "text/plain"));
                 execute(client, "var handle = platform.models().load(io.cortexj.planner.ExecutionRequest"
                         + ".builder(ref).requiredRuntime(\"worker-stub\").build());");
                 var result = execute(client, "handle.generate(io.cortexj.inference.GenerationRequest.prompt(\"ping\")).text()");

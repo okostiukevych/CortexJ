@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LabRegressionTest {
     @Test
+    void exportFollowsRuntimeUpgradeButPreservesIndependentLabBom() {
+        Properties lab = new Properties();
+        lab.setProperty("bom", "1.0.4-RC7");
+        lab.setProperty("runtime", "1.0.4-RC1");
+        Properties api = new Properties();
+        api.setProperty("version", "1.0.4");
+        api.setProperty("bom", "1.0.4");
+        assertEquals("1.0.4", LabComponents.selectBom(lab, "1.0.4", api));
+        assertEquals("1.0.4-RC7", LabComponents.selectBom(lab, "1.0.4-RC1", api));
+        assertThrows(IllegalStateException.class, () -> LabComponents.selectBom(lab, "1.0.5", api));
+    }
+
+    @Test
     void exportPreservesCommentedExpressions(@TempDir Path root) throws Exception {
         assertExportOutput(root, List.of("42", "43", "44", "//;/*literal*/", "24", "24"),
                 "int $labValue = 21;", "int x = $labValue;",

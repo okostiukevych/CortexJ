@@ -99,6 +99,11 @@ The caller verifies the actual model bytes. Runtime 1.0.4-RC1 can put
 `selected` in a generated lock. Supply the verified provider version
 before strict capture. Git metadata is opt-in.
 
+Source builds read the platform version from the loaded Runtime API. Older
+API JARs can supply their Maven metadata. The published Experiments 1.0.4
+store records the Runtime version used when the store was built. When
+comparing runs across Runtime upgrades, retain the original lock file.
+
 ## Replay and migration
 
 - Read explicit or unmarked v1 runs in place. New writes use v2. A legacy

@@ -7,7 +7,12 @@ import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+from release_plan import reactor
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+expected = reactor()
 
 
 def artifact(module):
@@ -21,6 +26,20 @@ def artifact(module):
     with ZipFile(path) as jar:
         if b"multi-release: true" not in jar.read("META-INF/MANIFEST.MF").lower().splitlines():
             raise SystemExit(f"Missing Multi-Release manifest in {path.name}")
+        # Check the actual shaded contents, including transitive dependencies
+        # brought in by previously published Eval and Train POMs.
+        embedded = set()
+        for entry in jar.namelist():
+            if entry.startswith("META-INF/maven/io.cortexj/") and entry.endswith("/pom.properties"):
+                artifact_id = entry.split("/")[-2]
+                embedded.add(artifact_id)
+                version = expected[artifact_id][1]
+                if f"version={version}" not in jar.read(entry).decode().splitlines():
+                    raise SystemExit(f"{path.name} contains the wrong {artifact_id}, expected {version}")
+        required = {"cortexj-data-api", "cortexj-data-parquet"} if module == "cli/parquet" else {
+            "cortexj-api", "cortexj-core", "cortexj-experiments-api", "cortexj-data-api", "cortexj-data-json"}
+        if required - embedded:
+            raise SystemExit(f"{path.name} missing {sorted(required - embedded)}")
     print(f"{path.name}  {size:,} bytes")
     return str(path)
 

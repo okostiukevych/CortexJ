@@ -4,6 +4,10 @@ import io.cortexj.ErrorCode;
 import io.cortexj.error.NativeRuntimeException;
 import io.cortexj.model.ArtifactFormat;
 import io.cortexj.model.TaskCapability;
+import io.cortexj.planner.DevicePreference;
+import io.cortexj.planner.ExecutionRequest;
+import io.cortexj.planner.PlanReason;
+import io.cortexj.planner.ReasonCode;
 import io.cortexj.runtime.DeviceType;
 import io.cortexj.runtime.RuntimeDescriptor;
 import io.cortexj.runtime.RuntimeId;
@@ -20,6 +24,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class LlamaCppProvider implements RuntimeProvider {
 
@@ -165,8 +171,21 @@ public final class LlamaCppProvider implements RuntimeProvider {
                     io.cortexj.planner.ReasonCode.FORMAT_UNSUPPORTED,
                     "llama.cpp only executes GGUF artifacts"));
         }
-        DeviceType device = request.hardware().hasAccelerator() ? DeviceType.GPU : DeviceType.CPU;
-        return RuntimeSupport.full(device);
+        ExecutionRequest user = request.userRequest();
+        boolean cpu = user != null && user.requiredDevice() == DevicePreference.CPU;
+        long layers;
+        try {
+            layers = ProcessLlamaServerLauncher.gpuLayers(user == null ? null : user.optionsFor(id.value()));
+        } catch (java.io.IOException invalid) {
+            return RuntimeSupport.unsupported(PlanReason.negative(
+                    ReasonCode.USER_REQUIREMENT_CONFLICT, invalid.getMessage()));
+        }
+        if (layers > 0 && (cpu || !request.hardware().hasAccelerator())) {
+            return RuntimeSupport.unsupported(PlanReason.negative(ReasonCode.USER_REQUIREMENT_CONFLICT,
+                    "Positive gpuLayers requires an available GPU and a non-CPU execution request"));
+        }
+        if (cpu || layers == 0) return RuntimeSupport.full(DeviceType.CPU);
+        return RuntimeSupport.full(request.hardware().hasAccelerator() ? DeviceType.GPU : DeviceType.CPU);
     }
 
     @Override
@@ -213,17 +232,18 @@ public final class LlamaCppProvider implements RuntimeProvider {
             this.executor = executor;
         }
 
-        /**
-         * Server arguments for one load: the flat per-runtime options
-         * (for example {@code gpuLayers}); anything else is rejected by
-         * the launcher, never silently ignored.
-         */
-        private java.util.Map<String, Object> serverArgs(
-                io.cortexj.spi.runtime.RuntimeModelRequest request) {
-            if (request == null || request.runtimeOptions() == null) {
-                return java.util.Collections.<String, Object>emptyMap();
+        // An omitted -ngl lets some builds offload automatically. Use the
+        // same explicit CPU setting for process launch and endpoint sharing.
+        private Map<String, Object> serverArgs(io.cortexj.spi.runtime.RuntimeModelRequest request)
+                throws java.io.IOException {
+            Map<String, Object> options = request.runtimeOptions();
+            if (request.device() != DeviceType.CPU) return options;
+            if (ProcessLlamaServerLauncher.gpuLayers(options) > 0) {
+                throw new java.io.IOException("CPU execution conflicts with positive gpuLayers");
             }
-            return request.runtimeOptions();
+            Map<String, Object> cpu = new LinkedHashMap<String, Object>(options);
+            cpu.put("gpuLayers", 0);
+            return cpu;
         }
 
         private String cacheKey(Path artifactPath, java.util.Map<String, Object> serverArgs) {

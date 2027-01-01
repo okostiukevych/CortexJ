@@ -17,4 +17,12 @@
   <properties>
     <cortexj.compat.module.skip>${cortexj.compat.skip}</cortexj.compat.module.skip>
   </properties>
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+    </resources>
+  </build>
 </project>
