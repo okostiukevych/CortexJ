@@ -161,15 +161,26 @@ public final class LabSession implements AutoCloseable {
         return new SnippetResult(value, errors, stdout.take(), stderr.take(), cancelled.get());
     }
 
-    private static String exportSource(String input, jdk.jshell.Snippet snippet) {
+    private String exportSource(String input, jdk.jshell.Snippet snippet) {
         if (snippet instanceof jdk.jshell.ImportSnippet item) {
             return "import " + (item.isStatic() ? "static " : "") + item.fullname() + ";";
         }
         String source = input.strip();
         if (snippet.subKind() == jdk.jshell.Snippet.SubKind.TEMP_VAR_EXPRESSION_SUBKIND
                 || snippet.kind() == jdk.jshell.Snippet.Kind.EXPRESSION) {
-            if (source.endsWith(";")) source = source.substring(0, source.length() - 1);
-            return "System.out.println(" + source + ");";
+            var variables = shell.variables().map(jdk.jshell.VarSnippet::name).toList();
+            String result = "$labValue";
+            for (int i = 1; variables.contains(result) || source.contains(result); i++) {
+                result = "$labValue" + i;
+            }
+            // The separate terminator survives trailing comments and is harmless after a semicolon.
+            // Capture once as Object so null bypasses the String and char[] overloads of println.
+            return "{\n"
+                    + "            java.lang.Object " + result + " = " + source + "\n"
+                    + "            ;\n"
+                    + "            System.out.println(" + result + " instanceof char[]"
+                    + " ? new java.lang.String((char[]) " + result + ") : " + result + ");\n"
+                    + "        }";
         }
         return source;
     }

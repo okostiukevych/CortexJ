@@ -4,12 +4,55 @@ import io.cortexj.data.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LabRegressionTest {
+    @Test
+    void exportPreservesCommentedExpressions(@TempDir Path root) throws Exception {
+        assertExportOutput(root, List.of("42", "43", "44", "//;/*literal*/", "24", "24"),
+                "int $labValue = 21;", "int x = $labValue;",
+                "x * 2 // answer", "x * 2 + 1; // answer", "x * 2 + 2; /* answer */",
+                "\"//;/*literal*/\"; // comment", "x /* keep */ += 3; // once", "x");
+    }
+
+    @Test
+    void exportPrintsNullLiteral(@TempDir Path root) throws Exception {
+        assertExportOutput(root, List.of("null"), "null");
+    }
+
+    @Test
+    void exportPrintsNullableCharacterArrays(@TempDir Path root) throws Exception {
+        assertExportOutput(root, List.of("null", "ok"), "char[] letters = null;", "letters",
+                "new char[] {'o', 'k'}");
+    }
+
+    private static void assertExportOutput(Path root, List<String> expected, String... cells) throws Exception {
+        try (var session = LabSession.create()) {
+            for (String cell : cells) {
+                var result = session.eval(cell);
+                assertFalse(result.hasErrors(), () -> cell + " " + result.errors());
+            }
+            session.exportProjectSkeleton(root, "demo");
+        }
+        Path log = root.resolve("output.txt");
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--source", "17", root.resolve("src/main/java/mylab/Main.java").toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Exported Main timed out");
+            var lines = Files.readAllLines(log);
+            assertEquals(0, process.exitValue(), lines::toString);
+            assertTrue(lines.contains("Hello from demo"), lines::toString);
+            assertEquals(expected, lines.subList(lines.indexOf("Hello from demo") + 1, lines.size()));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
     @Test
     void exportRejectsDependencyOnFailedCell(@TempDir Path root) throws Exception {
         try (var session = LabSession.create()) {

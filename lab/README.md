@@ -64,7 +64,10 @@ the exported Java 17 project and executes its JUnit smoke test. The project
 uses the locally installed CortexJ BOM, Java 17 starter and Lab API. For
 published versions configure the [CortexJ Maven repository](../README.md#quick-start).
 Export supports Java imports, local declarations, statements and standalone
-expressions from successful cells. JShell-only commands, variable redefinitions,
+expressions from successful cells. Automatic export evaluates each expression
+once, preserves trailing comments and prints `null` for null values, including
+a null `char[]`. A populated `char[]` prints its characters.
+JShell-only commands, variable redefinitions,
 top-level methods and references to temporary JShell variables may need editing.
 Silent requests, requests with `store_history=false`, user expressions,
 failed cells and interrupted cells are excluded from automatic export.
