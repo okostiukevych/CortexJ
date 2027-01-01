@@ -21,8 +21,8 @@ public final class LabSession implements AutoCloseable {
 
     private static final java.util.Properties VERSIONS = versions();
     private final EnvironmentDescriptor environment;
-    private final CellOutput stdout = new CellOutput();
-    private final CellOutput stderr = new CellOutput();
+    private final CellOutput stdout = new CellOutput(false);
+    private final CellOutput stderr = new CellOutput(true);
     private static final Map<String, String> COMPONENTS = LabComponents.versions();
     private final Execution execution = new Execution();
     private final List<String> history = new ArrayList<>();
@@ -42,13 +42,36 @@ public final class LabSession implements AutoCloseable {
         private final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
         private static final int LIMIT = 1024 * 1024;
         private boolean truncated;
+        private final boolean error;
+        private CellStreams live;
+        private final byte[] single = new byte[1];
+
+        CellOutput(boolean error) { this.error = error; }
+
+        synchronized void attach(CellStreams streams) {
+            live = streams;
+            buffer.reset();
+            truncated = false;
+        }
 
         @Override public synchronized void write(int value) {
-            if (buffer.size() < LIMIT) buffer.write(value);
-            else truncated = true;
+            single[0] = (byte) value;
+            write(single, 0, 1);
+        }
+
+        @Override public synchronized void write(byte[] data, int offset, int length) {
+            java.util.Objects.checkFromIndexSize(offset, length, data.length);
+            int accepted = Math.min(length, LIMIT - buffer.size());
+            buffer.write(data, offset, accepted);
+            if (live != null) live.write(error, data, offset, accepted);
+            if (accepted < length && !truncated) {
+                truncated = true;
+                if (live != null) live.truncate(error);
+            }
         }
 
         synchronized String take() {
+            live = null;
             String result = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
             buffer.reset();
             if (truncated) result += "[output truncated]";
@@ -101,21 +124,31 @@ public final class LabSession implements AutoCloseable {
     /** Evaluate a cell with explicit history policy and a cancellation signal covering admission. */
     public synchronized SnippetResult eval(String code, boolean storeHistory,
                                            java.util.function.BooleanSupplier interrupted) {
+        return eval(code, storeHistory, interrupted, null);
+    }
+
+    /** Optionally mirror bounded output into a fresh queue for a concurrent consumer. */
+    public synchronized SnippetResult eval(String code, boolean storeHistory,
+                                           java.util.function.BooleanSupplier interrupted, CellStreams streams) {
         if (code == null || code.trim().isEmpty()) {
             throw new IllegalArgumentException("code must not be empty");
         }
+        if (streams != null) streams.begin();
         AtomicBoolean cancelled = execution.begin();
         try {
+            stdout.attach(streams);
+            stderr.attach(streams);
             if (interrupted.getAsBoolean()) cancelled.set(true);
             return evaluate(code, storeHistory, cancelled);
         } finally {
+            stdout.attach(null);
+            stderr.attach(null);
+            if (streams != null) streams.finish();
             execution.finish();
         }
     }
 
     private SnippetResult evaluate(String code, boolean storeHistory, AtomicBoolean cancelled) {
-        stdout.take();
-        stderr.take();
         String value = "";
         List<String> errors = new ArrayList<>();
         List<String> cells = new ArrayList<>();

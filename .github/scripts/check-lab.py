@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 for module, package, suites in (
     ("notebook", "notebook", ("JupyterWireConformanceTest", "JupyterKernelCancellationTest",
                               "JupyterKernelLiveTest", "NotebookRegressionTest", "WireMessageTest")),
-    ("lab-api", "lab", ("LabSessionTest", "ChartRendererAndExportTest", "LabRegressionTest")),
+    ("lab-api", "lab", ("LabSessionTest", "ChartRendererAndExportTest", "LabRegressionTest", "CellStreamsTest")),
 ):
     reports = Path("lab", module, "target/surefire-reports")
     for suite in suites:

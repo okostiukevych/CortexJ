@@ -100,8 +100,9 @@ directory to avoid replacing existing project files.
 The [Jupyter messaging protocol](https://jupyter-client.readthedocs.io/en/stable/messaging.html)
 profile targets 5.3. It supports heartbeat, signed kernel info, execution,
 stdout/stderr, rich display, errors, completion, completeness hints, interrupts
-and shutdown. The kernel buffers each output stream up to 1 MiB per execution
-and publishes it after evaluation. Completeness hints use delimiter matching.
+and shutdown. Lab 1.0.5 publishes buffered output after evaluation. The
+development branch adds live output as described below. Completeness hints
+use delimiter matching.
 Interactive stdin, arbitrary binary display buffers and a full frontend are
 outside this profile. Each kernel uses a distinct session ID and sends
 correlated busy and idle status events around shell requests. With
@@ -110,6 +111,28 @@ requests. Later requests are accepted. User expressions have individual
 results or errors. Interrupts use JShell's cooperative stop mechanism.
 Cancellation cannot roll back effects that a cell has already performed.
 Code blocked in native calls may require process isolation.
+
+### Live cell output (development preview)
+
+A long-running cell may print progress to stdout and diagnostics to stderr.
+Flush after each progress update. The kernel checks for output about every
+25 ms while evaluation runs. It preserves the order observed at the host,
+coalesces adjacent writes to one channel and retains incomplete UTF-8
+characters across reads. The last pending chunks precede the result or
+error and the final idle status. Each stream message carries the request's
+parent ID. Silent requests produce no stream messages.
+
+Each channel is capped at 1 MiB per execution. The live queue holds at
+most 128 blocks of up to 8 KiB. When a slow consumer fills the queue the
+producer stops enqueueing for that cell. Each affected channel receives
+one `[output truncated]` marker at completion. A subscriber that disconnects
+can miss published output. Reconnecting does not replay prior cells.
+
+A standalone caller can pass a new `CellStreams` to the four-argument
+`LabSession.eval` overload, drain it from another thread, then drain once
+more after evaluation returns. `SnippetResult` retains its normal bounded
+capture for existing callers. Avoid printing that capture again after
+delivering the live chunks.
 
 The kernel listens on IPv4 loopback with a nonempty signing key. Select
 ephemeral ports with -1. Use a private directory for the connection file.
