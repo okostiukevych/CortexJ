@@ -1,6 +1,6 @@
 # ADR-042 — Lab and Notebook 1.0.4
 
-**Accepted on 2027-01-01.** Change maturity labels after publication is verified.
+**Accepted on 2027-01-01.** [Lab and Notebook 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.4) is stable in the scope below.
 This is the audit for [#207](https://github.com/okostiukevych/CortexJ/issues/207)
 under [#189](https://github.com/okostiukevych/CortexJ/issues/189), against
 [main at 38155c2](https://github.com/okostiukevych/CortexJ/commit/38155c2c34e16c506c5beec43bbc9a863fb990ad).
@@ -103,7 +103,7 @@ requires all eight suites with zero skipped, errored or failed tests.
 | L12 | The [standalone consumer](../../.github/scripts/consumer/src/test/java/io/cortexj/notebook/NotebookConsumerTest.java) tests a file load, text generation in a later cell, handle and platform close, and SVG from a persisted run. [Site PR #2](https://github.com/okostiukevych/CortexJ-site/pull/2) corrects dependencies, examples and ownership. Its strict MkDocs build passed. |
 | L13, L14 | [LabSession](../../lab/lab-api/src/main/java/io/cortexj/lab/LabSession.java) emits a scoped Object initializer with a terminator on a separate line. A fresh local name avoids collisions with session variables. The generated code converts non-null character arrays to strings before printing. The tests run the generated Main in a separate JVM and assert its output, including a mutation, comment markers inside a string and a user variable named `$labValue`. The CI Maven project also exercises a trailing comment and both null cases. |
 
-Local tests ran on macOS arm64 with JDK 17.0.12, 21.0.8 and 25.0.4.
+Pre-release tests ran on macOS arm64 with JDK 17.0.12, 21.0.8 and 25.0.4.
 Each passed 31 Lab and Notebook tests without skips and the separate Maven
 export test. On JDK 25, JaCoCo recorded 11 of 11 lines and 10 of 12
 branches in `LabSession.exportSource`.
@@ -146,14 +146,14 @@ This checks integration without making a model quality or device guarantee.
 
 | [ADR-031](ADR-031-graduation-runbook.md) gate | Status |
 |---|---|
-| 1. Public surface | No experimental packages in the eight public types. Record final tiers at promotion. |
+| 1. Public surface | No experimental packages in the eight public types. The [API tiers](https://okostiukevych.github.io/CortexJ-site/docs/reference/api-stability/) list all eight. |
 | 2. SPI and TCK | No public Lab provider SPI or service registration. The client suite checks the wire contract. Runtime and Experiments own their providers. |
-| 3. Independent version | Explicit module and BOM properties exist. Local plan passed. Publication pending. |
-| 4. Binary compatibility | RC1 comparison and two negative controls passed. Main still uses baseline `none` and skip `true`. |
+| 3. Independent version | Both modules published at 1.0.4 with parent and BOM 1.0.4-RC7. |
+| 4. Binary compatibility | Both modules use the published 1.0.4 baseline. CI checks removal of one method per module. |
 | 5. CI smoke | All 31 tests passed locally on JDK 17, 21 and 25. The maintainer confirmed CI on the three supported operating systems. |
-| 6. Public labels | Pending verified publication. Update the guide, README, site index, maturity table, roadmap, compatibility matrix, API tiers and landing page. Run strict MkDocs and the label audit. |
+| 6. Public labels | Updated the [guide](https://okostiukevych.github.io/CortexJ-site/docs/platform/lab/), README, index, maturity table, roadmap, compatibility matrix, API tiers and landing page. Strict MkDocs and the label audit passed. |
 | 7. Promotion ADR | Accepted. The seven numbered follow-ups below remain outside the stable scope. |
-| 8. Scope report | See §159 below. Publication and label verification remain release steps. |
+| 8. Scope report | See §159 below for the verified scope and exit evidence. |
 
 The rehearsal used the [published Maven snapshot](https://github.com/okostiukevych/CortexJ-maven/commit/500c6f04c5bd091b15ae30b69cd10eea26778bfb).
 `release_plan.py --only lab` selected only parent and detached BOM
@@ -180,11 +180,19 @@ and its three commented variants printed 42. Both the null literal and the
 nullable character array printed `null`. The generated POMs selected BOM
 `1.0.4-RC7`.
 
-Recheck coordinates before tagging. Verify the tag
-and remote files before enabling the published Lab baseline and setting
-`cortexj.compat.lab.skip=false`. Add both negative controls to the
-[compatibility script](../../.github/scripts/test-track-compat.sh).
-Record final evidence in #207 and #189. Keep the public label unchanged until verification succeeds.
+## Publication evidence
+
+[Release commit 096f995](https://github.com/okostiukevych/CortexJ/commit/096f9951f3d43c83b4fe0005a12e9d1b92a6777b)
+passed a clean install across 97 projects on JDK 25. Surefire reported
+1,227 passed, 40 skipped and zero failures or errors with both container
+fixtures enabled. The release includes [51 Maven files](https://github.com/okostiukevych/CortexJ-maven/commit/963048539aa398786bf1620a4815183712e3e195).
+Each public file matched the publication tree. The [SHA256SUMS](https://github.com/okostiukevych/CortexJ/releases/download/lab-1.0.4/SHA256SUMS)
+cover six JARs, four POMs and three CycloneDX files. No historical version
+files changed. A standalone Maven consumer resolved BOM RC7 from an empty
+cache, exercised the Jupyter wire suite and replayed a generated program
+on JDK 17, 21 and 25. Both compatibility baselines matched the public JARs.
+The [removal checks](../../.github/scripts/test-track-compat.sh) detected
+both incompatible changes with the default Lab settings.
 
 ## Scope report (§159)
 
@@ -203,8 +211,9 @@ Record final evidence in #207 and #189. Keep the public label unchanged until ve
    loopback sockets and three kernel workers per running adapter. Cover
    three operating systems and JDK 17, 21 and 25 as described above.
    No native plotting engine or Python kernel is required.
-7. **Exit.** Confirm L1–L14 on the matrix, repeat release checks, approve
-   the final scope and verify artifacts and labels before graduation.
+7. **Exit.** The maintainer confirmed CI for L1–L14 and approved the scope.
+   The release, compatibility checks and [site](https://github.com/okostiukevych/CortexJ-site/commit/277f5c73e607de2b9f28d40401220d9c214ef820)
+   cover the ten criteria above. Deferred work remains outside the guarantee.
 
 ## Follow-ups
 

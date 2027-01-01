@@ -61,8 +61,12 @@ stabilizes local capture, verified copies, retention and replay inputs on
 JDK 17+. [Save a result and reopen it](experiments/README.md) or see the
 [Train 1.0.4 migration instructions](experiments/README.md#replay-and-migration).
 
-Parent and BOM `1.0.4-RC6` select Data, Experiments, Research, Train and Tensor
-1.0.4. Runtime, Lab and Eval stay at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
+[Lab and Notebook 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.4)
+supports trusted JShell sessions, an optional Jupyter 5.3 kernel and Java 17
+Maven export. [Run a cell and export it](lab/README.md#export-verification).
+
+Parent and BOM `1.0.4-RC7` select all six platform tracks at 1.0.4.
+Runtime and Eval stay at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
 for version selection and consumer tests.
@@ -259,7 +263,7 @@ Layering rules (enforced by module boundaries):
 | `cortexj-experiments-*` | [Experiments 1.0.4](experiments/README.md) · local store, verified artifacts, explicit retention and replay inputs |
 | `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
 | `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
-| `cortexj-lab-api` / `cortexj-notebook` | Interactive JShell lab & Jupyter v5.3 kernel: pure-JVM SVG/HTML renderers, cancellation, `EnvironmentManifest`, Maven export |
+| `cortexj-lab-api` / `cortexj-notebook` | [Lab 1.0.4](lab/README.md) · JShell, optional Jupyter 5.3 kernel, SVG/HTML, manifests and Maven export |
 | `cortexj-tensor-api`, `-cpu`, `-vector`, `-tck` and `cortexj-autograd` | [Stable 1.0.4](docs/adr/ADR-035-tensor-autograd-promotion.md) on JDK 21+, including CJTENSOR v1 checkpoints |
 | `cortexj-tensor-libtorch` | Experimental native bridge. Babylon/HAT remains a separate proposal. |
 | `cortexj-nn` | [Local NN 1.0.4](research/README.md) layers, gradients and validated parameter state on CPU and Vector |
@@ -344,9 +348,9 @@ Only a custom event producer supplying `prompt` or `completion` together with
 
 ### Platform track contracts
 
-[Lab and Notebook](lab/README.md) support JShell sessions, Jupyter displays
-and Maven export. [MCP and A2A](protocols/README.md) are optional Java 17
-adapters. These features are available in source builds.
+[Lab and Notebook 1.0.4](lab/README.md) supports standalone JShell sessions,
+Jupyter displays and Maven export. Source builds also include optional
+Java 17 adapters for [MCP and A2A](protocols/README.md).
 
 See the [Data contracts](data/README.md), [experiment capture and retention](experiments/README.md)
 and [Eval CLI guide](eval/README.md). Eval is incubating. Run

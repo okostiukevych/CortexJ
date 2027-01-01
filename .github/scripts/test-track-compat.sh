@@ -8,12 +8,11 @@ cp pom.xml "$fixture/"
 # Use the published baseline selected by each module. Only the expected
 # removal counts as a successful negative control.
 check_module_removal() {
-    local track=$1 module=$2 class=$3 method=$4 argument=$5
+    local dir=$1 track=$2 class=$3 method=$4 argument=$5
     shift 5
-    local dir="$track/$track-$module"
     local source="$dir/src/main/java/io/cortexj/$track/$class.java"
     local owner="io.cortexj.$track.${class//\//.}"
-    local log="$fixture/$track-$module.log"
+    local log="$fixture/${dir##*/}.log"
     mkdir -p "$fixture/$dir"
     cp -R "$dir"/{src,pom.xml} "$fixture/$dir/"
     sed "s/$method(/removedForTest(/g" "$source" > "$fixture/$source"
@@ -27,12 +26,16 @@ check_module_removal() {
     fi
     echo "$track compatibility gate detected removal of $owner.$method($argument)"
 }
-check_module_removal data api Fingerprint sha256Hex java.lang.String
-check_module_removal data arrow arrow/ArrowFrame readStream java.io.InputStream
+check_module_removal data/data-api data Fingerprint sha256Hex java.lang.String
+check_module_removal data/data-arrow data arrow/ArrowFrame readStream java.io.InputStream
 
 # Verify the published Experiments baseline using the default track settings.
-check_module_removal experiments api RetentionPolicy keepLast int
-check_module_removal experiments local local/LocalExperimentStore root ""
+check_module_removal experiments/experiments-api experiments RetentionPolicy keepLast int
+check_module_removal experiments/experiments-local experiments local/LocalExperimentStore root ""
+
+# The optional kernel has a distinct package and its own published baseline.
+check_module_removal lab/lab-api lab LabSession isClosed ""
+check_module_removal lab/notebook notebook JupyterKernel controlPort ""
 
 # Use the default Tensor settings, so accidentally disabling the gate fails CI.
 mkdir -p "$fixture/tensor/tensor-api"

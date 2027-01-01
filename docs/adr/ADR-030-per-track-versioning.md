@@ -35,8 +35,9 @@ Tensor and Autograd release. [ADR-036](ADR-036-train-peft-promotion.md)
 records Train and PEFT 1.0.4. [ADR-039](ADR-039-research-promotion.md)
 records Research and NN 1.0.4. [ADR-040](ADR-040-data-promotion.md)
 records Data 1.0.4. [ADR-041](ADR-041-experiments-promotion.md) records
-Experiments 1.0.4. Parent and BOM 1.0.4-RC6 select these five tracks at
-1.0.4 and keep Runtime, Eval and Lab at 1.0.4-RC1.
+Experiments 1.0.4. [ADR-042](ADR-042-lab-notebook-promotion.md) records
+Lab and Notebook 1.0.4. Parent and BOM 1.0.4-RC7 select all six tracks at
+1.0.4 and keep Runtime and Eval at 1.0.4-RC1.
 
 - The published 1.0.3 parent predates track properties. Use a fresh parent
   coordinate whenever those properties change. Every child references that

@@ -25,7 +25,7 @@ Import the BOM when combining tracks. For a standalone store, pin
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-bom</artifactId>
-      <version>1.0.4-RC6</version>
+      <version>1.0.4-RC7</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>

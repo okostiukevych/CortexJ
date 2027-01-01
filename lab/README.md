@@ -1,9 +1,16 @@
 # CortexJ Lab
 
 Use a full JDK 17 or later. The optional `cortexj-notebook` module adds
-JeroMQ and the Jupyter adapter to `cortexj-lab-api`. Build this checkout
-with `mvn clean install` before trying the export example. Lab remains
-incubating under [ADR-042](../docs/adr/ADR-042-lab-notebook-promotion.md).
+JeroMQ and the Jupyter adapter to `cortexj-lab-api`. [Lab and Notebook 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.4)
+is stable within [ADR-042](../docs/adr/ADR-042-lab-notebook-promotion.md).
+
+Configure [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/).
+Import `io.cortexj:cortexj-bom:1.0.4-RC7` or pin
+`io.cortexj:cortexj-lab-api:1.0.4` for standalone sessions.
+For Jupyter, use `io.cortexj:cortexj-notebook:1.0.4`, which includes Lab API.
+When upgrading from RC1, update both modules together. Regenerate exports
+to pick up the corrected handling of comments and null values. Schema 1
+manifests remain readable.
 
 Lab API depends on Runtime API, Data API and Experiments API. Add
 `cortexj-starter-java17` for a Runtime implementation and choose a
@@ -14,6 +21,10 @@ JVM inherits the host classpath.
 ## Sessions and output
 
 ```java
+import io.cortexj.lab.LabSession;
+import io.cortexj.lab.SnippetResult;
+import java.nio.file.Path;
+
 try (LabSession lab = LabSession.create()) {
     SnippetResult result = lab.eval("int x = 21; x * 2");
     if (result.hasErrors()) throw new IllegalStateException(result.errors().toString());
@@ -61,8 +72,9 @@ or SVG. JShell runs Java code with the user's privileges.
 
 Review generated code before running `mvn -f demo/pom.xml test`. This compiles
 the exported Java 17 project and executes its JUnit smoke test. The project
-uses the locally installed CortexJ BOM, Java 17 starter and Lab API. For
-published versions configure the [CortexJ Maven repository](../README.md#quick-start).
+uses BOM 1.0.4-RC7, the Java 17 starter and Lab API. Configure the
+[CortexJ Maven repository](../README.md#quick-start) for the generated project
+as well, or install the matching source tree with `mvn clean install`.
 Export supports Java imports, local declarations, statements and standalone
 expressions from successful cells. Automatic export evaluates each expression
 once, preserves trailing comments and prints `null` for null values, including
