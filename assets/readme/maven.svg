@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="115" height="32" viewBox="0 0 115 32" role="img" aria-label="io.cortexj">
+  <rect x=".5" y=".5" width="114" height="31" rx="8" fill="#101419" stroke="#353c45"/>
+  <g transform="translate(11,7) scale(.75)" fill="none" stroke="#62d7ec" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m-5-17 9 5"/>
+  </g>
+  <text x="71.0" y="21" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="600" font-size="13.5" fill="#edf1f7">io.cortexj</text>
+</svg>

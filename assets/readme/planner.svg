@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" width="960" height="280" role="img" aria-labelledby="title desc">
+  <title id="title">How CortexJ selects a runtime</title>
+  <desc id="desc">A Java API or adapter submits a model request. The execution planner checks compatibility, hardware and memory, scores candidates and explains fallbacks. ServiceLoader provides the selected runtime.</desc>
+  <defs>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#21313a"/>
+    </pattern>
+    <linearGradient id="edge"><stop stop-color="#62d7ec"/><stop offset="1" stop-color="#ffbb38"/></linearGradient>
+    <linearGradient id="chip" x2="1" y2="1"><stop stop-color="#0b1b23"/><stop offset=".55" stop-color="#10151a"/><stop offset="1" stop-color="#241d11"/></linearGradient>
+    <g id="link" fill="none" stroke-width="2">
+      <path d="M0 0h72m-9-8 9 8-9 8"/>
+      <circle r="3" fill="#0a0e12"/>
+    </g>
+  </defs>
+  <rect width="960" height="280" rx="16" fill="#080b0e"/>
+  <rect x="12" y="12" width="936" height="256" rx="9" fill="url(#dots)"/>
+  <g stroke="#323b45" fill="#10151a">
+    <rect x="32" y="51" width="219" height="178" rx="12"/>
+    <rect x="709" y="51" width="219" height="178" rx="12"/>
+    <rect x="328" y="29" width="304" height="222" rx="14" stroke="url(#edge)" stroke-width="1.6" fill="url(#chip)"/>
+  </g>
+  <use href="#link" x="251" y="140" stroke="#62d7ec"/>
+  <use href="#link" x="632" y="140" stroke="#ffbb38"/>
+  <g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+    <g fill="#f4f6f8" font-size="23" font-weight="bold">
+      <text x="141" y="96">Java API</text>
+      <text x="480" y="75">Execution planner</text>
+      <text x="819" y="96">Runtime SPI</text>
+    </g>
+    <g fill="#b6bfca" font-size="18">
+      <text x="141" y="137">Model reference</text>
+      <text x="141" y="165">Task and policies</text>
+      <text x="141" y="193">Device preferences</text>
+      <text x="480" y="113">Resolve model artifacts</text>
+      <text x="480" y="141">Check hardware and memory</text>
+      <text x="480" y="169">Score compatible candidates</text>
+      <text x="819" y="165">CPU · GPU · NPU</text>
+      <text x="819" y="193">Remote endpoints</text>
+    </g>
+    <path d="M363 190h234" stroke="#3a4146"/>
+    <text x="480" y="222" font-size="17" fill="#62d7ec">Explain selection and fallback</text>
+    <text x="819" y="137" font-size="17" font-family="monospace" fill="#ffbb38">ServiceLoader</text>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="126" height="32" viewBox="0 0 126 32" role="img" aria-label="Apache 2.0">
+  <rect x=".5" y=".5" width="125" height="31" rx="8" fill="#101419" stroke="#353c45"/>
+  <g transform="translate(11,7) scale(.75)" fill="none" stroke="#ffbb38" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M12 2v19M4 6h16M8 21h8M5 6l-3 8a4 4 0 0 0 6 0L5 6m14 0-3 8a4 4 0 0 0 6 0l-3-8M2 14h6m8 0h6"/>
+  </g>
+  <text x="76.5" y="21" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="600" font-size="13.5" fill="#edf1f7">Apache 2.0</text>
+</svg>
