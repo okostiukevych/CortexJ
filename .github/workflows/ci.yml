@@ -293,7 +293,7 @@ jobs:
   compat:
     name: Binary compatibility (japicmp vs the latest release)
     env:
-      COMPAT_BASELINE: '1.0.3'
+      COMPAT_BASELINE: '1.0.4'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -316,7 +316,7 @@ jobs:
             modules+=",${pom%/pom.xml}"
           done
           # The following negative controls build outside the reactor and need
-          # the candidate dependencies (including an unpublished Runtime TCK).
+          # the candidate dependencies (including the Runtime TCK).
           mvn -B install -pl "$modules" -am -Pcompat -Dcortexj.api.baseline="$COMPAT_BASELINE" -Dcortexj.compat.skip=false -DskipTests
       - name: Run the published API client unchanged against the candidate
         run: |

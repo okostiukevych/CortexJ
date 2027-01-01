@@ -408,9 +408,11 @@ Maven Central publication and self-hosted GPU CI remain pending.
 - The `compat` profile enforces japicmp binary compatibility gating on the
   public API tier (`api`, `spi`, `model`, `planner`) against a released baseline
   (`-Pcompat -Dcortexj.compat.skip=false -Dcortexj.api.baseline=<version>`).
+  Runtime, Data, Tensor, Train and Research use 1.0.4. Experiments and Lab
+  use 1.0.5. Eval remains outside the stable compatibility gate.
   This check needs network access to fetch the published JARs directly from
   CortexJ Maven, even when a local build has the same version. Run
-  `bash .github/scripts/test-compat.sh 1.0.3` to verify that removing a public
+  `bash .github/scripts/test-compat.sh 1.0.4` to verify that removing a public
   method in a temporary copy triggers a binary incompatibility.
 
 **Known limitations**
