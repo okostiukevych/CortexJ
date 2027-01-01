@@ -1,11 +1,13 @@
-<h1 align="center">
-  <a name="cortexj" href="https://okostiukevych.github.io/CortexJ-site/">
+<a name="cortexj"></a>
+
+<p align="center">
+  <a href="https://okostiukevych.github.io/CortexJ-site/">
     <picture>
       <source media="(max-width: 600px)" srcset="assets/readme/compact.png">
       <img src="assets/readme/banner.png" width="100%" alt="CortexJ — Run AI models on the JVM.">
     </picture>
   </a>
-</h1>
+</p>
 
 <p align="center">
   <a href="#build"><img src="assets/readme/java.svg" alt="Java 8–25"></a>
