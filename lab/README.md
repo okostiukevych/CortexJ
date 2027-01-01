@@ -68,6 +68,31 @@ SVG. HTML cards wrap trusted display content. Missing numeric samples fail
 validation. Never execute untrusted notebooks or render untrusted raw HTML
 or SVG. JShell runs Java code with the user's privileges.
 
+### Page through a Frame (development preview)
+
+For a large Frame, request a bounded page in each cell. The three-argument
+overload is available on the development branch. The one-argument overload
+continues to render the whole table.
+
+```java
+import io.cortexj.lab.Displayable;
+
+Displayable.table(frame, 0, 25).toWireToken()
+```
+
+Use the next offset in the caption for the next cell, for example
+`Displayable.table(frame, 25, 25).toWireToken()`. The offset is zero-based
+and the caption shows one-based row numbers, the total row count and the
+available previous and next offsets. Columns and rows keep their Frame order.
+Both plain text and escaped HTML show `<null>` for a missing cell.
+
+The page size is 1 through 1,000. An offset at or past the end returns
+headers and zero rows. Negative offsets and invalid sizes are rejected.
+The renderer reads only the requested cells by column index. Both display
+formats together must fit in 1 MiB of UTF-8, including the caption and HTML
+escaping. If a wide page exceeds this limit, use fewer rows or select fewer
+columns. A single oversized value must be shortened before display.
+
 ## Export verification
 
 Review generated code before running `mvn -f demo/pom.xml test`. This compiles

@@ -134,6 +134,31 @@ class NotebookRegressionTest {
         }
     }
 
+    @Test
+    void framePagesNavigateAcrossIopubWithoutLeakingOtherRows() throws Exception {
+        try (var kernel = new JupyterKernel(LabSession.create(), KEY, -1, -1, -1);
+             var client = connect(kernel)) {
+            String expression = "io.cortexj.lab.Displayable.table(new io.cortexj.data.SimpleFrame("
+                    + "new io.cortexj.data.Schema(java.util.List.of(\"<x>\"),java.util.List.of(io.cortexj.data.ColType.STRING)),"
+                    + "java.util.List.<io.cortexj.data.Column<?>>of(new io.cortexj.data.SimpleColumn<String>(\"<x>\","
+                    + "String.class,java.util.Arrays.asList(\"α\",null,\"<Ω&>\",\"雪\",\"last\")))),";
+            var first = display(client, expression + "0,2)");
+            assertEquals("Rows 1–2 of 5 (offset 0) · next offset 2\n<x>\nα\n<null>\n",
+                    first.path("text/plain").asText());
+            assertTrue(first.path("text/html").asText().contains("<td>&lt;null&gt;</td>"));
+            var middle = display(client, expression + "2,2)");
+            assertEquals("Rows 3–4 of 5 (offset 2) · previous offset 0 · next offset 4\n<x>\n<Ω&>\n雪\n",
+                    middle.path("text/plain").asText());
+            assertTrue(middle.path("text/html").asText().contains("<td>&lt;Ω&amp;&gt;</td>"));
+            var last = display(client, expression + "4,2)");
+            assertEquals("Rows 5–5 of 5 (offset 4) · previous offset 2\n<x>\nlast\n",
+                    last.path("text/plain").asText());
+            var empty = display(client, expression + "5,2)");
+            assertTrue(empty.path("text/plain").asText().startsWith("Rows 0 of 5"));
+            assertTrue(empty.path("text/html").asText().contains("<tbody></tbody>"));
+        }
+    }
+
     private static com.fasterxml.jackson.databind.JsonNode display(JupyterConformanceClient client, String code) {
         var reply = client.sendShell("execute_request", request(code + ".toWireToken()", ""));
         assertEquals("ok", WireMessage.object(reply.content()).path("status").asText(), reply::content);
