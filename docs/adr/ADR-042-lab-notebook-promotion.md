@@ -1,21 +1,22 @@
 # ADR-042 — Lab and Notebook 1.0.4
 
-**Proposed on 2027-01-01. Pending CI and maintainer approval.** Keep Lab incubating.
+**Accepted on 2027-01-01.** Change maturity labels after publication is verified.
 This is the audit for [#207](https://github.com/okostiukevych/CortexJ/issues/207)
 under [#189](https://github.com/okostiukevych/CortexJ/issues/189), against
 [main at 38155c2](https://github.com/okostiukevych/CortexJ/commit/38155c2c34e16c506c5beec43bbc9a863fb990ad).
 All eight prerequisite issues (#190, #191, #193 and #202–206) are closed.
 [PR #302](https://github.com/okostiukevych/CortexJ/pull/302) addressed L1–L12.
 A subsequent review of [main at 36cc2b3](https://github.com/okostiukevych/CortexJ/commit/36cc2b3e1bbfef2aa995c2c4a31e99547e9b21c1)
-identified L13 and L14 in automatic Maven export. The new changes require
-their own CI matrix, approval and publication before graduation.
+identified L13 and L14 in automatic Maven export. [PR #303](https://github.com/okostiukevych/CortexJ/pull/303)
+resolved both. The maintainer confirmed the CI matrix and approved this
+contract after the merged code passed the reference-client and export checks.
 
 The issue predates [ADR-030](ADR-030-per-track-versioning.md).
 Both modules already have shared releases from 1.0.0 through 1.0.3.
 [ADR-033](ADR-033-provenance-v2.md) covers provenance. Use this ADR and
 reserve fresh coordinates only after rechecking the repository.
 
-## Proposed contract
+## Stable contract
 
 - Support a full JDK 17+ and trusted Java snippets. Keep session evaluation,
   completion, structured results, bounded stdout and stderr, cancellation,
@@ -39,7 +40,7 @@ reserve fresh coordinates only after rechecking the repository.
   Document the starter and provider needed for interactive Runtime use.
 - Limit cancellation to cooperative Java execution. Native calls may need
   process isolation. Frontend installation, interactive stdin, arbitrary
-  binary buffers and sandboxing user code are outside this proposal.
+  binary buffers and sandboxing user code are outside this contract.
 
 ## Original findings at 38155c2
 
@@ -121,14 +122,17 @@ the JVM integration. A separate local check after PR #302 used TinyStories 15M Q
 the model, generated text, closed the model and platform, then returned
 42 for `6 * 7`. The planner rejected an explicit CPU requirement on the
 test Mac, so the successful runs used automatic device selection.
-This check establishes the integration flow only.
+The same Jupyter workflow exported to Maven with BOM RC7 and ran
+on JDK 17, 21 and 25 using the local model and server. The JDK 25
+client also received the plan explanation as plain text over IOPub.
+This checks integration without making a model quality or device guarantee.
 
 ## Lab 1.0 definition of done (§154)
 
 | Criterion | Local evidence and remaining conditions |
 |---|---|
 | 1. Documented Java baseline | Pass. Full JDK 17+, both modules target Java 17. |
-| 2. Jupyter workflow on supported systems | Local pass. [CI](../../.github/workflows/ci.yml) runs Java wire and export checks on Linux, macOS and Windows with JDK 25. Linux adds a reference-client check. Await matrix confirmation. |
+| 2. Jupyter workflow on supported systems | Local pass. [CI](../../.github/workflows/ci.yml) runs Java wire and export checks on Linux, macOS and Windows with JDK 25. Linux adds a reference-client check. The maintainer confirmed the matrix for #302 and #303. |
 | 3. Interactive Runtime load and generation | The automated suite covers the offline provider. A separate local run used real model weights as described above. |
 | 4. Rich Frame/table output | Pass. Escaped HTML and text fallback over IOPub. |
 | 5. Charts, images and metrics | Pass. SVG, heatmap, HTML and persisted metric output verified. |
@@ -146,16 +150,16 @@ This check establishes the integration flow only.
 | 2. SPI and TCK | No public Lab provider SPI or service registration. The client suite checks the wire contract. Runtime and Experiments own their providers. |
 | 3. Independent version | Explicit module and BOM properties exist. Local plan passed. Publication pending. |
 | 4. Binary compatibility | RC1 comparison and two negative controls passed. Main still uses baseline `none` and skip `true`. |
-| 5. CI smoke | Expanded suites passed locally. Await confirmation of remote results. |
+| 5. CI smoke | All 31 tests passed locally on JDK 17, 21 and 25. The maintainer confirmed CI on the three supported operating systems. |
 | 6. Public labels | Pending verified publication. Update the guide, README, site index, maturity table, roadmap, compatibility matrix, API tiers and landing page. Run strict MkDocs and the label audit. |
-| 7. Promotion ADR | Proposed. Approval and numbered disposition of remaining follow-ups required. |
-| 8. Scope report | Draft below. Exit criteria remain open. |
+| 7. Promotion ADR | Accepted. The seven numbered follow-ups below remain outside the stable scope. |
+| 8. Scope report | See §159 below. Publication and label verification remain release steps. |
 
 The rehearsal used the [published Maven snapshot](https://github.com/okostiukevych/CortexJ-maven/commit/500c6f04c5bd091b15ae30b69cd10eea26778bfb).
 `release_plan.py --only lab` selected only parent and detached BOM
 `1.0.4-RC7`, `cortexj-lab-api` and `cortexj-notebook` at `1.0.4`.
 Runtime and Eval stayed at RC1. Data, Experiments, Train, Tensor and
-Research stayed at 1.0.4. The proposed tag is `lab-1.0.4`.
+Research stayed at 1.0.4. The release tag is `lab-1.0.4`.
 
 JDK 25 local file staging with Pages, compatibility, SBOM and SpotBugs
 profiles succeeded. Both modules had zero SpotBugs findings. Validation
@@ -176,11 +180,11 @@ and its three commented variants printed 42. Both the null literal and the
 nullable character array printed `null`. The generated POMs selected BOM
 `1.0.4-RC7`.
 
-After CI, obtain approval and recheck coordinates before tagging. Verify the tag
+Recheck coordinates before tagging. Verify the tag
 and remote files before enabling the published Lab baseline and setting
 `cortexj.compat.lab.skip=false`. Add both negative controls to the
 [compatibility script](../../.github/scripts/test-track-compat.sh).
-Record final evidence in #207 and #189. No release was made in this audit.
+Record final evidence in #207 and #189. Keep the public label unchanged until verification succeeds.
 
 ## Scope report (§159)
 
@@ -204,11 +208,16 @@ Record final evidence in #207 and #189. No release was made in this audit.
 
 ## Follow-ups
 
-[#207](https://github.com/okostiukevych/CortexJ/issues/207) owns the
-findings and the decision on §136.3 features beyond this profile.
-Assign issue numbers before acceptance for deferred chart types,
-alternative kernels, dependency injection, paging, live training views,
-asynchronous streaming and audio where retained on the roadmap.
+The following features remain outside the 1.0.4 contract under [#207](https://github.com/okostiukevych/CortexJ/issues/207).
+
+- [#304](https://github.com/okostiukevych/CortexJ/issues/304) Additional chart types
+- [#305](https://github.com/okostiukevych/CortexJ/issues/305) Alternative JVM kernels
+- [#306](https://github.com/okostiukevych/CortexJ/issues/306) Maven dependency bootstrap
+- [#307](https://github.com/okostiukevych/CortexJ/issues/307) Frame table paging
+- [#308](https://github.com/okostiukevych/CortexJ/issues/308) Streaming output during execution
+- [#309](https://github.com/okostiukevych/CortexJ/issues/309) Live training metrics
+- [#310](https://github.com/okostiukevych/CortexJ/issues/310) Audio displays
+
 [#189](https://github.com/okostiukevych/CortexJ/issues/189) tracks the
 campaign. Closed prerequisites provide historical evidence only.
 

@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC6</version>
+    <version>1.0.4-RC7</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-runtime-remote-openai</artifactId>
