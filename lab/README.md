@@ -2,7 +2,14 @@
 
 Use a full JDK 17 or later. The optional `cortexj-notebook` module adds
 JeroMQ and the Jupyter adapter to `cortexj-lab-api`. Build this checkout
-with `mvn clean install` before trying the export example.
+with `mvn clean install` before trying the export example. Lab remains
+incubating under [ADR-042](../docs/adr/ADR-042-lab-notebook-promotion.md).
+
+Lab API depends on Runtime API, Data API and Experiments API. Add
+`cortexj-starter-java17` for a Runtime implementation and choose a
+provider and model compatible with your machine. Add
+`cortexj-experiments-local` for a local run store. The JShell execution
+JVM inherits the host classpath.
 
 ## Sessions and output
 
@@ -24,7 +31,20 @@ settings. The schema evolves independently of Experiments provenance.
 The kernel key and process environment are excluded. Supply only non-secret
 custom settings. The exported copy includes the selected BOM version.
 
+The version of each component comes from its supplying JAR's Maven
+metadata. Classes without that metadata (including exploded development
+classes) report `unknown`. The module list includes Notebook when available
+to the session. `cortexjVersion` identifies Runtime. Notebook reports its
+own version in `kernel_info_reply`. Explicit version overrides are marked
+by `override.<track>` in kernel settings. Keys must be nonblank and values
+must be non-null.
+
 A notebook cell can return a rendered value across the JShell JVM boundary.
+Inline display content is limited to 1 MiB of UTF-8 including alternatives.
+A large value is retrieved in chunks from the already evaluated JShell
+variable. Exceeding the limit reports an evaluation error. For a Data
+Frame, use `Displayable.table(frame).toWireToken()` for an escaped HTML
+table and plain text fallback. Numeric charts reject missing samples.
 
 ```java
 io.cortexj.lab.ChartRenderer.matrixHeatmapSvg("Weights", new double[][]{{0.1, 0.9}}).toWireToken()
@@ -46,7 +66,13 @@ published versions configure the [CortexJ Maven repository](../README.md#quick-s
 Export supports Java imports, local declarations, statements and standalone
 expressions from successful cells. JShell-only commands, variable redefinitions,
 top-level methods and references to temporary JShell variables may need editing.
-Use the explicit cell list overload for a curated Java program. Export to a fresh
+Silent requests, requests with `store_history=false`, user expressions,
+failed cells and interrupted cells are excluded from automatic export.
+Before writing, the Java compiler checks the source against the host
+classpath without executing it. Missing declarations from excluded cells
+fail this check. Runtime changes to existing objects cannot be inferred.
+Use the explicit cell list overload for a curated Java program and add
+any extra dependencies required by that program. Export to a fresh
 directory to avoid replacing existing project files.
 
 ## Kernel profile and CI
@@ -57,12 +83,28 @@ stdout/stderr, rich display, errors, completion, completeness hints, interrupts
 and shutdown. The kernel buffers each output stream up to 1 MiB per execution
 and publishes it after evaluation. Completeness hints use delimiter matching.
 Interactive stdin, arbitrary binary display buffers and a full frontend are
-outside this profile. Interrupts use JShell's cooperative stop mechanism.
+outside this profile. Each kernel uses a distinct session ID and sends
+correlated busy and idle status events around shell requests. With
+`stop_on_error=true` (the default), an error aborts queued execution
+requests. Later requests are accepted. User expressions have individual
+results or errors. Interrupts use JShell's cooperative stop mechanism.
+Cancellation cannot roll back effects that a cell has already performed.
 Code blocked in native calls may require process isolation.
 
 The kernel listens on IPv4 loopback with a nonempty signing key. Select
 ephemeral ports with -1. Use a private directory for the connection file.
+After successful construction the kernel owns the session. Closing it
+closes the session. The caller removes the connection file after use.
 POSIX creation uses mode 0600. Windows inherits directory ACLs. The test
 client polls nonblocking receives with a deadline and checks signatures
 independently. CI requires the live, cancellation and conformance suites
 plus the exported Maven test on Linux, macOS and Windows with JDK 25.
+
+The JDK 25 Linux lane also uses the optional Python Jupyter reference
+client to check readiness and execution on the Java kernel. After the
+Java tests, run `python .github/scripts/check-jupyter.py` with
+`jupyter_client==8.10.0` installed in an isolated environment. The
+[release consumer](../.github/scripts/test-release.py) loads a local
+fixture with the offline worker test provider, checks the generated text
+on IOPub, displays persisted metrics and verifies the managed manifest.
+This test does not exercise inference with real model weights.

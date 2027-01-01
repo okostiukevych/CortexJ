@@ -24,7 +24,8 @@ public final class LabSession implements AutoCloseable {
     private final EnvironmentDescriptor environment;
     private final CellOutput stdout = new CellOutput();
     private final CellOutput stderr = new CellOutput();
-    private final AtomicBoolean cancelled = new AtomicBoolean();
+    private static final Map<String, String> COMPONENTS = LabComponents.versions();
+    private final Execution execution = new Execution();
     private final List<String> history = new ArrayList<>();
 
     private static java.util.Properties versions() {
@@ -94,14 +95,26 @@ public final class LabSession implements AutoCloseable {
         }
     }
 
-    public synchronized SnippetResult eval(String code) {
-        if (closed.get()) {
-            throw new IllegalStateException("LabSession is closed");
-        }
+    public SnippetResult eval(String code) {
+        return eval(code, true, () -> false);
+    }
+
+    /** Evaluate a cell with explicit history policy and a cancellation signal covering admission. */
+    public synchronized SnippetResult eval(String code, boolean storeHistory,
+                                           java.util.function.BooleanSupplier interrupted) {
         if (code == null || code.trim().isEmpty()) {
             throw new IllegalArgumentException("code must not be empty");
         }
-        cancelled.set(false);
+        AtomicBoolean cancelled = execution.begin();
+        try {
+            if (interrupted.getAsBoolean()) cancelled.set(true);
+            return evaluate(code, storeHistory, cancelled);
+        } finally {
+            execution.finish();
+        }
+    }
+
+    private SnippetResult evaluate(String code, boolean storeHistory, AtomicBoolean cancelled) {
         stdout.take();
         stderr.take();
         String value = "";
@@ -117,16 +130,20 @@ public final class LabSession implements AutoCloseable {
             rest = part.remaining();
             value = "";
             if (cancelled.get()) break;
+            boolean recorded = false;
             for (SnippetEvent event : shell.eval(part.source())) {
                 if (event.causeSnippet() != null) continue;
-                if (event.value() != null) value = event.value();
-                String source = part.source().strip();
-                if (event.snippet().subKind() == jdk.jshell.Snippet.SubKind.TEMP_VAR_EXPRESSION_SUBKIND
-                        || event.snippet().kind() == jdk.jshell.Snippet.Kind.EXPRESSION) {
-                    if (source.endsWith(";")) source = source.substring(0, source.length() - 1);
-                    source = "System.out.println(" + source + ");";
+                if (event.value() != null) {
+                    try {
+                        value = InlineDisplay.read(shell, event, cancelled);
+                    } catch (IllegalArgumentException failure) {
+                        errors.add(failure.getMessage());
+                    }
                 }
-                cells.add(source);
+                if (storeHistory && !recorded) {
+                    cells.add(exportSource(part.source(), event.snippet()));
+                    recorded = true;
+                }
                 if (event.exception() != null) {
                     errors.add(String.valueOf(event.exception().getMessage()));
                 } else if (event.status() != jdk.jshell.Snippet.Status.VALID) {
@@ -135,20 +152,68 @@ public final class LabSession implements AutoCloseable {
             }
             if (!errors.isEmpty()) break;
         }
+        execution.finish();
         if (cancelled.get()) {
             errors.clear();
             errors.add("Execution interrupted");
         }
-        if (errors.isEmpty()) history.addAll(cells);
+        if (errors.isEmpty() && storeHistory) history.addAll(cells);
         return new SnippetResult(value, errors, stdout.take(), stderr.take(), cancelled.get());
     }
 
-    /**
-     * Stops any currently executing snippet in this JShell session (DoD §154.9).
-     */
+    private static String exportSource(String input, jdk.jshell.Snippet snippet) {
+        if (snippet instanceof jdk.jshell.ImportSnippet item) {
+            return "import " + (item.isStatic() ? "static " : "") + item.fullname() + ";";
+        }
+        String source = input.strip();
+        if (snippet.subKind() == jdk.jshell.Snippet.SubKind.TEMP_VAR_EXPRESSION_SUBKIND
+                || snippet.kind() == jdk.jshell.Snippet.Kind.EXPRESSION) {
+            if (source.endsWith(";")) source = source.substring(0, source.length() - 1);
+            return "System.out.println(" + source + ");";
+        }
+        return source;
+    }
+
+    /** Stop the current evaluation, including a request still being compiled by JShell. */
     public void cancel() {
-        if (!closed.get()) {
-            cancelled.set(true);
+        execution.cancel();
+    }
+
+    /** Independent of the session monitor held for the duration of eval. */
+    private final class Execution {
+        private AtomicBoolean active;
+
+        synchronized AtomicBoolean begin() {
+            if (closed.get()) throw new IllegalStateException("LabSession is closed");
+            active = new AtomicBoolean();
+            return active;
+        }
+
+        synchronized void finish() {
+            active = null;
+        }
+
+        synchronized void cancel() {
+            AtomicBoolean target = active;
+            if (target == null || !target.compareAndSet(false, true)) return;
+            // JShell.stop() can be a no-op during compilation. Never stop a subsequent cell.
+            Thread stopper = new Thread(() -> {
+                while (stopIfCurrent(target)) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L);
+                }
+            }, "cortexj-lab-interrupt");
+            stopper.setDaemon(true);
+            stopper.start();
+        }
+
+        private synchronized boolean stopIfCurrent(AtomicBoolean target) {
+            if (active != target || closed.get()) return false;
+            shell.stop();
+            return true;
+        }
+
+        synchronized void close() {
+            if (active != null) active.set(true);
             shell.stop();
         }
     }
@@ -210,7 +275,7 @@ public final class LabSession implements AutoCloseable {
     }
 
     private static EnvironmentDescriptor describeHost() {
-        String version = VERSIONS.getProperty("runtime");
+        String version = COMPONENTS.get("runtime");
         return new EnvironmentDescriptor(
                 System.getProperty("java.version"),
                 System.getProperty("java.vm.vendor"),
@@ -236,11 +301,13 @@ public final class LabSession implements AutoCloseable {
         if (kernelSettings != null) {
             defaults.putAll(kernelSettings);
         }
-        Map<String, String> tracks = new LinkedHashMap<>();
-        for (String track : List.of("runtime", "lab", "experiments", "data")) {
-            tracks.put(track, VERSIONS.getProperty(track));
+        Map<String, String> tracks = new LinkedHashMap<>(COMPONENTS);
+        if (trackVersions != null) {
+            tracks.putAll(trackVersions);
+            for (String track : trackVersions.keySet()) {
+                if (track != null) defaults.put("override." + track, "true");
+            }
         }
-        if (trackVersions != null) tracks.putAll(trackVersions);
         return EnvironmentManifest.capture(describeEnvironment(), tracks, defaults);
     }
 
@@ -267,8 +334,6 @@ public final class LabSession implements AutoCloseable {
         }
         java.nio.file.Path sourceRoot = target.resolve("src/main/java/mylab");
         java.nio.file.Path testRoot = target.resolve("src/test/java/mylab");
-        java.nio.file.Files.createDirectories(sourceRoot);
-        java.nio.file.Files.createDirectories(testRoot);
         String artifactId = projectId.trim().replaceAll("[^A-Za-z0-9._-]", "-");
         String pom = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
                 + "  <modelVersion>4.0.0</modelVersion>\n"
@@ -308,12 +373,6 @@ public final class LabSession implements AutoCloseable {
                 + "</configuration></plugin>\n"
                 + "  </plugins></build>\n"
                 + "</project>\n";
-        java.nio.file.Files.writeString(target.resolve("pom.xml"), pom);
-        captureManifest(Map.of(), Map.of("exportBomVersion", bomVersion))
-                .writeTo(target.resolve("environment-manifest.json"));
-        java.nio.file.Files.writeString(target.resolve("README.md"),
-                "# " + artifactId + "\n\nExported from a CortexJ lab session.\n\n"
-                        + "Review exported code before running mvn test.\n");
         StringBuilder imports = new StringBuilder();
         StringBuilder mainBody = new StringBuilder();
         mainBody.append("        System.out.println(\"Hello from ").append(artifactId).append("\");\n");
@@ -334,18 +393,27 @@ public final class LabSession implements AutoCloseable {
                 }
             }
         }
-        java.nio.file.Files.writeString(sourceRoot.resolve("Main.java"),
-                "package mylab;\n\n"
+        String mainSource = "package mylab;\n\n"
                         + imports
                 + "public final class Main {\n\n"
-                        + "    public static void main(String[] args) {\n"
+                        + "    public static void main(String[] args) throws Exception {\n"
                         + mainBody
                         + "    }\n"
-                        + "}\n");
+                        + "}\n";
+        ExportValidation.check(mainSource);
+        java.nio.file.Files.createDirectories(sourceRoot);
+        java.nio.file.Files.createDirectories(testRoot);
+        java.nio.file.Files.writeString(target.resolve("pom.xml"), pom);
+        captureManifest(Map.of(), Map.of("exportBomVersion", bomVersion))
+                .writeTo(target.resolve("environment-manifest.json"));
+        java.nio.file.Files.writeString(target.resolve("README.md"),
+                "# " + artifactId + "\n\nExported from a CortexJ lab session.\n\n"
+                        + "Review exported code before running mvn test.\n");
+        java.nio.file.Files.writeString(sourceRoot.resolve("Main.java"), mainSource);
         java.nio.file.Files.writeString(testRoot.resolve("MainSmokeTest.java"),
                 "package mylab;\n\n"
                         + "public final class MainSmokeTest {\n\n"
-                        + "    @org.junit.jupiter.api.Test\n    void run() {\n"
+                        + "    @org.junit.jupiter.api.Test\n    void run() throws Exception {\n"
                         + "        Main.main(new String[0]);\n"
                         + "    }\n"
                         + "}\n");
@@ -354,8 +422,7 @@ public final class LabSession implements AutoCloseable {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
-            cancelled.set(true);
-            shell.stop();
+            execution.close();
             pendingDisplays.clear();
             shell.close();
         }

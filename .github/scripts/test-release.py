@@ -1,7 +1,7 @@
 """Exercise a clean Maven consumer, then an independent Tensor release in a private repo."""
 import argparse
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 import subprocess
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
@@ -80,11 +80,21 @@ def promote_tensor(repo, old):
 
 
 def smoke(repo, versions):
-    cmd = ["mvn", "-B", "-ntp", "-f", str(ROOT / ".github/scripts/consumer/pom.xml"),
+    # Compile the independent wire client and offline model fixture against consumer JARs only.
+    project = repo.parent / "consumer"
+    if not project.exists():
+        copytree(ROOT / ".github/scripts/consumer", project)
+        for module, source in (("lab/notebook", "notebook/JupyterConformanceClient.java"),
+                               ("worker", "worker/teststub/EchoStubProvider.java")):
+            relative = Path("src/test/java/io/cortexj") / source
+            (project / relative).parent.mkdir(parents=True, exist_ok=True)
+            copyfile(ROOT / module / relative, project / relative)
+    cmd = ["mvn", "-B", "-ntp", "-f", str(project / "pom.xml"),
            "-Dmaven.repo.local=" + str(repo), "-Dconsumer.output=" + str(repo.parent / "target")]
     for key, artifact in (("bom", "bom"), ("runtime", "api"), ("train", "train-api"),
                           ("tensor", "tensor-api"), ("research", "research"),
-                          ("experiments", "experiments-api")):
+                          ("experiments", "experiments-api"), ("data", "data-api"),
+                          ("lab", "lab-api")):
         cmd.append(f"-Dexpected.{key}={versions['cortexj-' + artifact][1]}")
     subprocess.run(cmd + ["clean", "test"], check=True)
 

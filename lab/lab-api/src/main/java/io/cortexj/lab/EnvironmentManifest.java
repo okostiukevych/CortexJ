@@ -34,12 +34,20 @@ public final class EnvironmentManifest {
         if (schemaVersion != CURRENT_SCHEMA_VERSION) throw new IllegalArgumentException("Unknown Lab schema");
         this.schemaVersion = schemaVersion;
         this.environment = environment;
-        this.trackVersions = trackVersions == null
-                ? Collections.emptyMap()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(trackVersions));
-        this.kernelSettings = kernelSettings == null
-                ? Collections.emptyMap()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(kernelSettings));
+        this.trackVersions = checkedCopy(trackVersions);
+        this.kernelSettings = checkedCopy(kernelSettings);
+    }
+
+    private static Map<String, String> checkedCopy(Map<String, String> values) {
+        if (values == null) return Map.of();
+        Map<String, String> result = new LinkedHashMap<>();
+        values.forEach((key, value) -> {
+            if (key == null || key.isBlank() || value == null) {
+                throw new IllegalArgumentException("Manifest entries require a nonblank key and a value");
+            }
+            result.put(key, value);
+        });
+        return Collections.unmodifiableMap(result);
     }
 
     public static EnvironmentManifest capture(EnvironmentDescriptor environment,
@@ -74,7 +82,9 @@ public final class EnvironmentManifest {
         sb.append("  \"availableCores\": ").append(environment.availableCores()).append(",\n");
         sb.append("  \"cortexjVersion\": ").append(quote(environment.cortexjVersion())).append(",\n");
         sb.append("  \"timestampMillis\": ").append(environment.timestampMillis()).append(",\n");
-        sb.append("  \"modules\": [\"cortexj-lab-api\", \"cortexj-data-api\", \"cortexj-experiments-api\", \"cortexj-planner\"],\n");
+        sb.append("  \"modules\": [\"cortexj-lab-api\", \"cortexj-data-api\", \"cortexj-experiments-api\", \"cortexj-api\"");
+        if (trackVersions.containsKey("notebook")) sb.append(", \"cortexj-notebook\"");
+        sb.append("],\n");
         sb.append("  \"trackVersions\": ").append(mapToJson(trackVersions)).append(",\n");
         sb.append("  \"kernelSettings\": ").append(mapToJson(kernelSettings)).append("\n");
         sb.append("}\n");

@@ -6,6 +6,11 @@ from contract_reports import require_experiments
 from release_plan import TRACKS, reactor, require
 
 artifacts = reactor()
+lab_pom = ET.parse("lab/lab-api/pom.xml")
+lab_deps = {dep.findtext("{*}artifactId") for dep in lab_pom.findall("{*}dependencies/{*}dependency")
+            if dep.findtext("{*}scope") != "test" and dep.findtext("{*}groupId") == "io.cortexj"}
+require(lab_deps == {"cortexj-api", "cortexj-data-api", "cortexj-experiments-api"},
+        "Lab must depend only on public CortexJ APIs (ADR-016)")
 require_experiments()
 track_count = sum(track in TRACKS for track, version in artifacts.values())
 

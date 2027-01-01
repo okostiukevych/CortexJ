@@ -72,7 +72,9 @@ class ChartRendererAndExportTest {
             Path projectDir = tempDir.resolve("exported-demo");
             assertTrue(manifest.trackVersions().containsKey("lab"));
             assertEquals(manifest.environment().timestampMillis(), session.captureManifest().environment().timestampMillis());
-            assertTrue(!session.eval("int count = 3; count + 2").hasErrors());
+            assertTrue(!session.eval("// example\nimport java.util.List;").hasErrors());
+            assertTrue(!session.eval("int a=1,b=2; Thread.sleep(1);").hasErrors());
+            assertTrue(!session.eval("int count = List.of(a,b).size(); count + 2").hasErrors());
             session.exportProjectSkeleton(Path.of("target", "export-smoke"), "export-smoke");
             org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                     () -> session.exportProjectSkeleton(projectDir, "test", "<invalid>", List.of()));
