@@ -5,7 +5,10 @@ This is the audit for [#207](https://github.com/okostiukevych/CortexJ/issues/207
 under [#189](https://github.com/okostiukevych/CortexJ/issues/189), against
 [main at 38155c2](https://github.com/okostiukevych/CortexJ/commit/38155c2c34e16c506c5beec43bbc9a863fb990ad).
 All eight prerequisite issues (#190, #191, #193 and #202–206) are closed.
-The L1–L12 corrections below passed local checks. Graduation still requires the CI matrix, approval and publication.
+[PR #302](https://github.com/okostiukevych/CortexJ/pull/302) addressed L1–L12.
+A subsequent review of [main at 36cc2b3](https://github.com/okostiukevych/CortexJ/commit/36cc2b3e1bbfef2aa995c2c4a31e99547e9b21c1)
+identified L13 and L14 in automatic Maven export. The new changes require
+their own CI matrix, approval and publication before graduation.
 
 The issue predates [ADR-030](ADR-030-per-track-versioning.md).
 Both modules already have shared releases from 1.0.0 through 1.0.3.
@@ -66,11 +69,22 @@ fixes and the regression tests now in the repository.
 | L11 | [Lab API's POM](../../lab/lab-api/pom.xml) pulls in the planner implementation. [ExecutionPlan](../../api/src/main/java/io/cortexj/planner/ExecutionPlan.java) is in Runtime API. Replacing the dependency with `cortexj-api` in a disposable copy passed all nine Lab API tests. Align with [ADR-016](ADR-016-track-boundaries.md), update module reporting and test the downstream dependency tree. The existing architecture guard checks the reverse direction. |
 | L12 | The [original guide](https://github.com/okostiukevych/CortexJ-site/blob/77ba78de0bd1ab1059a9b070bc957ded53474a7a/site-docs/docs/platform/lab.md) calls a nonexistent two-argument table method, describes charts as future work and omits the Runtime implementation needed by its builder example. Notebook alone returned “No CortexJ platform implementation found on the classpath.” Add a tested starter-based example, a clean Lab consumer and permanent wire assertions for load, generation, persisted metrics and close. The generic [consumer](../../.github/scripts/consumer/pom.xml) exercises neither Lab artifact directly. |
 
+## Export findings after PR #302
+
+The [expression wrapper](https://github.com/okostiukevych/CortexJ/blob/36cc2b3e1bbfef2aa995c2c4a31e99547e9b21c1/lab/lab-api/src/main/java/io/cortexj/lab/LabSession.java#L164-L175)
+failed on JDK 17, 21 and 25. All three new regression tests reproduced
+the failures on JDK 25 before the fix.
+
+| ID | Reproduction | Required behavior |
+|---|---|---|
+| L13 (P1) | After `int x = 21;`, JShell returned 42 for `x * 2 // answer`. The line comment consumed the end of the generated call. A semicolon before a line or block comment also broke compilation. | Preserve comments and literal text, compile as Java 17 and evaluate each expression once. |
+| L14 (P0) | The compiler could not resolve `println(null)` between its `String` and `char[]` overloads. Reading `letters` after `char[] letters = null;` compiled but threw a null pointer exception in the generated Maven test. | Both forms print `null`. A populated character array still prints its characters. |
+
 ## Corrections and verification
 
 The initial JDK 25 run against the original code failed all nine new
-regression cases then present. The stronger Maven export smoke also
-failed compilation. The final suite adds a separate JSON round-trip test.
+regression cases then present. The stronger Maven export smoke
+failed compilation. PR #302 added a separate JSON round-trip test.
 [Lab regressions](../../lab/lab-api/src/test/java/io/cortexj/lab/LabRegressionTest.java)
 and [Notebook regressions](../../lab/notebook/src/test/java/io/cortexj/notebook/NotebookRegressionTest.java)
 run under Surefire. The [report check](../../.github/scripts/check-lab.py)
@@ -86,15 +100,28 @@ requires all eight suites with zero skipped, errored or failed tests.
 | L6, L10 | Read coordinates from the JAR supplying each type. Missing metadata produces `unknown`. Report Notebook separately from Runtime, mark explicit overrides, reject invalid map entries and parse escaped Unicode JSON independently. Consumer checks cover the live kernel, managed file and exported manifest. |
 | L11 | Lab API now references Runtime API directly. [The track guard](../../.github/scripts/check-tracks.py) checks its production CortexJ dependencies against ADR-016. |
 | L12 | The [standalone consumer](../../.github/scripts/consumer/src/test/java/io/cortexj/notebook/NotebookConsumerTest.java) tests a file load, text generation in a later cell, handle and platform close, and SVG from a persisted run. [Site PR #2](https://github.com/okostiukevych/CortexJ-site/pull/2) corrects dependencies, examples and ownership. Its strict MkDocs build passed. |
+| L13, L14 | [LabSession](../../lab/lab-api/src/main/java/io/cortexj/lab/LabSession.java) emits a scoped Object initializer with a terminator on a separate line. A fresh local name avoids collisions with session variables. The generated code converts non-null character arrays to strings before printing. The tests run the generated Main in a separate JVM and assert its output, including a mutation, comment markers inside a string and a user variable named `$labValue`. The CI Maven project also exercises a trailing comment and both null cases. |
 
 Local tests ran on macOS arm64 with JDK 17.0.12, 21.0.8 and 25.0.4.
-Each passed 28 Lab tests without skips and the separate Maven export test.
+Each passed 31 Lab and Notebook tests without skips and the separate Maven
+export test. On JDK 25, JaCoCo recorded 11 of 11 lines and 10 of 12
+branches in `LabSession.exportSource`.
 JDK 25 `clean install` passed across all 97 projects. The 274 Surefire
-reports contain 1,264 tests, 1,224 passed and 40 skipped, with zero
-failures or errors. The separate export smoke is excluded from that count.
+reports recorded 1,267 tests with 1,225 passes, 42 skips and zero failures
+or errors. Two skips required explicit container image properties. A
+separate run of `ResearchWorkflowTest` with those properties passed all
+12 tests, including both container cases. The 40 remaining skips were
+outside Lab and Notebook. The separate export smoke is excluded from
+the reactor count.
+
 The offline [worker fixture](../../worker/src/test/java/io/cortexj/worker/teststub/EchoStubProvider.java)
 validates a local file and returns `stub-generated:ping`. This verifies
-the JVM integration. It makes no claim about inference using real weights.
+the JVM integration. A separate local check after PR #302 used TinyStories 15M Q4_0 with
+`llama.cpp` and `gpuLayers=0` on all three JDKs. Jupyter cells loaded
+the model, generated text, closed the model and platform, then returned
+42 for `6 * 7`. The planner rejected an explicit CPU requirement on the
+test Mac, so the successful runs used automatic device selection.
+This check establishes the integration flow only.
 
 ## Lab 1.0 definition of done (§154)
 
@@ -102,12 +129,12 @@ the JVM integration. It makes no claim about inference using real weights.
 |---|---|
 | 1. Documented Java baseline | Pass. Full JDK 17+, both modules target Java 17. |
 | 2. Jupyter workflow on supported systems | Local pass. [CI](../../.github/workflows/ci.yml) runs Java wire and export checks on Linux, macOS and Windows with JDK 25. Linux adds a reference-client check. Await matrix confirmation. |
-| 3. Interactive Runtime load and generation | Pass for the offline test provider. Limit claims to the tested API flow. |
+| 3. Interactive Runtime load and generation | The automated suite covers the offline provider. A separate local run used real model weights as described above. |
 | 4. Rich Frame/table output | Pass. Escaped HTML and text fallback over IOPub. |
 | 5. Charts, images and metrics | Pass. SVG, heatmap, HTML and persisted metric output verified. |
 | 6. Reproducible environment | Pass for Maven JARs with component metadata and schema 1. |
 | 7. Experiment provenance | Pass. Local store preserves the checksummed manifest with the selected versions. |
-| 8. Documented Maven export | Pass for the documented subset. Complex sessions require a curated program. |
+| 8. Documented Maven export | Local pass for the documented subset, including L13 and L14. Complex sessions require a curated program. |
 | 9. Cancellation and cleanup | Local pass for cooperative Java execution. No native preemption guarantee. |
 | 10. No required Python kernel | Pass. Only the optional independent test client uses Python. |
 
@@ -137,10 +164,17 @@ bytecode, POMs, CycloneDX metadata and checksums. Historical artifact
 files were unchanged. The original, mixed and original-again
 consumer runs each passed all three tests against local staging. Both japicmp comparisons against published RC1
 reported no binary incompatibilities. The compatibility reactor passed
-across 49 projects and produced 33 comparison reports. An unchanged client compiled against RC1 ran on
+across 49 projects and produced 35 comparison reports, including both Lab
+modules. An unchanged client compiled against RC1 ran on
 the staged pair on all three JDKs. Temporary removal of `LabSession.isClosed()`
 and `JupyterKernel.controlPort()` independently failed with `METHOD_REMOVED`
 against the staged 1.0.4 binaries.
+
+The staged JARs generated six separate Maven projects on each of JDK 17,
+21 and 25. All 18 builds ran their generated tests. The control expression
+and its three commented variants printed 42. Both the null literal and the
+nullable character array printed `null`. The generated POMs selected BOM
+`1.0.4-RC7`.
 
 After CI, obtain approval and recheck coordinates before tagging. Verify the tag
 and remote files before enabling the published Lab baseline and setting
@@ -165,7 +199,7 @@ Record final evidence in #207 and #189. No release was made in this audit.
    loopback sockets and three kernel workers per running adapter. Cover
    three operating systems and JDK 17, 21 and 25 as described above.
    No native plotting engine or Python kernel is required.
-7. **Exit.** Confirm L1–L12 on the matrix, repeat release checks, approve
+7. **Exit.** Confirm L1–L14 on the matrix, repeat release checks, approve
    the final scope and verify artifacts and labels before graduation.
 
 ## Follow-ups
