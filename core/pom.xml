@@ -49,6 +49,12 @@
     </dependency>
   </dependencies>
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -58,6 +64,7 @@
                loopback HTTP - the sanctioned intranet-mirror opt-out for
                tests; the SSRF guard stays default-on in production -->
           <systemPropertyVariables>
+            <expected.runtime>${project.version}</expected.runtime>
             <cortexj.http.allowPrivateHosts>true</cortexj.http.allowPrivateHosts>
           </systemPropertyVariables>
         </configuration>

@@ -1,7 +1,16 @@
 package io.cortexj.runtime.llamacpp;
 
 import io.cortexj.error.NativeRuntimeException;
+import io.cortexj.model.ArtifactFormat;
+import io.cortexj.model.ModelReference;
+import io.cortexj.planner.DevicePreference;
+import io.cortexj.planner.ExecutionRequest;
+import io.cortexj.planner.RuntimeOptions;
+import io.cortexj.runtime.DeviceType;
+import io.cortexj.spi.runtime.RuntimeEvaluationRequest;
+import io.cortexj.spi.runtime.RuntimeModelRequest;
 import io.cortexj.spi.runtime.RuntimeProbeResult;
+import io.cortexj.spi.runtime.RuntimeSupport;
 import io.cortexj.tck.RuntimeProviderContract;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +27,50 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LlamaCppProviderTckTest extends RuntimeProviderContract {
 
     private final LlamaCppProvider provider = new LlamaCppProvider();
+
+    private RuntimeSupport evaluate(DevicePreference device, Object layers, boolean accelerator) {
+        RuntimeEvaluationRequest base = evaluationRequest(ArtifactFormat.GGUF);
+        ExecutionRequest.Builder request = ExecutionRequest.builder(ModelReference.of("tck/model"))
+                .requiredRuntime("llamacpp").requiredDevice(device);
+        if (layers != null) request.runtimeOptions(RuntimeOptions.forRuntime("llamacpp").put("gpuLayers", layers).build());
+        return provider.evaluate(new RuntimeEvaluationRequest(base.model(), base.artifact(),
+                base.environment(), testHardware(accelerator), request.build()));
+    }
+
+    @Test
+    void cpuAndZeroOffloadOverrideAcceleratorDetection() throws Exception {
+        assertEquals(DeviceType.CPU, evaluate(DevicePreference.CPU, 0, true).proposedDevice());
+        assertEquals(DeviceType.CPU, evaluate(DevicePreference.CPU, null, true).proposedDevice());
+        assertEquals(DeviceType.CPU, evaluate(DevicePreference.AUTO, "0", true).proposedDevice());
+        assertEquals(DeviceType.GPU, evaluate(DevicePreference.AUTO, null, true).proposedDevice());
+        assertEquals(DeviceType.GPU, evaluate(DevicePreference.GPU, 2, true).proposedDevice());
+        assertTrue(!evaluate(DevicePreference.CPU, 1, true).isSupported());
+        assertTrue(!evaluate(DevicePreference.AUTO, 1, false).isSupported());
+        assertTrue(!evaluate(DevicePreference.AUTO, -1, true).isSupported());
+    }
+
+    @Test
+    void cpuLaunchDisablesAutomaticOffload(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<Object> layers = new java.util.concurrent.atomic.AtomicReference<>();
+        LlamaCppProvider stub = new LlamaCppProvider(new LlamaServerLauncher() {
+            public LlamaServerEndpoint launch(Path path) { throw new AssertionError("Missing server arguments"); }
+            public LlamaServerEndpoint launch(Path path, java.util.Map<String, Object> options) {
+                layers.set(options.get("gpuLayers"));
+                return new SharedEndpointRegistryTest.CountingEndpoint("http://127.0.0.1:1");
+            }
+        });
+        Path gguf = Files.createFile(dir.resolve("model.gguf"));
+        try (io.cortexj.spi.runtime.ModelRuntime runtime = stub.open(
+                     new io.cortexj.spi.runtime.RuntimeOpenRequest(null, null, gguf, DeviceType.CPU,
+                             java.util.Collections.<String, Object>emptyMap(),
+                             java.util.Collections.<String, String>emptyMap(),
+                             testEnvironment(), testHardware(true), null, null));
+             io.cortexj.spi.runtime.RuntimeModel model = runtime.load(new RuntimeModelRequest(
+                     null, null, gguf, DeviceType.CPU, java.util.Collections.<String, Object>emptyMap()))) {
+            assertNotNull(model);
+            assertEquals(0, layers.get());
+        }
+    }
 
     @Override
     protected io.cortexj.spi.runtime.RuntimeProvider provider() {

@@ -276,15 +276,23 @@ public final class LocalExperimentStore implements ExperimentStore {
                 + "-" + java.lang.System.getProperty("os.arch", "unknown");
     }
 
+    // The store and Runtime can be upgraded independently. Read the API
+    // supplying the lock types, including older JARs with only Maven metadata.
     private static String platformVersion() {
-        Properties properties = new Properties();
-        try (InputStream in = LocalExperimentStore.class.getResourceAsStream("version.properties")) {
-            if (in == null) throw new IllegalStateException("Missing CortexJ version");
-            properties.load(in);
-            return properties.getProperty("platformVersion");
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
+        Class<?> api = io.cortexj.CortexJ.class;
+        for (String resource : List.of("runtime.properties",
+                "/META-INF/maven/io.cortexj/cortexj-api/pom.properties")) {
+            try (InputStream in = api.getResourceAsStream(resource)) {
+                if (in == null) continue;
+                Properties properties = new Properties();
+                properties.load(in);
+                String version = properties.getProperty("version");
+                if (version != null && !version.isBlank() && !version.contains("${")) return version;
+            } catch (IOException ex) {
+                throw new UncheckedIOException(ex);
+            }
         }
+        throw new IllegalStateException("Cannot determine the loaded cortexj-api version");
     }
 
     private static String checksum(Path path) throws IOException {

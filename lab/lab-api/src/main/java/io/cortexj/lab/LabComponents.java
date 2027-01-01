@@ -26,6 +26,28 @@ final class LabComponents {
         return Map.copyOf(versions);
     }
 
+    // A Lab-only release may have a newer BOM than the Runtime it uses.
+    // Prefer that BOM unless the consumer actually upgraded Runtime.
+    static String exportBom(Properties lab, String runtime) throws IOException {
+        if (lab.getProperty("runtime").equals(runtime)) return lab.getProperty("bom");
+        Properties api = new Properties();
+        try (var in = io.cortexj.CortexJ.class.getResourceAsStream("runtime.properties")) {
+            if (in != null) api.load(in);
+        }
+        return selectBom(lab, runtime, api);
+    }
+
+    static String selectBom(Properties lab, String runtime, Properties api) {
+        String loaded = "unknown".equals(runtime) ? api.getProperty("version") : runtime;
+        if (lab.getProperty("runtime").equals(loaded)) return lab.getProperty("bom");
+        String bom = api.getProperty("bom");
+        if (loaded != null && loaded.equals(api.getProperty("version")) && bom != null && !bom.isBlank()) {
+            return bom;
+        }
+        throw new IllegalStateException("No matching BOM for Runtime " + runtime
+                + ". Supply an explicit BOM version to exportProjectSkeleton.");
+    }
+
     private static String version(Class<?> type, String artifact) {
         var source = type.getProtectionDomain().getCodeSource();
         if (source == null) return "unknown";

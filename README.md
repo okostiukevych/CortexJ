@@ -173,6 +173,13 @@ class AnswerService {
 Every bean is overridable (`@ConditionalOnMissingBean`); an unresolvable `cortexj.model`
 fails the startup with a typed `CORTEXJ-` diagnostic.
 
+### llama.cpp device selection in source builds
+
+For CPU execution use `requiredDevice(DevicePreference.CPU)` or set the
+`llamacpp` runtime option `gpuLayers` to zero. Both select CPU even on a host
+with an accelerator and pass an explicit zero to llama-server. A positive
+layer count requires a detected accelerator and conflicts with a CPU request.
+
 ## CLI
 
 ```text

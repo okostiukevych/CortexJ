@@ -96,7 +96,12 @@ def smoke(repo, versions):
                           ("experiments", "experiments-api"), ("data", "data-api"),
                           ("lab", "lab-api")):
         cmd.append(f"-Dexpected.{key}={versions['cortexj-' + artifact][1]}")
-    subprocess.run(cmd + ["clean", "test"], check=True)
+    export = repo.parent / "export"
+    subprocess.run(cmd + ["-Dconsumer.export=" + str(export), "clean", "test"], check=True)
+    # Resolve the BOM selected by Lab itself. Do not inject expected.bom or
+    # use reactor classes to compile the generated client's Runtime API call.
+    subprocess.run(["mvn", "-B", "-ntp", "-f", str(export / "pom.xml"),
+                    "-Dmaven.repo.local=" + str(repo), "clean", "test"], check=True)
 
 
 if __name__ == "__main__":

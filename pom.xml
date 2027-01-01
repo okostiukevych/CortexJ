@@ -632,6 +632,17 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- Released tracks keep their original POMs. Prevent their transitive
+           dependencies from winning by path length or declaration order when
+           building a selected group without the rest of the reactor. -->
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-api</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-guardrails</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-provenance</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-model-metadata</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-convert-safetensors</artifactId><version>${cortexj.runtime.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-experiments-api</artifactId><version>${cortexj.experiments.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-api</artifactId><version>${cortexj.data.version}</version></dependency>
+      <dependency><groupId>io.cortexj</groupId><artifactId>cortexj-data-json</artifactId><version>${cortexj.data.version}</version></dependency>
       <!-- Dependency hygiene (Audit-2/#242): netty arrives transitively
            (hadoop/avro via data-parquet, arrow-memory-netty via data-arrow)
            at different 4.1.x patch levels. Importing the netty BOM pins the

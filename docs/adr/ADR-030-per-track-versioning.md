@@ -79,21 +79,30 @@ artifacts exist. It prints the exact Maven reactor selectors. For a single
 track append `--only tensor` to the planner command. Omit that option for
 a coordinated release where every group has changed.
 
+When Runtime changes, repeat the staging checks in two clean worktrees with
+independent Maven caches and Pages copies. In the first, skip the reactor
+install and resolve unchanged groups from the published repository. In the
+second, run the full install below. Select the same changed groups in both
+runs, for example `--only runtime experiments lab`. Compare the embedded
+CortexJ versions and SBOMs before publishing.
+
 ```sh
 set -eu
 modules=$(python3 -B .github/scripts/release_plan.py "$PAGES")
 mvn -B clean install
 python3 -B .github/scripts/check-tracks.py
-python3 .github/scripts/check-cli.py
 mvn -B -pl "$modules" deploy -Ppages,sbom -DskipTests -Dcortexj.pages.repo="$PAGES"
+# For releases that include the CLI, check both newly shaded JARs.
+python3 -B .github/scripts/check-cli.py
 python3 -B .github/scripts/test-release.py --staged "$PAGES"
 ```
 
-Install first to resolve dependencies outside the deployment set. Avoid
+For the published-dependency run, omit the full-reactor test report check as well. Avoid
 `-am` on the deploy command because it would republish those dependencies.
 The file repository keeps historical metadata. Review the diff against the
 original checkout, including every old version directory, before publishing.
 The consumer test uses an isolated Maven cache and temporarily relabels
 the Tensor artifacts to check that a newer Tensor, parent and BOM resolve
 alongside unchanged Runtime, Train and Research versions. It then retests
-the original BOM. The test does not publish anything.
+the original BOM. In each scenario it compiles and runs the generated Lab
+project using the BOM chosen by the session. The test does not publish anything.

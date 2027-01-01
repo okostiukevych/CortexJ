@@ -72,7 +72,12 @@ or SVG. JShell runs Java code with the user's privileges.
 
 Review generated code before running `mvn -f demo/pom.xml test`. This compiles
 the exported Java 17 project and executes its JUnit smoke test. The project
-uses BOM 1.0.4-RC7, the Java 17 starter and Lab API. Configure the
+uses BOM 1.0.4-RC7, the Java 17 starter and Lab API in the Lab 1.0.4 release.
+In a source build, automatic export keeps the Lab BOM when the loaded Runtime
+matches the version Lab was built with. After a Runtime upgrade it reads the
+matching BOM from the loaded API. If that metadata is unavailable, use
+`exportProjectSkeleton(target, projectId, bomVersion, cells)` with an explicit
+compatible BOM. Configure the
 [CortexJ Maven repository](../README.md#quick-start) for the generated project
 as well, or install the matching source tree with `mvn clean install`.
 Export supports Java imports, local declarations, statements and standalone

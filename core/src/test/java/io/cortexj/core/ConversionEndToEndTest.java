@@ -42,6 +42,7 @@ import java.util.Properties;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConversionEndToEndTest {
@@ -234,7 +235,11 @@ class ConversionEndToEndTest {
             assertEquals("GGUF", manifest.getProperty("targetFormat"));
             assertEquals("model.safetensors.gguf", manifest.getProperty("outputArtifact"));
             assertTrue(manifest.getProperty("outputChecksum").startsWith("sha256:"));
-            assertEquals("0.1.0", manifest.getProperty("platformVersion"));
+            String expected = System.getProperty("expected.runtime");
+            assertNotNull(expected);
+            assertEquals(expected, handle.plan().platformVersion());
+            assertEquals(expected, io.cortexj.planner.ModelLockfile.fromPlan(handle.plan()).platformVersion());
+            assertEquals(expected, manifest.getProperty("platformVersion"));
             assertEquals("1.0.0-e2e", manifest.getProperty("converter.converterVersion"));
             assertEquals("true", manifest.getProperty("originalArtifactImmutable"));
 
