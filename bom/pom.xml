@@ -6,7 +6,7 @@
 
   <groupId>io.cortexj</groupId>
   <artifactId>cortexj-bom</artifactId>
-  <version>1.0.4-RC7</version>
+  <version>1.0.4</version>
   <packaging>pom</packaging>
   <name>CortexJ BOM</name>
   <description>Bill of Materials for CortexJ artifacts (manages io.cortexj:* only)</description>
@@ -15,11 +15,11 @@
   <!-- G0-1 (#190, ADR-030): per-track version properties so graduating tracks
        can publish independent 1.0.0 lines without coupling to Runtime versions -->
   <properties>
-    <cortexj.runtime.version>1.0.4-RC1</cortexj.runtime.version>
+    <cortexj.runtime.version>1.0.4</cortexj.runtime.version>
     <cortexj.eval.version>1.0.4-RC1</cortexj.eval.version>
     <cortexj.data.version>1.0.4</cortexj.data.version>
-    <cortexj.experiments.version>1.0.4</cortexj.experiments.version>
-    <cortexj.lab.version>1.0.4</cortexj.lab.version>
+    <cortexj.experiments.version>1.0.5</cortexj.experiments.version>
+    <cortexj.lab.version>1.0.5</cortexj.lab.version>
     <cortexj.train.version>1.0.4</cortexj.train.version>
     <cortexj.tensor.version>1.0.4</cortexj.tensor.version>
     <cortexj.research.version>1.0.4</cortexj.research.version>

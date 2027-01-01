@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC7</version>
+    <version>1.0.4</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-example-north-star</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Example North Star</name>
   <description>End-to-end reference flow: dataset, experiment, LoRA adapter, provenance, lockfile (ADR-028). Java 17, CPU-only.</description>
   <properties>

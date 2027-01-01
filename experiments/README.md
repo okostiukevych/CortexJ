@@ -1,8 +1,8 @@
-# Experiments 1.0.4
+# Experiments 1.0.5
 
 Save the inputs, metrics and output files of a run, then reopen it in a
-different process. [Experiments 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.4)
-stabilizes the Java 17+ API and local filesystem store under
+different process. [Experiments 1.0.5](https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.5)
+supports the Java 17+ API and local filesystem store under
 [ADR-041](../docs/adr/ADR-041-experiments-promotion.md).
 A replay descriptor identifies the inputs. Reproducing numerical results
 also depends on the execution environment.
@@ -10,7 +10,7 @@ also depends on the execution environment.
 ## Install
 
 Import the BOM when combining tracks. For a standalone store, pin
-`io.cortexj:cortexj-experiments-local:1.0.4` directly. It brings in
+`io.cortexj:cortexj-experiments-local:1.0.5` directly. It brings in
 `cortexj-experiments-api`. The API alone is sufficient to implement a provider.
 
 ```xml
@@ -25,7 +25,7 @@ Import the BOM when combining tracks. For a standalone store, pin
     <dependency>
       <groupId>io.cortexj</groupId>
       <artifactId>cortexj-bom</artifactId>
-      <version>1.0.4-RC7</version>
+      <version>1.0.4</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -99,9 +99,9 @@ The caller verifies the actual model bytes. Runtime 1.0.4-RC1 can put
 `selected` in a generated lock. Supply the verified provider version
 before strict capture. Git metadata is opt-in.
 
-Source builds read the platform version from the loaded Runtime API. Older
-API JARs can supply their Maven metadata. The published Experiments 1.0.4
-store records the Runtime version used when the store was built. When
+Experiments 1.0.5 reads the platform version from the loaded Runtime API. Older
+API JARs can supply their Maven metadata. The Experiments 1.0.4
+store recorded the Runtime version used when the store was built. When
 comparing runs across Runtime upgrades, retain the original lock file.
 
 ## Replay and migration
@@ -145,6 +145,6 @@ any deletion. Archive v1 directories separately.
 The local store is the bundled provider. External trackers such as MLflow,
 distributed coordination and ranking utilities remain follow-ups.
 
-[Release checksums](https://github.com/okostiukevych/CortexJ/releases/download/experiments-1.0.4/SHA256SUMS)
+[Release checksums](https://github.com/okostiukevych/CortexJ/releases/download/experiments-1.0.5/SHA256SUMS)
 use paths relative to [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/).
 See [Data](../data/README.md), [Train](../train/README.md) and [Research](../research/README.md).

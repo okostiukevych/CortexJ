@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CortexJ Maven Repository</title>
-<meta name="description" content="Static Maven repository for CortexJ artifacts, built from the 1.0.3 release.">
+<meta name="description" content="Static Maven repository for CortexJ artifacts, built from the 1.0.4 release.">
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; padding: 3rem 1.5rem; background: #0d1117; color: #e6edf3;
@@ -43,33 +43,35 @@
         &lt;dependency&gt;
             &lt;groupId&gt;io.cortexj&lt;/groupId&gt;
             &lt;artifactId&gt;cortexj-bom&lt;/artifactId&gt;
-            &lt;version&gt;1.0.3&lt;/version&gt;
+            &lt;version&gt;1.0.4&lt;/version&gt;
             &lt;type&gt;pom&lt;/type&gt;
             &lt;scope&gt;import&lt;/scope&gt;
         &lt;/dependency&gt;
     &lt;/dependencies&gt;
 &lt;/dependencyManagement&gt;
 
-&lt;dependency&gt;
+&lt;dependencies&gt;
+  &lt;dependency&gt;
     &lt;groupId&gt;io.cortexj&lt;/groupId&gt;
     &lt;artifactId&gt;cortexj-starter-java21&lt;/artifactId&gt;
-&lt;/dependency&gt;</code></pre>
+  &lt;/dependency&gt;
+&lt;/dependencies&gt;</code></pre>
   </div>
 
-  <h2>What is published</h2>
-  <p>Version <code>1.0.3</code>: 78 modules (starters for Java 8, 11, 17, 21, 25;
-     core, repositories, runtimes, Spring Boot starter, CLI and more), each with
-     binary, <code>-sources</code> and <code>-javadoc</code> jars plus
-     <code>maven-metadata.xml</code> and <code>.sha1</code>/<code>.md5</code> checksums.
-     Java packages remain <code>io.cortexj.*</code> &mdash; only the repository URL
-     differs from a Maven Central install.</p>
-
-  <h2>Until Central</h2>
-  <p>CortexJ is not yet on Maven Central: the <code>io.cortexj</code> namespace
-     needs a domain the maintainer does not own. This repository and
-     <a href="https://jitpack.io/#okostiukevych/CortexJ">JitPack</a>
-     (<code>com.github.okostiukevych.CortexJ</code>, version named explicitly)
-     serve the same build in the meantime.</p>
+  <h2>CortexJ 1.0.4</h2>
+  <p>The <a href="io/cortexj/cortexj-bom/1.0.4/cortexj-bom-1.0.4.pom">1.0.4 BOM</a>
+     selects Runtime, Data, Tensor, Train and Research 1.0.4,
+     <a href="https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.5">Experiments 1.0.5</a>
+     and <a href="https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.5">Lab and Notebook 1.0.5</a>.
+     Eval remains incubating at 1.0.4-RC1.</p>
+  <p><a href="https://github.com/okostiukevych/CortexJ/releases/tag/1.0.4">Release notes</a> &middot;
+     <a href="https://github.com/okostiukevych/CortexJ/blob/1.0.4/releases/1.0.4/MIGRATION.md">Migration guide</a> &middot;
+     <a href="https://github.com/okostiukevych/CortexJ/releases/download/1.0.4/SHA256SUMS">SHA-256 checksums</a></p>
+  <h2>CLI downloads</h2>
+  <p>Run <code>java -jar cortexj-cli-1.0.4.jar doctor</code> on Java 8, 11, 17, 21 or 25.
+     Download the <a href="io/cortexj/cortexj-cli/1.0.4/cortexj-cli-1.0.4.jar">CLI</a>
+     and, for Parquet evaluation on Java 17+, the matching
+     <a href="io/cortexj/cortexj-cli-parquet/1.0.4/cortexj-cli-parquet-1.0.4.jar">Parquet companion</a>.</p>
 
   <h2>Links</h2>
   <ul>

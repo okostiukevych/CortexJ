@@ -7,11 +7,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC7</version>
+    <version>1.0.4</version>
   </parent>
 
   <artifactId>cortexj-api</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ API</name>
   <description>Shared public API, Java 8 baseline. No framework or runtime engine dependencies (AP-001, AP-002).</description>
   <properties>

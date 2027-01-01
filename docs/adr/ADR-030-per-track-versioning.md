@@ -39,6 +39,10 @@ Experiments 1.0.4. [ADR-042](ADR-042-lab-notebook-promotion.md) records
 Lab and Notebook 1.0.4. Parent and BOM 1.0.4-RC7 select all six tracks at
 1.0.4 and keep Runtime and Eval at 1.0.4-RC1.
 
+Parent and BOM 1.0.4 advance Runtime to 1.0.4 and Experiments and Lab to
+1.0.5. Data, Tensor, Train and Research retain 1.0.4. Eval retains 1.0.4-RC1.
+The [release notes](../../releases/1.0.4/RELEASE_NOTES.md) list the supported scope.
+
 - The published 1.0.3 parent predates track properties. Use a fresh parent
   coordinate whenever those properties change. Every child references that
   parent and has its own literal version. Runtime modules use the same

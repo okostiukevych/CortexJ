@@ -1,14 +1,14 @@
 # CortexJ Lab
 
 Use a full JDK 17 or later. The optional `cortexj-notebook` module adds
-JeroMQ and the Jupyter adapter to `cortexj-lab-api`. [Lab and Notebook 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.4)
+JeroMQ and the Jupyter adapter to `cortexj-lab-api`. [Lab and Notebook 1.0.5](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.5)
 is stable within [ADR-042](../docs/adr/ADR-042-lab-notebook-promotion.md).
 
 Configure [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/).
-Import `io.cortexj:cortexj-bom:1.0.4-RC7` or pin
-`io.cortexj:cortexj-lab-api:1.0.4` for standalone sessions.
-For Jupyter, use `io.cortexj:cortexj-notebook:1.0.4`, which includes Lab API.
-When upgrading from RC1, update both modules together. Regenerate exports
+Import `io.cortexj:cortexj-bom:1.0.4` or pin
+`io.cortexj:cortexj-lab-api:1.0.5` for standalone sessions.
+For Jupyter, use `io.cortexj:cortexj-notebook:1.0.5`, which includes Lab API.
+Upgrade both modules together. Regenerate exports
 to pick up the corrected handling of comments and null values. Schema 1
 manifests remain readable.
 
@@ -72,8 +72,8 @@ or SVG. JShell runs Java code with the user's privileges.
 
 Review generated code before running `mvn -f demo/pom.xml test`. This compiles
 the exported Java 17 project and executes its JUnit smoke test. The project
-uses BOM 1.0.4-RC7, the Java 17 starter and Lab API in the Lab 1.0.4 release.
-In a source build, automatic export keeps the Lab BOM when the loaded Runtime
+uses BOM 1.0.4, the Java 17 starter and Lab API in the Lab 1.0.5 release.
+Automatic export keeps the Lab BOM when the loaded Runtime
 matches the version Lab was built with. After a Runtime upgrade it reads the
 matching BOM from the loaded API. If that metadata is unavailable, use
 `exportProjectSkeleton(target, projectId, bomVersion, cells)` with an explicit

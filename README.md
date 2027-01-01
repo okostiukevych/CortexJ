@@ -29,12 +29,9 @@ execution path was selected.
 
 ![cortexj plan — a real, explainable execution plan for Qwen/Qwen3-8B-GGUF](assets/cortexj-plan.gif)
 
-> **Runtime 1.0.3.** Feature-complete for the runtime track; artifacts are published
-> to the [CortexJ Maven repository](https://okostiukevych.github.io/CortexJ-maven/) and to
-> [JitPack](https://jitpack.io/#okostiukevych/CortexJ). Maven Central publication is still
-> ahead (namespace verification), GPU CI lanes need self-hosted runners, and the
-> dependency set below matches the versions CI runs against. Limitations are stated in the
-> [docs](https://okostiukevych.github.io/CortexJ-site/), not hidden.
+> **CortexJ 1.0.4** is available from the [CortexJ Maven repository](https://okostiukevych.github.io/CortexJ-maven/).
+> See the [release notes](releases/1.0.4/RELEASE_NOTES.md), [migration guide](releases/1.0.4/MIGRATION.md)
+> and [SHA-256 checksums](https://github.com/okostiukevych/CortexJ/releases/download/1.0.4/SHA256SUMS).
 
 [Tensor and Autograd 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/tensor-1.0.4)
 is stable for F32 CPU and Vector on JDK 21+. See the [Tensor guide](tensor/README.md)
@@ -56,17 +53,18 @@ supports materialized frames, eight adapters and seeded transforms on JDK 17+.
 See the [Data guide](data/README.md) for exact numeric conversions, missing
 values and migration to v2 fingerprints.
 
-[Experiments 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.4)
+[Experiments 1.0.5](https://github.com/okostiukevych/CortexJ/releases/tag/experiments-1.0.5)
 stabilizes local capture, verified copies, retention and replay inputs on
 JDK 17+. [Save a result and reopen it](experiments/README.md) or see the
 [Train 1.0.4 migration instructions](experiments/README.md#replay-and-migration).
 
-[Lab and Notebook 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.4)
+[Lab and Notebook 1.0.5](https://github.com/okostiukevych/CortexJ/releases/tag/lab-1.0.5)
 supports trusted JShell sessions, an optional Jupyter 5.3 kernel and Java 17
 Maven export. [Run a cell and export it](lab/README.md#export-verification).
 
-Parent and BOM `1.0.4-RC7` select all six platform tracks at 1.0.4.
-Runtime and Eval stay at `1.0.4-RC1`. The Runtime examples below use stable 1.0.3. Source builds split the optional
+BOM `1.0.4` selects Runtime, Data, Tensor, Train and Research 1.0.4,
+Experiments and Lab 1.0.5, and incubating Eval 1.0.4-RC1.
+The CLI separates the optional
 [Parquet evaluation add-on](eval/README.md) from the standalone CLI.
 See the [Maven release checks](docs/adr/ADR-030-per-track-versioning.md#staging-a-release)
 for version selection and consumer tests.
@@ -79,7 +77,7 @@ fallback chain — before a single byte is fetched:
 
 ```bash
 # one jar, any JVM 8 → 25
-curl -L -o cortexj.jar https://okostiukevych.github.io/CortexJ-maven/io/cortexj/cortexj-cli/1.0.3/cortexj-cli-1.0.3.jar
+curl -L -o cortexj.jar https://okostiukevych.github.io/CortexJ-maven/io/cortexj/cortexj-cli/1.0.4/cortexj-cli-1.0.4.jar
 
 java -jar cortexj.jar doctor               # environment, runtimes, recommendations
 java -jar cortexj.jar plan Qwen/Qwen3-8B-GGUF   # the explainable plan (shown above)
@@ -105,7 +103,7 @@ reaches Maven Central, declare the repository once in your `pom.xml`:
         <dependency>
             <groupId>io.cortexj</groupId>
             <artifactId>cortexj-bom</artifactId>
-            <version>1.0.3</version>
+            <version>1.0.4</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -134,7 +132,7 @@ managed entries), so name the version explicitly:
 <dependency>
     <groupId>com.github.okostiukevych.CortexJ</groupId>
     <artifactId>cortexj-starter-java21</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4</version>
 </dependency>
 ```
 
@@ -173,7 +171,7 @@ class AnswerService {
 Every bean is overridable (`@ConditionalOnMissingBean`); an unresolvable `cortexj.model`
 fails the startup with a typed `CORTEXJ-` diagnostic.
 
-### llama.cpp device selection in source builds
+### llama.cpp device selection
 
 For CPU execution use `requiredDevice(DevicePreference.CPU)` or set the
 `llamacpp` runtime option `gpuLayers` to zero. Both select CPU even on a host
@@ -267,10 +265,10 @@ Layering rules (enforced by module boundaries):
 | `cortexj-guardrails` | Optional text generation policies, redaction, structured responses and decision events |
 | `cortexj-observability` | OpenTelemetry adapter: platform events to OTel counters/histograms/spans |
 | `cortexj-data-*` | [Stable Data 1.0.4](docs/adr/ADR-040-data-promotion.md) on JDK 17+, CSV, Parquet, JDBC, Tablesaw, Arrow, JSONL, Tribuo and DuckDB, `DataSourceContract` TCK, v2 fingerprints |
-| `cortexj-experiments-*` | [Experiments 1.0.4](experiments/README.md) · local store, verified artifacts, explicit retention and replay inputs |
+| `cortexj-experiments-*` | [Experiments 1.0.5](experiments/README.md) · local store, verified artifacts, explicit retention and replay inputs |
 | `cortexj-eval-api` / `cortexj-eval-runner` | Evaluation & regression harness: deterministic graders, `ToolTrajectoryGrader`, `LlmJudgeGrader`, `RegressionDiff` |
 | `cortexj-mcp` / `cortexj-a2a` | Interoperability protocols: MCP client/server (stdio + Streamable HTTP/SSE, `ToolDefinition` bridge) & A2A (`AgentCard`, JSON-RPC, SSE) |
-| `cortexj-lab-api` / `cortexj-notebook` | [Lab 1.0.4](lab/README.md) · JShell, optional Jupyter 5.3 kernel, SVG/HTML, manifests and Maven export |
+| `cortexj-lab-api` / `cortexj-notebook` | [Lab 1.0.5](lab/README.md) · JShell, optional Jupyter 5.3 kernel, SVG/HTML, manifests and Maven export |
 | `cortexj-tensor-api`, `-cpu`, `-vector`, `-tck` and `cortexj-autograd` | [Stable 1.0.4](docs/adr/ADR-035-tensor-autograd-promotion.md) on JDK 21+, including CJTENSOR v1 checkpoints |
 | `cortexj-tensor-libtorch` | Experimental native bridge. Babylon/HAT remains a separate proposal. |
 | `cortexj-nn` | [Local NN 1.0.4](research/README.md) layers, gradients and validated parameter state on CPU and Vector |
@@ -292,10 +290,10 @@ Layering rules (enforced by module boundaries):
 | `cortexj-tck` | Technology compatibility kit for runtime/repository providers |
 | `cortexj-cli` | `doctor / runtimes / hardware / inspect / plan / pull / run / server / convert / cache list,clean / bundle create,verify` |
 
-### Runtime configuration on the main branch
+### Runtime configuration
 
 The starters and CLI discover providers through `ServiceLoader`. Use `cortexj doctor`
-to check the local installation. These modules are not included in the 1.0.3 release.
+to check the local installation.
 
 | Runtime ID | Deployment requirements |
 |---|---|
@@ -316,7 +314,7 @@ inspection. Use the in-process SPI for sensitive inputs.
 
 ### Generation policies and telemetry
 
-The following APIs are available in source builds after 1.0.3.
+These APIs are available in Runtime 1.0.4.
 Wrap a `TextGenerationCapability` explicitly to enable policies. Use the same
 listener as the platform to receive separate `GUARDRAIL_DECISION` events.
 The optional `auditParameters` sink accepts `run::parameter` for an Experiment
@@ -355,8 +353,8 @@ Only a custom event producer supplying `prompt` or `completion` together with
 
 ### Platform track contracts
 
-[Lab and Notebook 1.0.4](lab/README.md) supports standalone JShell sessions,
-Jupyter displays and Maven export. Source builds also include optional
+[Lab and Notebook 1.0.5](lab/README.md) supports standalone JShell sessions,
+Jupyter displays and Maven export. Runtime also includes optional
 Java 17 adapters for [MCP and A2A](protocols/README.md).
 
 See the [Data contracts](data/README.md), [experiment capture and retention](experiments/README.md)
@@ -374,14 +372,9 @@ Surefire reports for every registered module.
 
 ## Status
 
-CortexJ **1.0.3** is feature-complete for the runtime track: model
-resolution, planning, execution, caching, conversion, observability and the
-integration adapters are implemented and tested. The remaining step is the
-Maven Central publication itself; coordinates, licensing, packaging and the
-release pipeline are ready. Release notes:
-[1.0.3](https://github.com/okostiukevych/CortexJ/releases/tag/1.0.3) ·
-artifacts in the [CortexJ Maven repository](https://okostiukevych.github.io/CortexJ-maven/)
-and on [JitPack](https://jitpack.io/#okostiukevych/CortexJ).
+[CortexJ 1.0.4](https://github.com/okostiukevych/CortexJ/releases/tag/1.0.4)
+is the stable Runtime release. The six platform tracks have independent versions.
+Maven Central publication and self-hosted GPU CI remain pending.
 
 **Delivered**
 

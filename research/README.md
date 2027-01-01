@@ -9,7 +9,7 @@ of the guarantee and the compatibility checks for both JARs.
 ## Install and replay
 
 Use [CortexJ Maven](https://okostiukevych.github.io/CortexJ-maven/) and
-import `io.cortexj:cortexj-bom:1.0.4-RC7`. Add `io.cortexj:cortexj-research`
+import `io.cortexj:cortexj-bom:1.0.4`. Add `io.cortexj:cortexj-research`
 for cards and bundles. For local layers add `io.cortexj:cortexj-nn` and
 `io.cortexj:cortexj-tensor-cpu`. All three resolve to 1.0.4. See the
 [Maven example and replay program](https://okostiukevych.github.io/CortexJ-site/docs/platform/research/)

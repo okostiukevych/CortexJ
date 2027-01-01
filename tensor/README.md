@@ -20,7 +20,8 @@ For gradients, add the following dependency. It includes the CPU provider.
 
 For Vector, add `io.cortexj:cortexj-tensor-vector:1.0.4` and enable
 `--add-modules jdk.incubator.vector` at compile time and runtime.
-The optional `cortexj-bom:1.0.4-RC7` manages Data, Experiments, Lab, Tensor, Train and Research at 1.0.4.
+The optional `cortexj-bom:1.0.4` manages Data, Tensor, Train and Research
+at 1.0.4 and Experiments and Lab at 1.0.5.
 
 ## Providers and verification
 

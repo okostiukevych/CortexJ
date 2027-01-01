@@ -6,11 +6,11 @@
   <parent>
     <groupId>io.cortexj</groupId>
     <artifactId>cortexj-parent</artifactId>
-    <version>1.0.4-RC7</version>
+    <version>1.0.4</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>cortexj-runtime-triton</artifactId>
-  <version>1.0.4-RC1</version>
+  <version>1.0.4</version>
   <name>CortexJ Runtime Triton / KServe V2</name>
   <dependencies>
     <dependency>

@@ -24,11 +24,11 @@ cortexj eval suite.yaml --model "$CANDIDATE" --baseline "$RUN_ID"
 The dataset can also be a local Parquet file with the same columns.
 The standard CLI includes JSONL. To use Parquet, put the companion JAR from
 the same build on the classpath. Build both from the repository root with
-JDK 25. The following example uses the source candidate version.
+JDK 25. The following example uses the 1.0.4 release tag.
 
 ```sh
 mvn -B -pl cli,cli/parquet -am clean package -DskipTests
-version=1.0.4-RC1
+version=1.0.4
 java -cp "cli/target/cortexj-cli-$version.jar:cli/parquet/target/cortexj-cli-parquet-$version.jar" \
   io.cortexj.cli.CortexJMain eval suite.yaml --model "$MODEL"
 ```
