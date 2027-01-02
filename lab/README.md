@@ -143,12 +143,95 @@ JShell-only commands, variable redefinitions,
 top-level methods and references to temporary JShell variables may need editing.
 Silent requests, requests with `store_history=false`, user expressions,
 failed cells and interrupted cells are excluded from automatic export.
-Before writing, the Java compiler checks the source against the host
+Before writing, the Java compiler checks the source against the session
 classpath without executing it. Missing declarations from excluded cells
 fail this check. Runtime changes to existing objects cannot be inferred.
 Use the explicit cell list overload for a curated Java program and add
 any extra dependencies required by that program. Export to a fresh
 directory to avoid replacing existing project files.
+
+### Maven dependencies for a notebook (development preview)
+
+Use the development build of Lab and add
+`org.apache.maven.resolver:maven-resolver-supplier:1.9.27` with its
+dependencies to the kernel host. Ordinary sessions do not need Resolver.
+Declare one exact `groupId:artifactId:version` per line in a UTF-8 file
+beside the notebook. For example, `dependencies.txt` could contain
+`org.apache.commons:commons-math3:3.6.1`. Keep repository selection in
+the host launcher. The following Java code runs before the first cell.
+
+```java
+import io.cortexj.lab.LabSession;
+import io.cortexj.lab.MavenDependencies;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+var repositories = List.of(new MavenDependencies.Repository(
+        "team", Path.of("team-maven-repository").toUri()));
+var cache = Path.of("notebook-cache");
+var libraries = MavenDependencies.resolve(cache, repositories,
+        Files.readAllLines(Path.of("dependencies.txt")), false);
+try (var lab = LabSession.createWithDependencies(libraries)) {
+    var result = lab.eval("org.apache.commons.math3.util.FastMath.sqrt(64.0)");
+    if (result.hasErrors()) throw new IllegalStateException(result.errors().toString());
+    lab.exportProjectSkeleton(Path.of("math-demo"), "math-demo");
+}
+```
+
+For Jupyter, pass this session to `JupyterKernel` and keep it open for
+the lifetime of the kernel. Use `createWithDependencies(libraries, run)`
+to attach the resolved environment to an open experiment. Each session
+inherits the host classpath and adds its own JARs. Restart it to change
+dependencies. This is classpath isolation between sessions. All Java code
+still runs with the user's privileges.
+
+**Resolution.** Supply an ordered list of unique repository IDs and local
+`file:` or HTTPS locations. The directory above must already contain
+the Maven repository layout, including POMs, JARs and checksums.
+The host resolver uses the selected repositories and the supplied cache.
+It ignores repositories declared by dependencies and does not import
+Maven settings or add Central automatically. Use a trusted, dedicated
+cache and keep its contents unchanged while sessions are open. Use
+non-secret IDs. Credentials in URLs, query strings and fragments are
+rejected. Authenticated sources can be staged in a local repository.
+
+Lab collects compile and runtime JARs in breadth-first order. POM profiles
+can select dependencies based on the current JDK and OS. Replay fails if
+that selection changes the locked set. Conflicting versions also fail
+resolution. Classifiers, snapshots, ranges, relocations,
+additional `io.cortexj` artifacts and manifest classpaths are unsupported.
+Duplicate classes across the extra JARs or with host libraries fail
+before the first cell. Missing descriptors or artifacts also stop startup.
+
+**Replay.** The schema 1 manifest stores the versioned lock under
+`kernelSettings["maven.lock"]`. Export writes the same text to
+`maven.lock`. It includes the repository IDs, requests, resolved
+coordinates and SHA-256 hashes of the JARs and their POMs. It omits
+repository URLs, cache locations and credentials. From a trusted export,
+reuse the populated cache without contacting repositories.
+
+```java
+var locked = MavenDependencies.replay(cache, repositories,
+        Files.readString(Path.of("math-demo/maven.lock")), true);
+try (var lab = LabSession.createWithDependencies(locked)) {
+    // Run the notebook with the verified libraries.
+}
+```
+
+Passing `false` permits downloads. Replay checks the entire lock before
+returning. To change the library set, resolve again and review the new lock.
+The lock covers additional dependencies only. Keep the host JDK and
+CortexJ libraries consistent between machines.
+
+**Standalone build.** The export pins each additional JAR directly,
+excludes further transitive expansion from these entries and checks the
+resolved JAR hashes in Maven's `validate` phase. No third-party binaries
+are copied. Supply the repositories separately in Maven settings and
+review the generated project. Run `mvn -f math-demo/pom.xml clean test`.
+After Maven has cached the libraries, BOM and plugins, repeat with
+`mvn -o -f math-demo/pom.xml clean test`. Maven's local repository is
+independent of the session cache.
 
 ## Kernel profile and CI
 

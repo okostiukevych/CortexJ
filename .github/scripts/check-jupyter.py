@@ -1,4 +1,5 @@
 """Test the Java kernel with the Jupyter reference client after the Lab test run."""
+from os import pathsep
 from pathlib import Path
 from socket import create_server
 from subprocess import PIPE, Popen
@@ -44,11 +45,11 @@ def check_live_output(client):
             raise RuntimeError("Missing reply after stream delivery")
 
 
-def check(client):
+def check(client, expression):
     client.start_channels()
     try:
         client.wait_for_ready(timeout=15)
-        request = client.execute("6 * 7")
+        request = client.execute(expression)
         reply = client.get_shell_msg(timeout=15)
         if reply["parent_header"]["msg_id"] != request or reply["content"]["status"] != "ok":
             raise RuntimeError("Missing execute reply")
@@ -68,11 +69,13 @@ def check(client):
         client.stop_channels()
 
 
-reports = Path("lab/notebook/target/surefire-reports")
-report = ElementTree.parse(reports / "TEST-io.cortexj.notebook.NotebookRegressionTest.xml")
-classpath = report.find(".//property[@name='java.class.path']").attrib["value"]
-with TemporaryDirectory() as directory:
-    command = ["java", "-cp", classpath, ".github/scripts/JupyterSmoke.java", directory]
+def classpath(module, suite):
+    report = ElementTree.parse(Path("lab", module, "target/surefire-reports", f"TEST-io.cortexj.{suite}.xml"))
+    return report.find(".//property[@name='java.class.path']").attrib["value"]
+
+
+def run_kernel(directory, libraries, expression, *args):
+    command = ["java", "-cp", libraries, ".github/scripts/JupyterSmoke.java", directory, *args]
     with Popen(command, stdin=PIPE, stdout=PIPE, text=True) as kernel:
         try:
             connection = kernel.stdout.readline().strip()
@@ -80,7 +83,7 @@ with TemporaryDirectory() as directory:
                 raise RuntimeError("Kernel did not write the expected connection file")
             client = BlockingKernelClient(connection_file=connection)
             client.load_connection_file()
-            check(client)
+            check(client, expression)
         finally:
             kernel.stdin.close()
             try:
@@ -90,4 +93,12 @@ with TemporaryDirectory() as directory:
                     kernel.kill()
         if kernel.returncode != 0:
             raise RuntimeError("Kernel failed to shut down")
-print("Reference client ready, Java returned 42 and streamed both channels before idle")
+
+
+notebook = classpath("notebook", "notebook.NotebookRegressionTest")
+with TemporaryDirectory() as directory:
+    run_kernel(directory, notebook, "6 * 7")
+with TemporaryDirectory() as directory:
+    resolver = classpath("lab-api", "lab.MavenDependenciesTest")
+    run_kernel(directory, notebook + pathsep + resolver, "sample.Extra.value() + 41", "lab/lab-api/target")
+print("Default and Maven-backed kernels returned 42 and streamed both channels before idle")

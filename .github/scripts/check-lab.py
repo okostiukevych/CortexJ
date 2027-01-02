@@ -3,7 +3,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 for module, package, suites in (
-    ("lab-api", "lab", ("FrameChartsTest",)),
+    ("lab-api", "lab", ("FrameChartsTest", "MavenDependenciesTest")),
     ("notebook", "notebook", ("JupyterWireConformanceTest", "JupyterKernelCancellationTest",
                               "JupyterKernelLiveTest", "LiveTrainingMetricsTest", "NotebookRegressionTest", "WireMessageTest")),
     ("lab-api", "lab", ("LabSessionTest", "ChartRendererAndExportTest", "LabRegressionTest", "CellStreamsTest")),
