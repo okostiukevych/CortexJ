@@ -69,21 +69,6 @@
     </suppress>
 
     <!--
-      ACCEPTED RISK (reviewed 2026-10-25): CVE-2026-0994 (protobuf-java
-      3.25.6, CVSS 7.5) arrives through tribuo-core 4.3.2 (the latest
-      release), which is the last generator of the protobuf 3.x line; upstream
-      tribuo has not adopted protobuf 4.x. Exposure is limited to parsing
-      Tribuo-internal files produced by this project (no untrusted input
-      reaches protobuf parsing on the data path). Upstream tracking:
-      org.tribuo protobuf 4 migration. Review 2027-01-25.
-    -->
-    <suppress until="2027-01-25Z">
-        <notes>Tribuo 4.3.2 (latest) pins protobuf-java 3.25.6 (no fixed 3.x); internal-only parsing surface</notes>
-        <packageUrl regex="true">^pkg:maven/com\.google\.protobuf/protobuf-java@3\.25\.6$</packageUrl>
-        <cve>CVE-2026-0994</cve>
-    </suppress>
-
-    <!--
       FALSE POSITIVE (verified 2026-10-27): CVE-2026-54285 is a memory
       exhaustion flaw in the OpenTelemetry **JavaScript** client
       (@opentelemetry/core < 2.8.0, fixed 2.8.0): unbounded allocation when
