@@ -199,6 +199,16 @@ public final class ChartRenderer {
         return barChartSvg(valueColumn + " by " + labelColumn, labels, values);
     }
 
+    /** Plots up to 4096 finite numeric pairs in Frame order. Axis names include any units. */
+    public static Displayable frameScatterPlotSvg(Frame frame, String xColumn, String yColumn) {
+        return FrameCharts.scatter(frame, xColumn, yColumn);
+    }
+
+    /** Counts finite numeric values in 1–64 equal-width bins. Only the last bin includes its upper edge. */
+    public static Displayable frameHistogramSvg(Frame frame, String column, int bins) {
+        return FrameCharts.histogram(frame, column, bins);
+    }
+
     /**
      * Renders a 2D numeric matrix or tensor slice as an SVG heatmap image.
      */

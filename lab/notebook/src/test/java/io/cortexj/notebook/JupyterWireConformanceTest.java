@@ -118,6 +118,33 @@ class JupyterWireConformanceTest {
         }
     }
 
+    @Test
+    @Timeout(45)
+    void frameChartsShipEscapedSvgAndNumericSummaries() throws Exception {
+        try (LabSession session = LabSession.create();
+             JupyterKernel kernel = new JupyterKernel(session, KEY, -1, -1, -1);
+             JupyterConformanceClient client = startAndConnect(kernel)) {
+            String frame = "new io.cortexj.data.SimpleFrame("
+                    + "new io.cortexj.data.Schema(java.util.List.of(\"<x>&\"), java.util.List.of(io.cortexj.data.ColType.LONG)),"
+                    + "java.util.List.of(new io.cortexj.data.SimpleColumn<>(\"<x>&\", Long.class, java.util.List.of(1L,2L,3L))))";
+            for (boolean scatter : List.of(true, false)) {
+                String code = "io.cortexj.lab.ChartRenderer."
+                        + (scatter ? "frameScatterPlotSvg(" : "frameHistogramSvg(") + frame
+                        + ", \"<x>&\", " + (scatter ? "\"<x>&\"" : "2") + ").toWireToken()";
+                var reply = client.sendShell("execute_request", "{\"code\":" + WireMessage.quoteValue(code) + "}");
+                assertEquals("ok", WireMessage.object(reply.content()).path("status").asText(), reply::content);
+                var message = client.drainIopub(10, 600).stream()
+                        .filter(m -> m.messageType().equals("display_data")).findFirst().orElseThrow();
+                assertEquals(reply.parentMessageId(), message.parentMessageId());
+                var data = WireMessage.object(message.content()).path("data");
+                assertTrue(data.path("image/svg+xml").asText().contains("&lt;x&gt;&amp;"));
+                assertEquals(scatter ? "Scatter: 3 points, x = <x>& [1, 3], y = <x>& [1, 3]"
+                        : "Histogram: <x>& [1, 3], counts = [1, 2]", data.path("text/plain").asText());
+                assertTrue(data.path("text/html").isMissingNode());
+            }
+        }
+    }
+
     private static JupyterConformanceClient startAndConnect(JupyterKernel kernel) throws InterruptedException {
         kernel.start();
         return new JupyterConformanceClient(kernel, KEY);

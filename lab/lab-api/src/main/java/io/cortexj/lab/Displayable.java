@@ -14,13 +14,19 @@ public final class Displayable {
     private final String content;
 
     private final String html;
+    private final String plain;
 
     public Displayable(String mimeType, String content) {
         this(mimeType, content, null);
     }
 
     private Displayable(String mimeType, String content, String html) {
+        this(mimeType, content, html, null);
+    }
+
+    private Displayable(String mimeType, String content, String html, String plain) {
         this.html = html;
+        this.plain = plain;
         if (mimeType == null || mimeType.isEmpty()) {
             throw new IllegalArgumentException("MIME type must not be empty");
         }
@@ -49,6 +55,16 @@ public final class Displayable {
         return new Displayable("image/svg+xml", svgMarkup);
     }
 
+    static Displayable svg(String svgMarkup, String summary) {
+        return new Displayable("image/svg+xml", svgMarkup, null, summary);
+    }
+
+    /** Readable fallback for rich displays, or the MIME description when none was supplied. */
+    public String plainText() {
+        if ("text/plain".equals(mimeType)) return content;
+        return plain != null ? plain : "[" + mimeType + " display]";
+    }
+
     public static Displayable html(String htmlMarkup) {
         return new Displayable("text/html", htmlMarkup);
     }
@@ -66,13 +82,14 @@ public final class Displayable {
      */
     public String toWireToken() {
         byte[] body = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        byte[] alternative = html == null ? new byte[0] : html.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String extra = plain != null ? plain : html;
+        byte[] alternative = extra == null ? new byte[0] : extra.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         if (body.length > MAX_INLINE_BYTES - alternative.length) {
             throw new IllegalArgumentException("Inline display exceeds 1 MiB");
         }
         var encoder = java.util.Base64.getEncoder();
         return WIRE_PREFIX + mimeType + ":" + encoder.encodeToString(body)
-                + (html == null ? "" : ":" + encoder.encodeToString(alternative));
+                + (extra == null ? "" : (plain == null ? ":" : ":text/plain:") + encoder.encodeToString(alternative));
     }
 
     /**
@@ -99,9 +116,13 @@ public final class Displayable {
         String mime = rest.substring(0, sep);
         String b64 = rest.substring(sep + 1);
         try {
-            String[] parts = b64.split(":", 2);
+            String[] parts = b64.split(":", 3);
             var decoder = java.util.Base64.getDecoder();
             var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+            if (parts.length == 3) {
+                if (!"image/svg+xml".equals(mime) || !"text/plain".equals(parts[1])) return null;
+                return svg(new String(decoder.decode(parts[0]), utf8), new String(decoder.decode(parts[2]), utf8));
+            }
             String alternative = parts.length == 2 ? new String(decoder.decode(parts[1]), utf8) : null;
             return new Displayable(mime, new String(decoder.decode(parts[0]), utf8), alternative);
         } catch (IllegalArgumentException invalid) {
