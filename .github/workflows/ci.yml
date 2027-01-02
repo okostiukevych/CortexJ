@@ -65,6 +65,7 @@ jobs:
         run: |
           python3 .github/scripts/check-lab.py
           mvn -B -f lab/lab-api/target/export-smoke/pom.xml test
+          python3 .github/scripts/check-lab-dependencies.py
       - name: Verify Java kernel readiness with the Jupyter reference client
         if: matrix.java == '25'
         timeout-minutes: 4

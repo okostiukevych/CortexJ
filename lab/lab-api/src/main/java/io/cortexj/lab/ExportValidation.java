@@ -14,7 +14,7 @@ import javax.tools.ToolProvider;
 final class ExportValidation {
     private ExportValidation() {}
 
-    static void check(String source) throws IOException {
+    static void check(String source, String classpath) throws IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         var file = new SimpleJavaFileObject(URI.create("string:///mylab/Main.java"), JavaFileObject.Kind.SOURCE) {
@@ -22,7 +22,7 @@ final class ExportValidation {
         };
         try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
             var task = (JavacTask) compiler.getTask(null, files, diagnostics,
-                    List.of("-proc:none", "--release", "17"), null, List.of(file));
+                    List.of("-proc:none", "--release", "17", "-classpath", classpath), null, List.of(file));
             task.analyze();
             for (var diagnostic : diagnostics.getDiagnostics()) {
                 if (diagnostic.getKind() == Diagnostic.Kind.ERROR) {

@@ -81,10 +81,14 @@ public final class LabSession implements AutoCloseable {
     }
 
     private final JShell shell;
+    private final MavenDependencies dependencies;
+    private final String classpath;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final ConcurrentLinkedQueue<Displayable> pendingDisplays = new ConcurrentLinkedQueue<>();
 
-    private LabSession() {
+    private LabSession(MavenDependencies dependencies, String classpath) {
+        this.dependencies = dependencies;
+        this.classpath = classpath;
         this.environment = describeHost();
         this.shell = JShell.builder()
                 // The remote JVM encodes output before it reaches our streams.
@@ -94,28 +98,49 @@ public final class LabSession implements AutoCloseable {
                 .err(new java.io.PrintStream(stderr, true, java.nio.charset.StandardCharsets.UTF_8))
                 .build();
         // JShell executes snippets in a separate JVM, including under Surefire.
-        shell.addToClasspath(System.getProperty("java.class.path"));
+        try {
+            shell.addToClasspath(classpath);
+        } catch (RuntimeException failure) {
+            close();
+            throw failure;
+        }
     }
 
     public static LabSession create() {
-        return new LabSession();
+        return new LabSession(null, System.getProperty("java.class.path"));
+    }
+
+    /** Add a resolved set of libraries to this session only, before the first cell. */
+    public static LabSession createWithDependencies(MavenDependencies dependencies) throws java.io.IOException {
+        String classpath = System.getProperty("java.class.path") + java.io.File.pathSeparator
+                + dependencies.classpath();
+        return new LabSession(dependencies, classpath);
+    }
+
+    /** Attach the resolved environment to the caller's open experiment. */
+    public static LabSession createWithDependencies(MavenDependencies dependencies,
+            io.cortexj.experiments.Experiment run) throws java.io.IOException {
+        return createWithDependencies(dependencies).attach(run);
     }
 
     /** Copy the environment into a managed run before returning the session. */
     public static LabSession create(io.cortexj.experiments.Experiment run) throws java.io.IOException {
-        java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("cortexj-env-");
-        java.nio.file.Path manifest = directory.resolve("environment-manifest.json");
-        LabSession session = create();
+        return create().attach(run);
+    }
+
+    private LabSession attach(io.cortexj.experiments.Experiment run) throws java.io.IOException {
         try {
+            java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("cortexj-env-");
+            java.nio.file.Path manifest = directory.resolve("environment-manifest.json");
             try {
-                run.artifact(session.captureManifest().writeTo(manifest));
+                run.artifact(captureManifest().writeTo(manifest));
             } finally {
                 java.nio.file.Files.deleteIfExists(manifest);
                 java.nio.file.Files.deleteIfExists(directory);
             }
-            return session;
+            return this;
         } catch (java.io.IOException | RuntimeException failure) {
-            session.close();
+            close();
             throw failure;
         }
     }
@@ -347,6 +372,7 @@ public final class LabSession implements AutoCloseable {
         if (kernelSettings != null) {
             defaults.putAll(kernelSettings);
         }
+        if (dependencies != null) dependencies.record(defaults);
         Map<String, String> tracks = new LinkedHashMap<>(COMPONENTS);
         if (trackVersions != null) {
             tracks.putAll(trackVersions);
@@ -403,6 +429,7 @@ public final class LabSession implements AutoCloseable {
                 + "    </dependencies>\n"
                 + "  </dependencyManagement>\n"
                 + "  <dependencies>\n"
+                + (dependencies == null ? "" : dependencies.dependenciesXml())
                 + "    <dependency>\n"
                 + "      <groupId>io.cortexj</groupId>\n"
                 + "      <artifactId>cortexj-starter-java17</artifactId>\n"
@@ -412,6 +439,7 @@ public final class LabSession implements AutoCloseable {
                 + "<version>" + VERSIONS.getProperty("junit") + "</version><scope>test</scope></dependency>\n"
                 + "  </dependencies>\n"
                 + "  <build><plugins>\n"
+                + (dependencies == null ? "" : dependencies.verificationXml())
                 + "    <plugin><artifactId>maven-compiler-plugin</artifactId><version>"
                 + VERSIONS.getProperty("compiler") + "</version></plugin>\n"
                 + "    <plugin><artifactId>maven-surefire-plugin</artifactId><version>"
@@ -446,14 +474,19 @@ public final class LabSession implements AutoCloseable {
                         + mainBody
                         + "    }\n"
                         + "}\n";
-        ExportValidation.check(mainSource);
+        ExportValidation.check(mainSource, classpath);
         java.nio.file.Files.createDirectories(sourceRoot);
         java.nio.file.Files.createDirectories(testRoot);
         java.nio.file.Files.writeString(target.resolve("pom.xml"), pom);
+        if (dependencies != null) {
+            java.nio.file.Files.writeString(target.resolve("maven.lock"), dependencies.lock());
+        }
         captureManifest(Map.of(), Map.of("exportBomVersion", bomVersion))
                 .writeTo(target.resolve("environment-manifest.json"));
         java.nio.file.Files.writeString(target.resolve("README.md"),
                 "# " + artifactId + "\n\nExported from a CortexJ lab session.\n\n"
+                        + (dependencies == null ? "" : "Configure repository IDs from maven.lock in Maven settings. "
+                        + "The POM pins additional libraries and checks JAR hashes before compilation.\n\n")
                         + "Review exported code before running mvn test.\n");
         java.nio.file.Files.writeString(sourceRoot.resolve("Main.java"), mainSource);
         java.nio.file.Files.writeString(testRoot.resolve("MainSmokeTest.java"),
