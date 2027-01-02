@@ -31,12 +31,15 @@ shared = ("backendIdIsNonBlankAndStable", "evaluateReportsHonestSupportAndReason
           "rejectsUnsupportedBeforeDispatch")
 require("train/train-djl", "DjlTrainingBackendContractTest", *shared)
 require("train/train-remote", "RemoteTrainingBackendContractTest", *shared, "remoteFitAndResume")
-require("train/train-experiments", "ExperimentTrainingListenerTest", "metricsStreamIntoTheExperiment")
+require("train/train-experiments", "ExperimentTrainingListenerTest", "metricsStreamIntoTheExperiment",
+        "failedSecondProjectionPreservesFirstMetric")
+require("train/train-experiments", "LiveTrainingMetricsLifecycleTest",
+        "indexedStepsAreMonotonicAndCompletionDetaches",
+        "cancellationDropsPendingAndLateCallbacksBeforeReattachment", "rejectsInvalidDisplayOptions")
 require("train/train-peft", "AlignmentAlgorithmsTest", "alignmentRewardImprovesAcrossCheckpoint",
         "clippedGradientAndKlMatchCentralDifferences", "dpoLossAndGradientsMatchFiniteDifferenceAndImproveMargin")
 require("train/train-djl", "BackendLlmGatesTest", "invalidOptionsFailBeforeWeightLoading")
 require("train/train-peft", "LoRAAdapterTest", "configurationRoundTripsAndRejectsTampering")
-require("train/train-experiments", "ExperimentTrainingListenerTest", "failedSecondProjectionPreservesFirstMetric")
 require("examples/north-star", "ResumedDeploymentTest", "resumedArtifactDrivesRuntime")
 require("examples/north-star", "NorthStarDemoTest", "endToEndChainIsDeterministic")
 if int(sys.argv[1]) >= 21:

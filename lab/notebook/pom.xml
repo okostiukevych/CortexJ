@@ -33,5 +33,18 @@
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
     </dependency>
+    <!-- Live metrics exercise the optional bridge only in conformance tests. -->
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-train-experiments</artifactId>
+      <version>${cortexj.train.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cortexj</groupId>
+      <artifactId>cortexj-experiments-local</artifactId>
+      <version>${cortexj.experiments.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>

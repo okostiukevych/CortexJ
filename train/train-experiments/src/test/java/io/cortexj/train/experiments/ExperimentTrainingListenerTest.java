@@ -125,7 +125,9 @@ class ExperimentTrainingListenerTest {
         String id;
         try (var experiment = store.start("stream", 42L, "fixture", ModelIdentity.of("scalar", "v1"), "cpu")) {
             id = experiment.id();
-            var bridge = new ExperimentTrainingListener(experiment);
+            var bytes = new java.io.ByteArrayOutputStream();
+            var bridge = new LiveTrainingMetrics(experiment, "loss", 1,
+                    new java.io.PrintStream(bytes, false, java.nio.charset.StandardCharsets.UTF_8));
             var listener = new io.cortexj.train.TrainingListener() {
                 public void onMetric(String job, String name, double value) {
                     events.add(name);
@@ -136,9 +138,13 @@ class ExperimentTrainingListenerTest {
                     throw new AssertionError("A failed run cannot complete");
                 }
             };
-            var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                    () -> new TrainingJobs(java.util.List.of(backend)).fit(plan, listener));
-            assertEquals("second projection failed", failure.getMessage());
+            try (bridge) {
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> new TrainingJobs(java.util.List.of(backend)).fit(plan, listener));
+                assertEquals("second projection failed", failure.getMessage());
+            }
+            bridge.onMetric("late", "loss.2", 0);
+            assertEquals("step 1  loss=1.0", bytes.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
         }
         assertEquals(Map.of("loss.1", "1.0"), store.get(id).metrics());
     }
