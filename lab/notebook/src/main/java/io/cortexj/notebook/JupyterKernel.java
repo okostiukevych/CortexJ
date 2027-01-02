@@ -700,7 +700,7 @@ public final class JupyterKernel implements AutoCloseable {
         }
         if (!"text/plain".equals(item.mimeType())) {
             data.append(",\"text/plain\":")
-                    .append(WireMessage.quoteValue("[" + item.mimeType() + " display]"));
+                    .append(WireMessage.quoteValue(item.plainText()));
         }
         data.append('}');
         WireMessage displayMessage = reply(request, "display_data",

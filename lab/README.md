@@ -68,6 +68,36 @@ SVG. HTML cards wrap trusted display content. Missing numeric samples fail
 validation. Never execute untrusted notebooks or render untrusted raw HTML
 or SVG. JShell runs Java code with the user's privileges.
 
+### Scatter plots and histograms (development preview)
+
+Use matching development builds of Lab API and Notebook. Evaluate each
+expression in a separate cell with a nonempty numeric Frame named `frame`.
+
+```java
+io.cortexj.lab.ChartRenderer.frameScatterPlotSvg(frame, "Time (s)", "Loss").toWireToken()
+```
+
+```java
+io.cortexj.lab.ChartRenderer.frameHistogramSvg(frame, "Time (s)", 8).toWireToken()
+```
+
+The scatter plot pairs columns by row in Frame order. Both axes are
+linear, increasing rightward and upward. A constant axis is centered.
+Use at most 4,096 pairs. For larger inputs, explicitly select a subset
+such as `frame.head(4096)`. The renderer does not sample automatically.
+
+The histogram scans the column for its range and counts observations
+in 1–64 equal-width bins. Each bin includes its lower edge. Only the
+last includes its upper edge. For a constant column, one bin holds all
+rows. The vertical axis shows counts. For instance, two bins over
+`[1, 2, 3]` give counts `[1, 2]`.
+
+Column names label the axes, including any units. Use printable names
+of up to 48 UTF-16 code units. Values retain their original units.
+Missing, nonnumeric and non-finite samples fail the whole chart.
+Jupyter sends SVG and a plain-text summary with the axis ranges and
+point count or bin counts. Call `plainText()` to read it outside Jupyter.
+
 ### Page through a Frame (development preview)
 
 For a large Frame, request a bounded page in each cell. The three-argument
