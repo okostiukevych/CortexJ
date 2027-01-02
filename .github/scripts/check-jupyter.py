@@ -1,10 +1,47 @@
 """Test the Java kernel with the Jupyter reference client after the Lab test run."""
 from pathlib import Path
+from socket import create_server
 from subprocess import PIPE, Popen
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
 from jupyter_client import BlockingKernelClient
+
+
+def check_live_output(client):
+    # The cell cannot return until the reference client has both streams.
+    with create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(15)
+        port = server.getsockname()[1]
+        code = ('{ try (var gate = new java.net.Socket("127.0.0.1", ' + str(port) + ')) {'
+                ' System.out.print("before"); System.out.flush();'
+                ' System.err.print("warning"); System.err.flush();'
+                ' gate.getInputStream().read(); System.out.print("after"); } }')
+        request = client.execute(code)
+        output = []
+        released = False
+        with server.accept()[0] as gate:
+            while True:
+                message = client.get_iopub_msg(timeout=15)
+                if message["parent_header"].get("msg_id") != request:
+                    continue
+                content = message["content"]
+                if message["msg_type"] == "stream":
+                    name = content["name"]
+                    if output and output[-1][0] == name:
+                        output[-1] = (name, output[-1][1] + content["text"])
+                    else:
+                        output.append((name, content["text"]))
+                    if not released and output == [("stdout", "before"), ("stderr", "warning")]:
+                        gate.sendall(b"1")
+                        released = True
+                if content.get("execution_state") == "idle":
+                    break
+        if output != [("stdout", "before"), ("stderr", "warning"), ("stdout", "after")]:
+            raise RuntimeError(f"Lost, reordered or duplicate stream messages {output}")
+        reply = client.get_shell_msg(timeout=15)
+        if reply["parent_header"]["msg_id"] != request or reply["content"]["status"] != "ok":
+            raise RuntimeError("Missing reply after stream delivery")
 
 
 def check(client):
@@ -26,6 +63,7 @@ def check(client):
                 break
         if result != "42":
             raise RuntimeError("Unexpected execution result")
+        check_live_output(client)
     finally:
         client.stop_channels()
 
@@ -52,4 +90,4 @@ with TemporaryDirectory() as directory:
                     kernel.kill()
         if kernel.returncode != 0:
             raise RuntimeError("Kernel failed to shut down")
-print("Reference client ready, Java returned 42 and published idle")
+print("Reference client ready, Java returned 42 and streamed both channels before idle")

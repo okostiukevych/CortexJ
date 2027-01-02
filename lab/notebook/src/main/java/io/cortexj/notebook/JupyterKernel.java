@@ -1,5 +1,6 @@
 package io.cortexj.notebook;
 
+import io.cortexj.lab.CellStreams;
 import io.cortexj.lab.Displayable;
 import io.cortexj.lab.LabSession;
 import io.cortexj.lab.SnippetResult;
@@ -9,6 +10,11 @@ import org.zeromq.ZMQ;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -38,6 +44,11 @@ public final class JupyterKernel implements AutoCloseable {
     private final java.util.Deque<List<byte[]>> pendingAtError = new java.util.ArrayDeque<>();
     private final AtomicInteger executionCount = new AtomicInteger(0);
     private final List<Thread> workers = new ArrayList<>();
+    private final ExecutorService evaluator = Executors.newSingleThreadExecutor(task -> {
+        Thread worker = new Thread(task, "cortexj-kernel-evaluator");
+        worker.setDaemon(true);
+        return worker;
+    });
 
     public JupyterKernel(LabSession session, byte[] key,
                          int heartbeatPort, int shellPort, int iopubPort) {
@@ -560,11 +571,8 @@ public final class JupyterKernel implements AutoCloseable {
                     publish(routing, reply(request, "execute_input",
                             "{\"execution_count\":" + count + ",\"code\":" + WireMessage.quoteValue(code) + "}"));
                 }
-                SnippetResult result = session.eval(code, history, interrupted::get);
-                if (!silent) {
-                    stream(routing, request, "stdout", result.stdout());
-                    stream(routing, request, "stderr", result.stderr());
-                }
+                SnippetResult result = silent ? session.eval(code, history, interrupted::get)
+                        : evaluateWithStreams(routing, request, code, history);
                 if (result.hasErrors()) {
                     error(routing, request, count, silent, result.interrupted() ? "KeyboardInterrupt" : "EvalError",
                             first(result.errors()));
@@ -591,6 +599,43 @@ public final class JupyterKernel implements AutoCloseable {
             error(routing, request, count, silent, failure.getClass().getSimpleName(), failure.getMessage());
         } finally {
             session.drainDisplays();
+        }
+    }
+
+    // The shell thread alone touches the IOPub socket. The evaluator only
+    // writes into a bounded per-request buffer, including during disconnects.
+    private SnippetResult evaluateWithStreams(List<byte[]> routing, WireMessage request,
+                                               String code, boolean history) {
+        CellStreams streams = new CellStreams();
+        var evaluation = evaluator.submit(() -> session.eval(code, history, interrupted::get, streams));
+        try {
+            while (true) {
+                try {
+                    SnippetResult result = evaluation.get(25, TimeUnit.MILLISECONDS);
+                    publishStreams(routing, request, streams);
+                    return result;
+                } catch (TimeoutException pending) {
+                    publishStreams(routing, request, streams);
+                }
+            }
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Kernel stopped while evaluating a cell", stopping);
+        } catch (ExecutionException failed) {
+            publishStreams(routing, request, streams);
+            if (failed.getCause() instanceof RuntimeException cause) throw cause;
+            throw new IllegalStateException("Cell evaluation failed", failed.getCause());
+        } finally {
+            if (!evaluation.isDone()) {
+                interruptExecution();
+                evaluation.cancel(false);
+            }
+        }
+    }
+
+    private void publishStreams(List<byte[]> routing, WireMessage request, CellStreams streams) {
+        for (CellStreams.Chunk chunk : streams.drain()) {
+            stream(routing, request, chunk.name(), chunk.text());
         }
     }
 
@@ -741,6 +786,12 @@ public final class JupyterKernel implements AutoCloseable {
                     Thread.currentThread().interrupt();
                 }
             }
+        }
+        evaluator.shutdownNow();
+        try {
+            evaluator.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
         }
         heartbeat.close();
         shell.close();
