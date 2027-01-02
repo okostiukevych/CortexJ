@@ -180,3 +180,49 @@ Java tests, run `python .github/scripts/check-jupyter.py` with
 fixture with the offline worker test provider, checks the generated text
 on IOPub, displays persisted metrics and verifies the managed manifest.
 This test does not exercise inference with real model weights.
+
+### Live training metrics (development preview)
+
+Use development builds of `cortexj-notebook` and
+`cortexj-train-experiments` on the kernel classpath. Add
+`cortexj-experiments-local` for the local store. Train remains optional
+for Lab. The published Train 1.0.4 and Lab 1.0.5 releases predate this
+workflow.
+
+Given a configured `TrainingJobs jobs`, a `TrainingPlan plan` and a
+`LocalExperimentStore store`, start a run with the plan's provenance.
+For the [four-step CPU example](notebook/src/test/java/io/cortexj/notebook/LiveTrainingMetricsTest.java),
+use the following cell.
+
+```java
+var run = store.start("scalar", 42L, "fixture",
+        io.cortexj.meta.ModelIdentity.of("scalar", "v1"), "cpu");
+try (var live = new io.cortexj.train.experiments.LiveTrainingMetrics(run, "loss", 2, System.out)) {
+    jobs.fit(plan, live);
+} catch (RuntimeException | Error failure) {
+    run.abort();
+    throw failure;
+}
+run.close();
+```
+
+The first line reads `step 1  loss=1.0`. The next appears at step 3.
+Successful completion flushes step 4. The interval is the minimum distance
+from the last displayed step. Only names with a nonnegative integer step
+such as `loss.1` advance the display. Older and duplicate steps, other
+series and summaries such as `final.loss` still reach the experiment.
+Backends without indexed metrics produce no progress lines.
+
+Each listener serves one job. Completion detaches it. Closing early drops
+pending output and ignores later callbacks. It does not stop training,
+close the stream or commit the run. Use a fresh listener on retry and
+abort the run to discard partial results on failure or cancellation.
+Progress uses plain stdout with the same limits, silent mode and lack of
+replay as live cell output. No background worker is required.
+
+After a successful close, render the saved run in a new cell. The chart
+uses the full record, including step 2, even if progress was truncated.
+
+```java
+io.cortexj.lab.ChartRenderer.experimentChartSvg(store.get(run.id())).toWireToken()
+```
