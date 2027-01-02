@@ -229,6 +229,52 @@ class LlamaServerBridgeTest {
     }
 
     @Test
+    void rawPromptOptInPreservesTextAndSharesNeitherChatTemplateNorState() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        AtomicReference<com.fasterxml.jackson.databind.JsonNode> sent = new AtomicReference<>();
+        server.createContext("/v1/completions", exchange -> {
+            com.fasterxml.jackson.databind.JsonNode payload = mapper.readTree(exchange.getRequestBody());
+            sent.set(payload);
+            boolean stream = payload.path("stream").asBoolean();
+            String data = stream
+                    ? "data: {\"choices\":[{\"text\":\"raw\",\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    : "{\"choices\":[{\"text\":\"raw\"}]}";
+            byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", stream ? "text/event-stream" : "application/json");
+            exchange.getResponseHeaders().add("Connection", "close");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        try (RuntimeModel model = loadModel(providerWithStubEndpoint())) {
+            TextGenerationCapability generator = (TextGenerationCapability) model;
+            io.cortexj.planner.RuntimeOptions options = io.cortexj.planner.RuntimeOptions
+                    .forRuntime("llamacpp").put("rawPrompt", true).build();
+            GenerationRequest request = GenerationRequest.builder().prompt(" λ\n")
+                    .temperature(0).maxTokens(32).seed(1).runtimeOptions(options).build();
+            assertEquals("raw", generator.generate(request).text());
+            assertEquals(request.prompt(), sent.get().path("prompt").asText());
+            assertTrue(!sent.get().has("messages"));
+            assertEquals(1, sent.get().path("seed").asInt());
+            assertEquals(32, sent.get().path("max_tokens").asInt());
+            java.util.concurrent.CompletableFuture<String> streamed = new java.util.concurrent.CompletableFuture<>();
+            generator.stream(request).subscribe(new TokenConsumer() {
+                private final StringBuilder text = new StringBuilder();
+                public void onToken(io.cortexj.stream.Token token) { text.append(token.text()); }
+                public void onComplete(io.cortexj.stream.StreamCompletion done) { streamed.complete(text.toString()); }
+                public void onError(io.cortexj.error.CortexJException error) { streamed.completeExceptionally(error); }
+            });
+            assertEquals("raw", streamed.get(5, TimeUnit.SECONDS));
+            assertTrue(sent.get().path("stream").asBoolean());
+            assertEquals("managed hello", generator.generate(GenerationRequest.prompt("hi")).text());
+            org.junit.jupiter.api.Assertions.assertThrows(io.cortexj.error.InferenceException.class,
+                    () -> generator.generate(GenerationRequest.builder().runtimeOptions(options)
+                            .message(io.cortexj.model.ChatMessage.user("hi")).build()));
+        }
+    }
+
+    @Test
     void bridgeModelStreamsTokensViaSse() throws Exception {
         LlamaCppProvider provider = providerWithStubEndpoint();
         RuntimeModel model = loadModel(provider);

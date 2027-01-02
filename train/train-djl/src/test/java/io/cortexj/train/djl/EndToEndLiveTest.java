@@ -2,12 +2,12 @@ package io.cortexj.train.djl;
 
 import io.cortexj.convert.lora.LoraMerge;
 import io.cortexj.inference.GenerationRequest;
-import io.cortexj.inference.GenerationResponse;
 import io.cortexj.inference.TextGenerationCapability;
 import io.cortexj.model.ArtifactFormat;
 import io.cortexj.model.ModelArtifact;
 import io.cortexj.model.ModelDescriptor;
 import io.cortexj.model.TaskCapability;
+import io.cortexj.planner.RuntimeOptions;
 import io.cortexj.runtime.DeviceType;
 import io.cortexj.runtime.llamacpp.LlamaCppProvider;
 import io.cortexj.spi.runtime.ModelRuntime;
@@ -44,9 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The owner DoD lane: raw-text + SFT toy run on the real model ->
+ * CPU deployment contract: SFT on the provisioned decoder ->
  * adapter -> ADR-029 merge into the Q8_0 base -> the merged model
- * generates differently on a held-out prompt. Artifacts created by
+ * generates the learned response through Runtime. Artifacts created by
  * the test are deleted after the run (repo policy); the operator's
  * model directory stays untouched.
  */
@@ -55,13 +55,12 @@ class EndToEndLiveTest {
     @Test
     void trainedAdapterChangesTheMergedModelBehaviour() throws Exception {
         String dirEnv = System.getenv("CORTEXJ_E2E_MODEL_DIR");
-        assumeTrue(dirEnv != null && Files.isDirectory(Path.of(dirEnv)),
+        assumeTrue(dirEnv != null && !dirEnv.isBlank(),
                 "CORTEXJ_E2E_MODEL_DIR not set - end-to-end lane skipped loudly");
-        assumeTrue(MaskedCausalCrossEntropyTest.enginePresent(),
-                "no DJL PyTorch engine - end-to-end lane skipped loudly");
+        assertTrue(MaskedCausalCrossEntropyTest.enginePresent(), "DJL PyTorch engine required");
         Path dir = Path.of(dirEnv);
         Path baseGguf = dir.resolve("base-q8_0.gguf");
-        assumeTrue(Files.isRegularFile(baseGguf), "base-q8_0.gguf missing in the model dir");
+        assertTrue(Files.isRegularFile(baseGguf), "base-q8_0.gguf missing in the model dir");
 
         Path work = Files.createTempDirectory("cortexj-e2e");
         try (var tokenizer = DjlHfTokenizer.load(dir.resolve("tokenizer.json"))) {
@@ -93,7 +92,7 @@ class EndToEndLiveTest {
                     .build();
             DjlTrainingBackend backend = new DjlTrainingBackend();
             TrainingBackend.Support support = backend.evaluate(request);
-            assumeTrue(support.level() == TrainingBackend.Level.FULL,
+            assertEquals(TrainingBackend.Level.FULL, support.level(),
                     "backend declined the live run: " + support.reason());
             var first = backend.train(request.toBuilder().epochs(2)
                     .parameter("outputDir", work.resolve("first").toString()).build(), support);
@@ -136,17 +135,19 @@ class EndToEndLiveTest {
 
             String trainedPrompt = "Say the magic word.";
             String unrelatedPrompt = "The capital of France is";
-            loadThroughRuntime(baseGguf);
-            loadThroughRuntime(merge.outputModel());
-            String baseTrained = rawComplete(baseGguf, trainedPrompt, 18098);
-            String mergedTrained = rawComplete(merge.outputModel(), trainedPrompt, 18099);
-            String baseOther = rawComplete(baseGguf, unrelatedPrompt, 18098);
-            String mergedOther = rawComplete(merge.outputModel(), unrelatedPrompt, 18099);
+            var base = generateThroughRuntime(baseGguf, trainedPrompt, unrelatedPrompt);
+            var deployed = generateThroughRuntime(merge.outputModel(), trainedPrompt, unrelatedPrompt);
+            String baseTrained = base.get(0);
+            String mergedTrained = deployed.get(0);
+            String baseOther = base.get(1);
+            String mergedOther = deployed.get(1);
             System.out.println("E2E-BASE-TRAINED=[" + baseTrained + "]");
             System.out.println("E2E-MERGED-TRAINED=[" + mergedTrained + "]");
             System.out.println("E2E-BASE-OTHER=[" + baseOther + "]");
             System.out.println("E2E-MERGED-OTHER=[" + mergedOther + "]");
-            assertNotNull(baseTrained);
+            assertFalse(baseTrained.isBlank());
+            assertFalse(baseOther.isBlank());
+            assertFalse(baseOther.contains("cortexj-rocks"));
             assertFalse(baseTrained.contains("cortexj-rocks"), "base already knows the test answer");
             // (1) the fact was learned: the trained pattern completes with the magic word
             assertTrue(mergedTrained.contains("cortexj-rocks"),
@@ -178,130 +179,26 @@ class EndToEndLiveTest {
         return file;
     }
 
-    /**
-     * Deployment proof: the file loads through the real CortexJ
-     * Runtime path (llamacpp provider -> llama-server spawn check).
-     */
-    private void loadThroughRuntime(Path gguf) throws Exception {
-        String binary = discoverLlamaServer();
-        assumeTrue(binary != null,
-                "no llama-server binary found - deployment proof skipped loudly");
-        System.setProperty("cortexj.llamacpp.server", binary);
-        try {
-            LlamaCppProvider provider = new LlamaCppProvider();
-            ModelArtifact artifact = new ModelArtifact.Abstract(
-                    gguf.getFileName().toString(), ArtifactFormat.GGUF,
-                    Files.size(gguf), null, null) {
-            };
-            RuntimeOpenRequest openRequest = new RuntimeOpenRequest(
-                    ModelDescriptor.builder("e2e/llamacpp")
-                            .task(TaskCapability.TEXT_GENERATION)
-                            .artifact(artifact)
-                            .build(),
-                    artifact,
-                    gguf.toAbsolutePath(),
-                    DeviceType.CPU,
-                    Collections.<String, Object>emptyMap(),
-                    Collections.<String, String>emptyMap(),
-                    null, null, null, null);
-            ModelRuntime runtime = provider.open(openRequest);
-            RuntimeModel loaded = runtime.load(new RuntimeModelRequest(
-                    openRequest.model(), artifact,
-                    gguf.toAbsolutePath(),
-                    DeviceType.CPU,
-                    Collections.<String, Object>emptyMap()));
-            try {
-                assertTrue(loaded instanceof TextGenerationCapability,
-                        "the llamacpp model must support text generation");
-            } finally {
-                runtime.close();
-            }
-        } finally {
-            System.clearProperty("cortexj.llamacpp.server");
-        }
-    }
-
-    /**
-     * Raw greedy completion (no chat template - the base model does
-     * not follow instruct format, and the provider chat-wraps).
-     */
-    private String rawComplete(Path gguf, String prompt, int port) throws Exception {
-        String binary = discoverLlamaServer();
-        assumeTrue(binary != null,
-                "no llama-server binary found - reference generation skipped loudly");
-        Process server = new ProcessBuilder(binary, "-m", gguf.toString(),
-                "--host", "127.0.0.1", "--port", String.valueOf(port),
-                "--threads", "2", "--ctx-size", "512", "--parallel", "1", "--n-gpu-layers", "0")
-                .redirectErrorStream(true)
-                .start();
-        try {
-            assumeTrue(waitHealthy(port, java.time.Duration.ofMinutes(3)),
-                    "llama-server did not become healthy - skipped loudly");
-            com.fasterxml.jackson.databind.ObjectMapper mapper =
-                    new com.fasterxml.jackson.databind.ObjectMapper();
-            String body = mapper.writeValueAsString(java.util.Map.of(
-                    "prompt", prompt,
-                    "n_predict", 32,
-                    "temperature", 0.0,
-                    "seed", 1,
-                    "stream", false,
-                    "cache_prompt", false));
-            java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
-            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create("http://127.0.0.1:" + port + "/completion"))
-                    .timeout(java.time.Duration.ofSeconds(180))
-                    .header("Content-Type", "application/json")
-                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            java.net.http.HttpResponse<String> response = client.send(request,
-                    java.net.http.HttpResponse.BodyHandlers.ofString());
-            return mapper.readTree(response.body()).path("content").asText("");
-        } finally {
-            server.destroy();
-            server.waitFor();
-        }
-    }
-
-    private static boolean waitHealthy(int port, java.time.Duration timeout)
-            throws InterruptedException {
-        long deadline = System.currentTimeMillis() + timeout.toMillis();
-        java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder()
-                        .uri(java.net.URI.create("http://127.0.0.1:" + port + "/health"))
-                        .timeout(java.time.Duration.ofSeconds(2))
-                        .GET().build();
-                if (client.send(request,
-                        java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode() == 200) {
-                    return true;
-                }
-            } catch (Exception stillLoading) {
-                Thread.sleep(1000);
+    private static List<String> generateThroughRuntime(Path gguf, String... prompts) throws IOException {
+        ModelArtifact artifact = new ModelArtifact.Abstract(
+                gguf.getFileName().toString(), ArtifactFormat.GGUF, Files.size(gguf), null, null) { };
+        var model = ModelDescriptor.builder("e2e/llamacpp")
+                .task(TaskCapability.TEXT_GENERATION).artifact(artifact).build();
+        var open = new RuntimeOpenRequest(model, artifact, gguf.toAbsolutePath(), DeviceType.CPU,
+                Collections.emptyMap(), Collections.emptyMap(), null, null, null, null);
+        List<String> outputs = new ArrayList<>();
+        try (ModelRuntime runtime = new LlamaCppProvider().open(open);
+             RuntimeModel loaded = runtime.load(new RuntimeModelRequest(model, artifact,
+                     gguf.toAbsolutePath(), DeviceType.CPU, Collections.emptyMap()))) {
+            TextGenerationCapability generator = (TextGenerationCapability) loaded;
+            for (String prompt : prompts) {
+                GenerationRequest request = GenerationRequest.builder().prompt(prompt)
+                        .runtimeOptions(RuntimeOptions.forRuntime("llamacpp").put("rawPrompt", true).build())
+                        .maxTokens(32).temperature(0).seed(1).build();
+                outputs.add(generator.generate(request).text());
             }
         }
-        return false;
-    }
-
-    /** llama-server discovery mirroring the provider: env, sysprop, standard paths. */
-    private static String discoverLlamaServer() {
-        String env = System.getenv("CORTEXJ_LLAMACPP_SERVER");
-        if (env != null && !env.trim().isEmpty()
-                && Files.isRegularFile(Path.of(env.trim()))) {
-            return env.trim();
-        }
-        String property = System.getProperty("cortexj.llamacpp.server");
-        if (property != null && !property.trim().isEmpty()
-                && Files.isRegularFile(Path.of(property.trim()))) {
-            return property.trim();
-        }
-        for (String candidate : new String[]{"/opt/homebrew/bin/llama-server",
-                "/usr/local/bin/llama-server", "/usr/bin/llama-server"}) {
-            if (Files.isRegularFile(Path.of(candidate))) {
-                return candidate;
-            }
-        }
-        return null;
+        return outputs;
     }
 
     private static void deleteRecursively(Path path) throws IOException {

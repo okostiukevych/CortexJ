@@ -54,6 +54,7 @@ decision.
 | [ADR-034](ADR-034-babylon-hat-gpu-kernel-spike.md) | Babylon and HAT feasibility for Tensor |
 | [ADR-035](ADR-035-tensor-autograd-promotion.md) | Tensor and Autograd promotion contract |
 | [ADR-036](ADR-036-train-peft-promotion.md) | Train and PEFT 1.0.4 (accepted, CPU F32) |
+| [ADR-038](ADR-038-lora-runtime-interchange.md) | LoRA interchange and Runtime deployment (proposed) |
 | [ADR-039](ADR-039-research-promotion.md) | Research and NN promotion contract |
 | [ADR-040](ADR-040-data-promotion.md) | Data 1.0.4 (accepted, eight adapters) |
 | [ADR-041](ADR-041-experiments-promotion.md) | Experiments 1.0.4 (accepted, local store and replay) |

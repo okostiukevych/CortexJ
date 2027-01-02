@@ -21,6 +21,11 @@ on:
     # on downloading data, not analysing it
     - cron: '17 5 * * 1'
   workflow_dispatch:
+    inputs:
+      interop:
+        description: Run the provisioned SmolLM2 CPU deployment contract on main
+        type: boolean
+        default: false
 
 env:
   # Hosted runners occasionally see connection resets from Maven Central;
@@ -96,6 +101,22 @@ jobs:
         run: |
           mvn -B -Plive-engine '-DargLine=-Xmx2500m -Dai.djl.pytorch.num_threads=4' -pl train/train-djl,train/train-remote,examples/north-star,research/research -am clean verify
           python3 -B .github/scripts/check-training.py 21 --live
+
+  interop:
+    name: LoRA deployment through Runtime (provisioned CPU)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.interop && github.ref == 'refs/heads/main' }}
+    runs-on: [self-hosted, cortexj-interop]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the pinned base, replay and generate with the merged GGUF
+        run: bash .github/scripts/verify-interop.sh
 
   macos:
     name: JDK ${{ matrix.java }} on macos-latest

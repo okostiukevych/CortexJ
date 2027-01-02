@@ -228,3 +228,42 @@ deployment in addition to the live contracts. Missing or skipped cases fail
 the check. Run one build at a time on a laptop. The heap limit applies only
 to the test JVM. PyTorch and llama.cpp also allocate native memory.
 See the [API stability tiers](https://okostiukevych.github.io/CortexJ-site/docs/reference/api-stability/) for the supported surface.
+
+## LoRA interchange preview
+
+The proposed [ADR-038](../docs/adr/ADR-038-lora-runtime-interchange.md) profile
+targets the development branch. For a base decoder loaded through the
+managed llama.cpp provider, pass the raw training prompt explicitly.
+
+```java
+GenerationRequest request = GenerationRequest.builder()
+        .prompt("Say the magic word.")
+        .runtimeOptions(RuntimeOptions.forRuntime("llamacpp").put("rawPrompt", true).build())
+        .temperature(0).maxTokens(32).seed(1).build();
+String text = generator.generate(request).text();
+```
+
+Here `generator` is the loaded `TextGenerationCapability`. Use
+`io.cortexj.inference.GenerationRequest` and `io.cortexj.planner.RuntimeOptions`.
+Chat remains the default. Raw mode accepts a plain prompt without messages
+or tools. The [complete deployment example](train-djl/src/test/java/io/cortexj/train/djl/EndToEndLiveTest.java)
+checks the exported files, maps V and output projections to GGUF, merges,
+and generates through the same API on both models.
+
+To reproduce the CPU check, use the exact files and environment above,
+JDK 21 and `bash .github/scripts/verify-interop.sh` from the repository root.
+The script checks all input digests before training. It caps the test heap
+at 2500 MiB and uses two threads for the training engine and generation.
+The deployment test needs no Python model conversion or manual edits.
+
+For an independent reverse check after the Maven tests, use a Python
+environment with torch, NumPy and safetensors.
+
+```sh
+python3 train/train-peft/src/test/resources/interop/fixture.py \
+  train/train-peft/target/interop/adapter_model.safetensors
+```
+
+Omitting the argument regenerates the small test input in the source tree.
+The fixture uses CortexJ tensor names. Generic PEFT checkpoint names require
+an explicit conversion outside this profile.

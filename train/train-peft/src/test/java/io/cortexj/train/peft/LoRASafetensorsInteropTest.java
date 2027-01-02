@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * clear message, never silent misinterpretation.
  */
 class LoRASafetensorsInteropTest {
+
+    @Test
+    void pytorchFactorsMergeAndReexportWithoutRenaming() throws Exception {
+        Path file = Path.of(getClass().getResource("/interop/pytorch.safetensors").toURI());
+        LoRAAdapter adapter = LoRASafetensors.read(file);
+        assertEquals("v_proj", adapter.moduleName());
+        assertEquals(2, adapter.config().rank());
+        assertEquals(4, adapter.config().alpha());
+        float[][] expected = {{2, 0, 9}, {-2, 5, 1}, {4, -8, 2}, {0, -2, -4}};
+        float[][] merged = adapter.merge(new float[4][3]);
+        for (int row = 0; row < expected.length; row++) {
+            assertArrayEquals(expected[row], merged[row]);
+        }
+        Path export = Files.createDirectories(Path.of("target", "interop")).resolve("adapter_model.safetensors");
+        LoRASafetensors.write(adapter, export, java.util.Map.of());
+        assertEquals(adapter.moduleName(), LoRASafetensors.read(export).moduleName());
+    }
+
+    @Test
+    void nonFiniteFactorsCannotReachTheMergedModel(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws Exception {
+        Path file = dir.resolve("bad.safetensors");
+        writeCanonical(file, LoRASafetensors.TENSOR_A, LoRASafetensors.TENSOR_B);
+        byte[] bytes = Files.readAllBytes(file);
+        java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putFloat(bytes.length - Float.BYTES, Float.NaN);
+        Files.write(file, bytes);
+        assertThrows(IOException.class, () -> LoRASafetensors.read(file));
+        LoRAConfig config = new LoRAConfig(2, 4, 0, java.util.List.of("v_proj"));
+        assertThrows(IllegalArgumentException.class, () -> new LoRAAdapter("v_proj", 1, 1,
+                config, new float[][]{{1}, {Float.POSITIVE_INFINITY}}, new float[][]{{1, 2}}));
+        assertThrows(IllegalArgumentException.class, () -> new LoRAAdapter("v_proj", 1, 1,
+                config, new float[][]{{1}, {}}, new float[][]{{1, 2}}));
+    }
 
     @Test
     void foreignNamingFailsTyped() throws Exception {
@@ -46,24 +81,17 @@ class LoRASafetensorsInteropTest {
     }
 
     @Test
-    void offsetsBeyondFileSizeFailTyped() throws Exception {
-        Path lying = Files.createTempFile("lying-adapter", ".safetensors");
-        try {
-            // canonical header claiming a huge tensor that is not there
-            String header = "{\"" + LoRASafetensors.TENSOR_A
-                    + "\":{\"dtype\":\"F32\",\"shape\":[999999,999],"
-                    + "\"data_offsets\":[0,3888887116]}";
-            byte[] headerBytes = header.getBytes(StandardCharsets.UTF_8);
-            try (var out = Files.newOutputStream(lying)) {
-                for (int i = 0; i < 8; i++) {
-                    out.write((byte) ((headerBytes.length >>> (8 * i)) & 0xFF));
-                }
-                out.write(headerBytes);
-            }
-            assertThrows(Exception.class, () -> LoRASafetensors.read(lying));
-        } finally {
-            Files.deleteIfExists(lying);
-        }
+    void offsetsBeyondFileSizeFailTyped(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path file = dir.resolve("invalid.safetensors");
+        writeCanonical(file, LoRASafetensors.TENSOR_A, LoRASafetensors.TENSOR_B);
+        byte[] data = Files.readAllBytes(file);
+        Files.write(file, java.util.Arrays.copyOf(data, data.length - 1));
+        assertThrows(IOException.class, () -> LoRASafetensors.read(file));
+
+        // The low 64 bits of this oversized JSON integer are zero.
+        // A narrowing longValue() alone would accept it as the first offset.
+        writeCanonical(file, LoRASafetensors.TENSOR_A, LoRASafetensors.TENSOR_B, "18446744073709551616");
+        assertThrows(IOException.class, () -> LoRASafetensors.read(file));
     }
 
     /**
@@ -71,8 +99,12 @@ class LoRASafetensorsInteropTest {
      * would emit) with the given tensor names and a 2x2/3x2 shape.
      */
     private static void writeCanonical(Path file, String nameA, String nameB) throws Exception {
+        writeCanonical(file, nameA, nameB, "0");
+    }
+
+    private static void writeCanonical(Path file, String nameA, String nameB, String firstOffset) throws Exception {
         String header = "{"
-                + "\"" + nameA + "\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[0,16]},"
+                + "\"" + nameA + "\":{\"dtype\":\"F32\",\"shape\":[2,2],\"data_offsets\":[" + firstOffset + ",16]},"
                 + "\"" + nameB + "\":{\"dtype\":\"F32\",\"shape\":[3,2],\"data_offsets\":[16,40]}"
                 + "}";
         byte[] headerBytes = header.getBytes(StandardCharsets.UTF_8);

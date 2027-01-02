@@ -5,6 +5,12 @@ from contract_reports import require, require_experiments
 
 
 require_experiments()
+require("runtimes/llamacpp", "LlamaServerBridgeTest",
+        "rawPromptOptInPreservesTextAndSharesNeitherChatTemplateNorState")
+require("train/train-peft", "LoRASafetensorsInteropTest",
+        "pytorchFactorsMergeAndReexportWithoutRenaming", "nonFiniteFactorsCannotReachTheMergedModel",
+        "foreignNamingFailsTyped", "offsetsBeyondFileSizeFailTyped")
+require("converters/lora", "LoraMergeTest", "mergeAppliesAdapterExactly", "shapeMismatchFailsTyped")
 
 if "--live" in sys.argv or "--release" in sys.argv:
     require("train/train-djl", "DjlTrainingBackendContractTest", "liveCpuAdapterResume")

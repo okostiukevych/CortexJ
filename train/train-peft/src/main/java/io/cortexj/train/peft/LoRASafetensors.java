@@ -142,7 +142,7 @@ public final class LoRASafetensors {
         int output = dimension(b, 0);
         long aEnd = (long) rank * input * 4;
         long bEnd = aEnd + (long) output * rank * 4;
-        if (rank != dimension(b, 1) || aEnd > all.length || bEnd != all.length - 8 - headerLength
+        if (rank != dimension(b, 1) || aEnd <= 0 || aEnd > all.length || bEnd != all.length - 8 - headerLength
                 || !validOffsets(a, 0, aEnd) || !validOffsets(b, aEnd, bEnd)) {
             throw new IOException("Invalid adapter tensors or offsets");
         }
@@ -170,7 +170,7 @@ public final class LoRASafetensors {
             return new LoRAAdapter(module, input, output, config, readTensor(all, start, rank, input),
                     readTensor(all, start + aEnd, output, rank));
         } catch (IllegalArgumentException invalid) {
-            throw new IOException("Invalid adapter configuration", invalid);
+            throw new IOException("Invalid adapter configuration or factors", invalid);
         }
     }
 
@@ -187,6 +187,7 @@ public final class LoRASafetensors {
     private static boolean validOffsets(com.fasterxml.jackson.databind.JsonNode tensor, long start, long end) {
         var offsets = tensor.path("data_offsets");
         return offsets.size() == 2 && offsets.path(0).isIntegralNumber() && offsets.path(1).isIntegralNumber()
+                && offsets.path(0).canConvertToLong() && offsets.path(1).canConvertToLong()
                 && offsets.path(0).longValue() == start && offsets.path(1).longValue() == end;
     }
 
