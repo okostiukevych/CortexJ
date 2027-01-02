@@ -8,6 +8,8 @@ import java.util.List;
  */
 public final class Displayable {
 
+    private static final int MAX_INLINE_BYTES = 1_048_576;
+
     private final String mimeType;
     private final String content;
 
@@ -65,7 +67,7 @@ public final class Displayable {
     public String toWireToken() {
         byte[] body = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] alternative = html == null ? new byte[0] : html.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        if (body.length > 1_048_576 - alternative.length) {
+        if (body.length > MAX_INLINE_BYTES - alternative.length) {
             throw new IllegalArgumentException("Inline display exceeds 1 MiB");
         }
         var encoder = java.util.Base64.getEncoder();
@@ -134,6 +136,72 @@ public final class Displayable {
             table.append("</tr>");
         }
         return new Displayable("text/plain", rendered.toString(), table.append("</tbody></table>").toString());
+    }
+
+    /**
+     * Renders up to 1,000 rows in frame order, starting at a zero-based offset.
+     * Both formats show the total and adjacent offsets. At or past the end the
+     * page has headers and no rows. The original frame is never copied.
+     *
+     * @throws IllegalArgumentException for a negative offset, a page size outside
+     *         1..1000 or a page exceeding the combined 1 MiB inline limit
+     */
+    public static Displayable table(io.cortexj.data.Frame frame, int offset, int pageSize) {
+        if (offset < 0 || pageSize < 1 || pageSize > 1000) {
+            throw new IllegalArgumentException("Use a non-negative offset and a page size from 1 to 1000");
+        }
+        int total = frame.rowCount();
+        int end = (int) Math.min(total, (long) offset + pageSize);
+        String range = offset < end ? (offset + 1) + "–" + end : "0";
+        String caption = "Rows " + range + " of " + total + " (offset " + offset + ")";
+        if (offset > 0 && total > 0) {
+            caption += " · previous offset " + Math.max(0, end <= offset ? total - pageSize : offset - pageSize);
+        }
+        if (end < total) caption += " · next offset " + end;
+        TablePage page = new TablePage();
+        page.append(caption + "\n", "<table><caption>" + caption + "</caption><thead><tr>");
+        var columns = new java.util.ArrayList<io.cortexj.data.Column<?>>();
+        for (String name : frame.schema().names()) {
+            page.cell(name, columns.isEmpty(), true);
+            columns.add(frame.column(name));
+        }
+        page.append("\n", "</tr></thead><tbody>");
+        for (int row = offset; row < end; row++) {
+            page.append("", "<tr>");
+            for (int col = 0; col < columns.size(); col++) {
+                Object value = columns.get(col).get(row);
+                page.cell(value == null ? "<null>" : value.toString(), col == 0, false);
+            }
+            page.append("\n", "</tr>");
+        }
+        page.append("", "</tbody></table>");
+        return new Displayable("text/plain", page.plain.toString(), page.html.toString());
+    }
+
+    private static final class TablePage {
+        private final StringBuilder plain = new StringBuilder();
+        private final StringBuilder html = new StringBuilder();
+        private int remaining = MAX_INLINE_BYTES;
+
+        void cell(String value, boolean first, boolean header) {
+            // Reject oversized strings before XML escaping or allocating encoded copies.
+            if (value.length() > remaining) throw tooLarge();
+            String tag = header ? "th" : "td";
+            append(first ? value : " | " + value,
+                    "<" + tag + ">" + ChartRenderer.escapeXml(value) + "</" + tag + ">");
+        }
+
+        void append(String text, String markup) {
+            remaining -= text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            remaining -= markup.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (remaining < 0) throw tooLarge();
+            plain.append(text);
+            html.append(markup);
+        }
+
+        private static IllegalArgumentException tooLarge() {
+            return new IllegalArgumentException("Table page exceeds 1 MiB. Select fewer columns or rows.");
+        }
     }
 
     public static Displayable plan(io.cortexj.planner.ExecutionPlan plan) {
